@@ -1,0 +1,19 @@
+# Render-Blueprint: öffentliche DEMO mit echtem Server (kostenloser Tarif, Daten werden bei Neustart zurückgesetzt).
+services:
+  - type: web
+    name: mhl-agentur-demo
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm ci
+    startCommand: npm run start:demo
+    healthCheckPath: /api/meta
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DEMO_MODE
+        value: "1"
+      - key: DATA_DIR
+        value: /tmp/mhl-demo-data
+      - key: SECURE_COOKIES
+        value: "1"

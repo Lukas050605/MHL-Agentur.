@@ -1,0 +1,8 @@
+# Netlify: Browser-DEMO der Plattform (statisch, ohne Server).
+# Netlify übernimmt diese Einstellungen automatisch – nichts eintragen.
+[build]
+  command = "npm ci && npm run build:demo"
+  publish = "demo-dist"
+
+[build.environment]
+  NODE_VERSION = "22"
