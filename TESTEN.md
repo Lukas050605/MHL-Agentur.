@@ -2,7 +2,9 @@
 
 ## ⭐ Netlify-Demo: fester Link, immer wieder testen
 
-Das ist eine Demo, die komplett im Browser läuft. Der echte Plattform-Code läuft dabei direkt im Browser. Die Daten bleiben **nur in deinem Browser**. Oben auf der Seite wechselst du per Klick zwischen **Kunde, Mobiler Betrieb, Lack-Werkstatt und Verwaltung**. Mit **„Demo zurücksetzen“** fängst du neu an.
+Diese Testversion läuft komplett im Browser und sieht aus wie die echte Seite: Begrüßung → Registrieren → Auswahl „Ich suche einen Profi“ / „Ich bin der Profi“. Es gibt keine vorbereiteten Demo-Daten, du legst deine Testkonten selbst an. Die Daten bleiben **nur in deinem Browser**. Unten im Fußbereich findest du **„Testdaten löschen“**, damit fängst du neu an.
+
+Tipp: Um Kunde und Betrieb nacheinander zu testen, legst du zwei Konten an und meldest dich über das Menü ab und wieder an. Die Verwaltung gibt es in dieser Testversion nicht, sie ist nur in der Server-Version enthalten (siehe B und C).
 
 **Einmalig einrichten:**
 1. Melde dich auf https://app.netlify.com an.

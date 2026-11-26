@@ -118,50 +118,10 @@ document.addEventListener('click', async (e) => {
   link.click();
 }, true);
 
-// ---------- Demo-Daten ----------
-const ACCOUNTS = {
-  kunde: ['kunde@demo.test', 'demo-kunde-1234', 'Kunde'],
-  betrieb: ['betrieb@demo.test', 'demo-betrieb-1234', 'Mobiler Betrieb'],
-  werkstatt: ['werkstatt@demo.test', 'demo-werkstatt-1234', 'Lack-Werkstatt'],
-  admin: ['admin@demo.test', 'demo-admin-1234', 'Verwaltung'],
-};
-function seed(db, hashPassword) {
-  const jar = {};
-  const call = (who, method, url, body) => {
-    const { res, newSid } = dispatch({ method, url, body, cookie: jar[who] });
-    if (newSid !== undefined) jar[who] = newSid;
-    const json = JSON.parse(res.body || '{}');
-    if (res.statusCode >= 400) throw new Error(`${url}: ${json.error}`);
-    return json;
-  };
-  db.prepare("INSERT INTO users (email, pw_hash, name, role) VALUES (?, ?, 'Demo-Verwaltung', 'admin')").run(ACCOUNTS.admin[0], hashPassword(ACCOUNTS.admin[1]));
-  const reg = (who, role, name, phone) => call(who, 'POST', '/api/auth/register', { role, email: ACCOUNTS[who][0], password: ACCOUNTS[who][1], name, phone, accept_terms: true });
-  reg('kunde', 'kunde', 'Demo Kundin', '0000 000000');
-  reg('betrieb', 'betrieb', 'Demo Inhaber', '0000 111111');
-  reg('werkstatt', 'betrieb', 'Demo Lackierer', '0000 222222');
-  call('betrieb', 'PUT', '/api/my/company', { name: 'Demo Mobile Aufbereitung', contact_person: 'Demo Inhaber', street: 'Demostraße 1', plz: '61130', city: 'Nidderau', email: ACCOUNTS.betrieb[0], phone: '0000 111111', services: ['innen', 'innen_intensiv', 'polster', 'tierhaar', 'aussen', 'komplett'], mobile: true, mobile_radius_km: 30, workshop: false, vat_mode: 'regel', description: 'DEMO-Betrieb zum Testen. Keine echte Firma.', self_insurance: 'Demo-Angabe', self_trade: 'Demo-Angabe' });
-  call('werkstatt', 'PUT', '/api/my/company', { name: 'Demo Lack & Smart Repair', contact_person: 'Demo Lackierer', street: 'Werkstattweg 2', plz: '63450', city: 'Hanau', email: ACCOUNTS.werkstatt[0], phone: '0000 222222', services: ['lack', 'politur', 'versiegelung', 'komplett'], mobile: true, mobile_radius_km: 20, workshop: true, workshop_address: 'Werkstattweg 2, 63450 Hanau', vat_mode: 'klein', description: 'DEMO-Fachbetrieb für Lackschäden. Keine echte Firma.' });
-  const v = call('kunde', 'POST', '/api/my/vehicles', { make: 'VW', model: 'Touran', vehicle_type: 'van', nickname: 'Demo-Familienauto', last_cleaning_on: '2026-06-15' });
-  const b = { customer_type: 'privat', plz: '61130', city: 'Nidderau', address_private: 'Demoweg 5', recurrence: 'einmalig' };
-  const r1 = call('kunde', 'POST', '/api/requests', { ...b, area: 'mobil', service: 'tierhaar', location_pref: 'mobil', vehicle_id: v.id, timeframe: 'zwei_wochen', description: 'DEMO: Hundehaare im Kofferraum und auf der Rückbank.', budget: '150', mobile_parking: 'ja', mobile_power: 'ja', mobile_water: 'unsicher' });
-  call('kunde', 'POST', '/api/requests', { ...b, area: 'lack', service: 'lack', location_pref: 'beides', vehicle_make: 'Audi', vehicle_model: 'A4', vehicle_type: 'kombi', timeframe: 'flexibel', description: 'DEMO: Kratzer am hinteren Stoßfänger nach dem Einparken.', budget_none: true, damage_part: 'stossfaenger_hinten', damage_type: 'kratzer', damage_size: 'mittel', mobile_parking: 'ja', mobile_power: 'nein', mobile_water: 'nein' });
-  call('kunde', 'POST', '/api/requests', { ...b, area: 'halle', service: 'komplett', location_pref: 'betrieb', customer_type: 'flotte', fleet_count: 4, recurrence: 'regelmaessig', vehicle_make: 'Skoda', vehicle_model: 'Octavia', vehicle_type: 'kombi', timeframe: 'monat', description: 'DEMO: Monatliche Aufbereitung von 4 Firmenfahrzeugen.', budget_none: true });
-  call('betrieb', 'POST', `/api/requests/${r1.id}/offers`, { location: 'mobil', scope: 'DEMO-Angebot: Tierhaare entfernen, Innenraum saugen, Kofferraum reinigen.', appointment: 'Nächste Woche vormittags', duration: 'ca. 3 Stunden', price: '119', travel_included: true });
-}
-
-// Für den Banner: Rolle wechseln und Demo zurücksetzen
+// Testdaten in diesem Browser löschen (Link im Fußbereich)
 window.DEMO = {
-  accounts: ACCOUNTS,
-  async switchTo(who) {
-    await window.fetch('/api/auth/logout', { method: 'POST', headers: { 'X-Requested-With': 'fetch' } });
-    const [email, password] = ACCOUNTS[who];
-    await window.fetch('/api/auth/login', { method: 'POST', headers: { 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) });
-    await saving;
-    location.hash = who === 'admin' ? '#/verwaltung' : who === 'kunde' ? '#/meine-anfragen' : '#/kalender';
-    location.reload();
-  },
   async reset() {
-    if (!confirm('Alle Demo-Daten in diesem Browser löschen und neu anlegen?')) return;
+    if (!confirm('Alle Testdaten in diesem Browser löschen?')) return;
     await saving; await idbClear(); setSid(''); location.hash = '#/'; location.reload();
   },
 };
@@ -175,10 +135,7 @@ window.DEMO = {
     if (dbBytes) globalThis.__DEMO_DB_BYTES = dbBytes;
     globalThis.__DEMO_FILES = new Map((files || []).map(([k, v]) => [k, Buffer.from(v)]));
     const { createApp } = require('../src/server.js');
-    const { hashPassword } = require('../src/auth.js');
     app = createApp({ dataDir: '/data', authLimit: 1000 });
-    const db = app.locals.db;
-    if (db.prepare('SELECT COUNT(*) AS n FROM users').get().n === 0) { seed(db, hashPassword); scheduleSave(); }
   } catch (e) {
     console.error(e);
     status.textContent = 'Die Demo konnte nicht starten: ' + (e.message || e) + ' – bitte Seite neu laden oder einen aktuellen Browser verwenden.';
