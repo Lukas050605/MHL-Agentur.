@@ -80,6 +80,16 @@ window.App = (() => {
   A.radios = (name, map, value, legend, hints = {}) => el('fieldset', {}, el('legend', {}, legend),
     el('div', { class: 'choices' }, Object.entries(map).map(([k, v]) => el('label', { class: 'choice' },
       el('input', { type: 'radio', name, value: k, checked: k === value }), el('span', {}, v, hints[k] ? el('small', {}, hints[k]) : null)))));
+  // Mehrfachauswahl als große Karten
+  A.checks = (name, map, values, legend, hint) => el('fieldset', {}, el('legend', {}, legend, hint ? el('span', { class: 'legend-hint' }, ' ' + hint) : null),
+    el('div', { class: 'choices' }, Object.entries(map).map(([k, v]) => el('label', { class: 'choice multi' },
+      el('input', { type: 'checkbox', name, value: k, 'data-multi': '1', checked: (values || []).includes(k) }), el('span', {}, v)))));
+  A.serviceList = (x) => {
+    if (Array.isArray(x.services) && x.services.length) return x.services;
+    if (typeof x.services === 'string') { try { const l = JSON.parse(x.services); if (Array.isArray(l) && l.length) return l; } catch { /* alt */ } }
+    return x.service ? [x.service] : [];
+  };
+  A.serviceText = (x) => A.serviceList(x).map((s) => A.label('services', s)).join(' + ');
   A.checkbox = (name, label, checked) => el('label', { class: 'check' }, el('input', { type: 'checkbox', name, checked }), el('span', {}, label));
   A.formData = (form) => {
     const o = {};

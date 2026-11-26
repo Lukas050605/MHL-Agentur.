@@ -9,7 +9,7 @@
     return A.page(el('div', { class: 'stack' }, el('h1', {}, isB ? 'Meine Aufträge' : 'Meine beauftragten Betriebe'),
       orders.length ? orders.map((o) => el('article', { class: 'card stack' },
         el('div', { class: 'chips' }, A.statusChip(o.status), isB && o.commission ? el('span', { class: 'chip' }, A.label('commissionStatus', o.commission.status)) : null),
-        el('h3', {}, A.label('services', o.service), ' · ', o.vehicle),
+        el('h3', {}, A.serviceText(o), ' · ', o.vehicle),
         el('p', { class: 'muted small' }, `${isB ? '' : o.company_name + ' · '}${A.eur(o.gross_cents)} · beauftragt am ${A.date(o.created_at)}`),
         el('div', {}, el('a', { class: 'btn primary sm', href: '#/auftrag/' + o.id }, 'Öffnen'))))
         : el('div', { class: 'card empty' }, el('p', { class: 'muted' }, 'Noch keine Aufträge.'))));
@@ -64,7 +64,7 @@
     const cc = d.company_contact, cu = d.customer_contact, k = d.commission;
     return A.page(el('div', { class: 'stack' },
       el('div', { class: 'chips' }, A.statusChip(o.status)),
-      el('h1', {}, `Auftrag #${o.id}: ${A.label('services', d.request.service)}`),
+      el('h1', {}, `Auftrag #${o.id}: ${A.serviceText(d.request)}`),
       el('ol', { class: 'chips', 'aria-label': 'Ablauf' }, STEPS.map((s) => el('li', { class: 'chip ' + (STEPS.indexOf(s) <= STEPS.indexOf(o.status) ? 'green' : '') }, A.label('requestStatus', s)))),
       o.status === 'klaerung' ? A.alert('warn', el('b', {}, 'In Klärung: '), o.dispute_reason || '', ' Die Agentur meldet sich.') : null,
       o.status === 'storniert' ? A.alert('err', 'Storniert: ', o.cancel_reason || '') : null,

@@ -404,3 +404,20 @@ test('Registrierung ohne Rolle → Auswahlseite „Ich suche einen Profi“ / �
   assert.equal((await k.post('/api/requests', REQ)).status, 200);
   assert.equal((await client().post('/api/auth/choose-role', { role: 'kunde' })).status, 401);
 });
+
+test('Mehrere Leistungen in einer Anfrage', async () => {
+  const kunde = await register('kunde'); const b = await provider();
+  assert.equal((await kunde.post('/api/requests', { ...REQ, service: undefined, services: [] })).status, 400);
+  assert.equal((await kunde.post('/api/requests', { ...REQ, service: undefined, services: ['innen', 'lack'] })).status, 400); // Lack nur im Lack-Bereich
+  assert.equal((await kunde.post('/api/requests', { ...REQ, service: undefined, services: ['innen', 'quatsch'] })).status, 400);
+  const r = await kunde.post('/api/requests', { ...REQ, service: undefined, services: ['innen', 'tierhaar', 'aussen', 'innen'] });
+  assert.equal(r.status, 200);
+  const d = (await b.get('/api/requests/' + r.body.id)).body.request;
+  assert.deepEqual(d.services, ['innen', 'tierhaar', 'aussen']); // doppelte entfernt, Reihenfolge bleibt
+  assert.ok((await client().get('/api/jobs?service=aussen')).body.jobs.some((j) => j.id === r.body.id));
+  assert.ok(!(await client().get('/api/jobs?service=leder')).body.jobs.some((j) => j.id === r.body.id));
+  // Betrieb bietet nur „aussen“ → passt trotzdem (Überschneidung)
+  const nur = await register('betrieb');
+  await nur.put('/api/my/company', { name: 'Nur Außen', contact_person: 'X', street: 'Weg 1', plz: '61130', city: 'Nidderau', email: 'a@b.de', phone: '0123 456', services: ['aussen'], mobile: true, mobile_radius_km: 10, vat_mode: 'regel' });
+  assert.ok((await nur.get('/api/jobs?matching=1')).body.jobs.some((j) => j.id === r.body.id));
+});

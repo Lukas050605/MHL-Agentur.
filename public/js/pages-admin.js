@@ -29,7 +29,7 @@
     async anfragen() {
       const { requests } = await A.get('/api/admin/requests');
       return table(['#', 'Leistung', 'Kunde', 'Ort', 'Status', 'Sichtbar', ''], requests.map((r) => el('tr', {},
-        el('td', {}, r.id), el('td', {}, A.label('services', r.service), el('br'), el('span', { class: 'small muted' }, `${r.vehicle_make} ${r.vehicle_model}`)), el('td', {}, r.customer_email),
+        el('td', {}, r.id), el('td', {}, A.serviceText(r), el('br'), el('span', { class: 'small muted' }, `${r.vehicle_make} ${r.vehicle_model}`)), el('td', {}, r.customer_email),
         el('td', {}, `${r.plz} ${r.city}`), el('td', {}, A.statusChip(r.display_status)), el('td', {}, r.hidden ? 'ausgeblendet' : 'ja'),
         el('td', {}, el('a', { href: '#/job/' + r.id }, 'Ansehen'), ' · ', el('button', { class: 'link', onclick: async () => { await A.post(`/api/admin/requests/${r.id}/hide`, { hidden: !r.hidden }); A.render(); } }, r.hidden ? 'einblenden' : 'ausblenden')))));
     },
@@ -56,7 +56,7 @@
     async auftraege() {
       const { orders } = await A.get('/api/admin/orders');
       return table(['#', 'Leistung', 'Betrieb', 'Kunde', 'Preis', 'Status', 'Bestätigungen', 'Aktionen'], orders.map((o) => el('tr', {},
-        el('td', {}, el('a', { href: '#/auftrag/' + o.id }, o.id)), el('td', {}, A.label('services', o.service)), el('td', {}, o.company_name), el('td', {}, o.customer_email),
+        el('td', {}, el('a', { href: '#/auftrag/' + o.id }, o.id)), el('td', {}, A.serviceText(o)), el('td', {}, o.company_name), el('td', {}, o.customer_email),
         el('td', {}, A.eur(o.gross_cents), o.refund_cents ? el('div', { class: 'small' }, 'Erstattet: ' + A.eur(o.refund_cents)) : null),
         el('td', {}, A.statusChip(o.status), o.dispute_reason ? el('div', { class: 'small muted' }, o.dispute_reason) : null),
         el('td', { class: 'small' }, `Betrieb: ${o.provider_paid_cents != null ? A.eur(o.provider_paid_cents) : '–'}`, el('br'), `Kunde: ${o.customer_paid_cents != null ? A.eur(o.customer_paid_cents) : '–'}`),

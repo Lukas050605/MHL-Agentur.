@@ -106,7 +106,7 @@
       A.get(`/api/my/calendar?from=${isoDay(first)}&to=${isoDay(last)}`), A.get('/api/my/orders')]);
     const shift = (n) => { const d = new Date(y, mo - 1 + n, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
     const byDay = {};
-    for (const o of orders) (byDay[o.scheduled_start.slice(0, 10)] ||= []).push({ kind: 'order', start: o.scheduled_start, end: o.scheduled_end, title: `${A.label('services', o.service)} · ${o.vehicle_make} ${o.vehicle_model}`, sub: `${o.location === 'mobil' ? 'Mobil' : 'Im Betrieb'} · ${o.city} · ${A.label('requestStatus', o.status)}`, href: '#/auftrag/' + o.id });
+    for (const o of orders) (byDay[o.scheduled_start.slice(0, 10)] ||= []).push({ kind: 'order', start: o.scheduled_start, end: o.scheduled_end, title: `${A.serviceText(o)} · ${o.vehicle_make} ${o.vehicle_model}`, sub: `${o.location === 'mobil' ? 'Mobil' : 'Im Betrieb'} · ${o.city} · ${A.label('requestStatus', o.status)}`, href: '#/auftrag/' + o.id });
     for (const e of entries) (byDay[e.starts_at.slice(0, 10)] ||= []).push({ kind: 'entry', start: e.starts_at, end: e.ends_at, title: e.title, sub: e.note, id: e.id });
 
     // Monatsraster (Mo–So)
@@ -148,7 +148,7 @@
         el('a', { class: 'card', href: '#/meine-auftraege' }, el('span', { class: 'eyebrow' }, 'Laufende Aufträge'), el('strong', {}, String(active.length))),
         el('a', { class: 'card', href: '#/meine-angebote' }, el('span', { class: 'eyebrow' }, 'Angebote'), el('strong', {}, 'Meine Angebote →'))),
       unscheduled.length ? el('div', { class: 'card stack' }, el('h3', {}, 'Aufträge ohne festen Termin'),
-        unscheduled.map((u) => el('p', {}, el('a', { href: '#/auftrag/' + u.id }, `#${u.id} ${A.label('services', u.service)} · ${u.city}`), el('span', { class: 'small muted' }, ` – laut Angebot: ${u.appointment}`)))) : null,
+        unscheduled.map((u) => el('p', {}, el('a', { href: '#/auftrag/' + u.id }, `#${u.id} ${A.serviceText(u)} · ${u.city}`), el('span', { class: 'small muted' }, ` – laut Angebot: ${u.appointment}`)))) : null,
       el('div', { class: 'row between' },
         el('h2', {}, 'Kalender ', first.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })),
         el('div', { class: 'row' }, el('a', { class: 'btn ghost sm', href: '#/kalender?monat=' + shift(-1) }, '← Vormonat'), el('a', { class: 'btn ghost sm', href: '#/kalender' }, 'Heute'), el('a', { class: 'btn ghost sm', href: '#/kalender?monat=' + shift(1) }, 'Nächster →'))),

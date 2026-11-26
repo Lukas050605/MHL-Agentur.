@@ -40,7 +40,10 @@
     const renderServices = () => {
       const area = A.formData(form).area || d.area;
       if (!area) { serviceBox.replaceChildren(); return; }
-      serviceBox.replaceChildren(A.radios('service', services(area), area === 'lack' ? 'lack' : (d.service !== 'lack' ? d.service : ''), 'Welche Leistung möchtest du?'));
+      const pre = area === 'lack' ? ['lack'] : (d.services || (d.service ? [d.service] : [])).filter((s) => s !== 'lack');
+      serviceBox.replaceChildren(area === 'lack'
+        ? A.checks('services', services(area), pre, 'Welche Leistung möchtest du?')
+        : A.checks('services', services(area), pre, 'Welche Leistungen möchtest du?', '(mehrere möglich)'));
     };
     const paintBox = el('div', { class: 'stack' },
       A.alert('warn', el('b', {}, 'Wichtig: '), 'Lackaufbereitung durch Polieren ist etwas anderes als eine Reparatur mit Lackierarbeiten. Ob eine Reparatur mobil möglich ist, bestätigt erst der Fachbetrieb in seinem Angebot. Anhand von Fotos gibt es keine automatische Reparatur- oder Preiszusage.'),
@@ -53,7 +56,7 @@
       A.radios('mobile_power', m.tristate, d.mobile_power, 'Strom verfügbar?'),
       A.radios('mobile_water', m.tristate, d.mobile_water, 'Wasser verfügbar (falls benötigt)?'));
     const fleetBox = el('div', {}, A.field('Anzahl der Fahrzeuge', A.input('fleet_count', d.fleet_count || '', { type: 'number', min: 1, inputmode: 'numeric' })));
-    const isPaint = (f) => f.service === 'lack';
+    const isPaint = (f) => (f.services || []).includes('lack');
 
     // Fahrzeug: gespeichertes wählen oder neu eingeben
     const vehOpts = Object.fromEntries(vehicles.map((v) => [String(v.id), `${v.nickname ? v.nickname + ': ' : ''}${v.make} ${v.model}`]));
@@ -131,12 +134,13 @@
     const checkStep = () => {
       const f = A.formData(form);
       const need = {
-        1: [['plz', 'Bitte die Postleitzahl angeben'], ['city', 'Bitte den Ort angeben'], ['area', 'Bitte einen Bereich wählen'], ['service', 'Bitte eine Leistung wählen']],
+        1: [['plz', 'Bitte die Postleitzahl angeben'], ['city', 'Bitte den Ort angeben'], ['area', 'Bitte einen Bereich wählen']],
         2: [['location_pref', 'Bitte den Ausführungsort wählen']],
         3: (vehicles.length && f.vehicle_id) ? [] : [['vehicle_make', 'Bitte die Marke angeben'], ['vehicle_model', 'Bitte das Modell angeben'], ['vehicle_type', 'Bitte den Fahrzeugtyp wählen']],
         4: [['description', 'Bitte kurz beschreiben, was gemacht werden soll'], ['timeframe', 'Bitte einen Zeitraum wählen']],
       }[step] || [];
       if (step === 1 && f.plz && !/^\d{5}$/.test(f.plz)) return 'Postleitzahl: bitte 5 Ziffern';
+      if (step === 1 && f.area && !(f.services || []).length) return 'Bitte mindestens eine Leistung wählen';
       if (step === 2 && isPaint(f)) need.push(['damage_part', 'Bitte das Bauteil wählen (oder „Ich bin mir nicht sicher“)'], ['damage_type', 'Bitte die Schadensart wählen'], ['damage_size', 'Bitte die ungefähre Größe wählen']);
       if (step === 2 && f.location_pref && f.location_pref !== 'betrieb') need.push(['mobile_parking', 'Bitte Stellplatz beantworten'], ['mobile_power', 'Bitte Strom beantworten'], ['mobile_water', 'Bitte Wasser beantworten']);
       if (step === 3 && f.customer_type === 'flotte') need.push(['fleet_count', 'Bitte die Anzahl der Fahrzeuge angeben']);
@@ -150,7 +154,7 @@
         const lp = { mobil: 'mobil', halle: 'betrieb', lack: 'beides' }[e.target.value];
         const r = form.querySelector(`input[name=location_pref][value=${lp}]`); if (r) r.checked = true;
       }
-      if (e.target.name === 'service') renderPhotos();
+      if (e.target.name === 'services') renderPhotos();
       sync();
     });
     form.addEventListener('input', (e) => { if (e.target.name === 'budget' && e.target.value) form.querySelector('[name=budget_none]').checked = false; });
@@ -202,7 +206,7 @@
       el('div', { class: 'row between' }, el('h1', {}, 'Meine Anfragen'), el('a', { class: 'btn primary', href: '#/anfrage/neu' }, 'Neue Anfrage')),
       requests.length ? requests.map((r) => el('article', { class: 'card stack' },
         el('div', { class: 'chips' }, A.statusChip(r.status), A.locChip(r.location_pref), r.offers ? el('span', { class: 'chip blue' }, `${r.offers} Angebot${r.offers === 1 ? '' : 'e'}`) : null),
-        el('h3', {}, A.label('services', r.service), ' · ', r.vehicle),
+        el('h3', {}, A.serviceText(r), ' · ', r.vehicle),
         el('p', { class: 'muted small' }, `Erstellt am ${A.date(r.created_at)} · ${r.city}`),
         el('div', { class: 'row' }, el('a', { class: 'btn primary sm', href: '#/anfrage/' + r.id }, r.offers ? 'Angebote vergleichen' : 'Anfrage ansehen'),
           r.order_id ? el('a', { class: 'btn ghost sm', href: '#/auftrag/' + r.order_id }, 'Zum Auftrag') : null)))
@@ -274,7 +278,7 @@
     return A.page(el('div', { class: 'stack' },
       q.get('fotofehler') ? A.alert('warn', 'Die Anfrage wurde gespeichert, aber nicht alle Fotos konnten hochgeladen werden: ' + q.get('fotofehler')) : null,
       el('div', { class: 'chips' }, A.statusChip(r.status), A.locChip(r.location_pref)),
-      el('h1', {}, A.label('services', r.service), ' · ', r.vehicle),
+      el('h1', {}, A.serviceText(r), ' · ', r.vehicle),
       el('div', { class: 'layout' },
         el('div', { class: 'main stack' },
           el('h2', {}, data.offers.length ? `Angebote (${open.length} offen)` : 'Angebote'),

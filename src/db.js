@@ -261,6 +261,8 @@ function openDb(dataDir) {
   addCol('orders', 'scheduled_start', 'TEXT');
   addCol('orders', 'scheduled_end', 'TEXT');
   // 0 = registriert, aber noch nicht gewählt: „Ich suche einen Profi“ oder „Ich bin der Profi“
+  // mehrere Leistungen pro Anfrage (JSON-Liste); 'service' bleibt die erste/Hauptleistung
+  addCol('requests', 'services', "TEXT NOT NULL DEFAULT '[]'");
   addCol('users', 'role_chosen', 'INTEGER NOT NULL DEFAULT 1');
 
   db.tx = (fn) => {

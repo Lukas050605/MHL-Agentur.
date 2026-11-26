@@ -25,7 +25,7 @@ const errors = [];
   await k.click('button.role-card:has-text("Ich suche einen Profi")');
   await k.waitForSelector('text=Wo wohnst du');
   await k.fill('#f_plz', '61130'); await k.fill('#f_city', 'Nidderau');
-  await k.click('label.choice:has-text("Mobile Aufbereitung")'); await k.click('label.choice:has-text("Tierhaarentfernung")');
+  await k.click('label.choice:has-text("Mobile Aufbereitung")'); await k.click('label.choice:has-text("Tierhaarentfernung")'); await k.click('label.choice:has-text("Außenreinigung")');
   await shot(k, '03-ort-leistung'); await k.click('button:has-text("Weiter")');
   await k.click('fieldset:has-text("Stellplatz") label.choice:has-text("Ja")'); await k.click('fieldset:has-text("Strom") label.choice:has-text("Nein")'); await k.click('fieldset:has-text("Wasser") label.choice:has-text("Weiß nicht")');
   await k.click('button:has-text("Weiter")');

@@ -194,14 +194,21 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
       vehicle_id = v.id; b = { ...b, vehicle_make: v.make, vehicle_model: v.model, vehicle_type: v.vehicle_type };
     }
     const area = oneOf(b.area, C.AREAS, 'Hauptbereich');
-    const service = oneOf(b.service, C.SERVICES, 'Leistung');
-    if (area === 'lack' && service !== 'lack') throw bad('Im Bereich Lackschäden bitte die Leistung „Lackschäden und Smart Repair“ wählen');
+    // eine oder mehrere Leistungen (z. B. Innenreinigung + Tierhaarentfernung + Außenreinigung)
+    let list = Array.isArray(b.services) ? b.services : (b.service ? [b.service] : []);
+    list = [...new Set(list)];
+    if (!list.length) throw bad('Leistung: bitte mindestens eine auswählen');
+    if (list.length > 11) throw bad('Leistung: zu viele ausgewählt');
+    list.forEach((s) => oneOf(s, C.SERVICES, 'Leistung'));
+    if (area === 'lack' && (list.length !== 1 || list[0] !== 'lack')) throw bad('Im Bereich Lackschäden bitte die Leistung „Lackschäden und Smart Repair“ wählen');
+    if (area !== 'lack' && list.includes('lack')) throw bad('Lackschäden bitte im Bereich „Lackschäden & Smart Repair“ anfragen');
+    const service = list[0];
     const location_pref = oneOf(b.location_pref, C.LOCATIONS, 'Ausführungsort');
     const customer_type = oneOf(b.customer_type, { privat: 1, flotte: 1 }, 'Kundenart');
     const plz = plzOf(b.plz);
     const g = geo(plz);
     const r = {
-      area, service, location_pref, customer_type,
+      area, service, services: JSON.stringify(list), location_pref, customer_type,
       vehicle_make: str(b.vehicle_make, 'Fahrzeugmarke', { max: 60 }),
       vehicle_model: str(b.vehicle_model, 'Modell', { max: 60 }),
       vehicle_type: oneOf(b.vehicle_type, C.VEHICLE_TYPES, 'Fahrzeugtyp'),
@@ -229,7 +236,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     }
     return r;
   }
-  const REQ_COLS = ['area', 'service', 'location_pref', 'customer_type', 'vehicle_make', 'vehicle_model', 'vehicle_type', 'plz', 'city', 'address_private', 'lat', 'lng', 'timeframe', 'recurrence', 'fleet_count', 'description', 'budget_cents', 'damage_part', 'damage_type', 'damage_size', 'mobile_parking', 'mobile_power', 'mobile_water', 'vehicle_id'];
+  const REQ_COLS = ['area', 'service', 'services', 'location_pref', 'customer_type', 'vehicle_make', 'vehicle_model', 'vehicle_type', 'plz', 'city', 'address_private', 'lat', 'lng', 'timeframe', 'recurrence', 'fleet_count', 'description', 'budget_cents', 'damage_part', 'damage_type', 'damage_size', 'mobile_parking', 'mobile_power', 'mobile_water', 'vehicle_id'];
 
   app.post('/api/requests', need('kunde'), h((req) => {
     const r = readRequest(req.body || {}, req.user.id);
@@ -243,6 +250,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     return { id };
   }));
 
+  const servicesOf = (r) => { try { const l = JSON.parse(r.services || '[]'); if (Array.isArray(l) && l.length) return l; } catch { /* alt */ } return r.service ? [r.service] : []; };
   const getRequest = (id) => db.prepare('SELECT * FROM requests WHERE id = ?').get(Number(id));
   const orderOfRequest = (id) => db.prepare('SELECT * FROM orders WHERE request_id = ?').get(id);
   const offerCount = (id) => db.prepare("SELECT COUNT(*) AS n FROM offers WHERE request_id = ? AND status = 'offen'").get(id).n;
@@ -300,7 +308,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     if (origin && r.lat != null && origin.lat != null) distance_km = Math.round(haversineKm(origin, r) * 10) / 10;
     const photos = db.prepare("SELECT id, label FROM files WHERE request_id = ? AND purpose = 'request_photo' ORDER BY created_at").all(r.id);
     const o = {
-      id: r.id, area: r.area, service: r.service, location_pref: r.location_pref,
+      id: r.id, area: r.area, service: r.service, services: servicesOf(r), location_pref: r.location_pref,
       vehicle: `${r.vehicle_make} ${r.vehicle_model}`, vehicle_type: r.vehicle_type,
       area_approx: r.plz.slice(0, 3) + 'xx', city: r.city,
       timeframe: r.timeframe, recurrence: r.recurrence, customer_type: r.customer_type, fleet_count: r.fleet_count,
@@ -374,7 +382,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     const locs = String(q.loc || '').split(',').filter((x) => ['mobil', 'betrieb'].includes(x));
     if (locs.length === 1) { where.push("(r.location_pref = ? OR r.location_pref = 'beides')"); args.push(locs[0]); }
     if (q.lack === '1') where.push("r.service = 'lack'");
-    if (q.service && C.SERVICES[q.service]) { where.push('r.service = ?'); args.push(q.service); }
+    if (q.service && C.SERVICES[q.service]) { where.push('(r.service = ? OR r.services LIKE ?)'); args.push(q.service, `%"${q.service}"%`); }
     if (q.customer_type && ['privat', 'flotte'].includes(q.customer_type)) { where.push('r.customer_type = ?'); args.push(q.customer_type); }
     if (q.recurrence && ['einmalig', 'regelmaessig'].includes(q.recurrence)) { where.push('r.recurrence = ?'); args.push(q.recurrence); }
     if (q.budget_min) { try { const v = parseEuroToCents(String(q.budget_min)); where.push('r.budget_cents >= ?'); args.push(v); } catch { throw bad('Budget ab: ungültiger Betrag'); } }
@@ -384,7 +392,8 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     if (req.user && req.user.role === 'betrieb') company = companyOf(req.user.id);
     if (q.matching === '1' && company) {
       const svc = JSON.parse(company.services);
-      if (svc.length) { where.push(`r.service IN (${svc.map(() => '?').join(',')})`); args.push(...svc); }
+      // passend, wenn der Betrieb mindestens eine der gewünschten Leistungen anbietet
+      if (svc.length) { where.push(`(r.service IN (${svc.map(() => '?').join(',')}) OR ${svc.map(() => 'r.services LIKE ?').join(' OR ')})`); args.push(...svc, ...svc.map((x) => `%"${x}"%`)); }
       if (company.mobile && !company.workshop) where.push("r.location_pref IN ('mobil','beides')");
       if (!company.mobile && company.workshop) where.push("r.location_pref IN ('betrieb','beides')");
     }
@@ -575,8 +584,8 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
 
   app.get('/api/my/offers', need('betrieb'), h((req) => {
     const c = requireCompany(req);
-    const rows = db.prepare('SELECT o.*, r.service, r.vehicle_make, r.vehicle_model, r.city, r.plz, r.updated_at AS r_updated FROM offers o JOIN requests r ON r.id = o.request_id WHERE o.company_id = ? ORDER BY o.id DESC').all(c.id);
-    return { offers: rows.map((o) => ({ ...customerOffer(o, { updated_at: o.r_updated }, true), service: o.service, vehicle: `${o.vehicle_make} ${o.vehicle_model}`, area_approx: o.plz.slice(0, 3) + 'xx', city: o.city, order_id: db.prepare('SELECT id FROM orders WHERE offer_id = ?').get(o.id)?.id ?? null })) };
+    const rows = db.prepare('SELECT o.*, r.service, r.services, r.vehicle_make, r.vehicle_model, r.city, r.plz, r.updated_at AS r_updated FROM offers o JOIN requests r ON r.id = o.request_id WHERE o.company_id = ? ORDER BY o.id DESC').all(c.id);
+    return { offers: rows.map((o) => ({ ...customerOffer(o, { updated_at: o.r_updated }, true), service: o.service, services: servicesOf(o), vehicle: `${o.vehicle_make} ${o.vehicle_model}`, area_approx: o.plz.slice(0, 3) + 'xx', city: o.city, order_id: db.prepare('SELECT id FROM orders WHERE offer_id = ?').get(o.id)?.id ?? null })) };
   }));
 
   // Kunde nimmt Angebot an → verbindlicher Auftrag zwischen Kunde und Betrieb
@@ -634,7 +643,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
   // Letzte Reinigung am Fahrzeug des Kunden vermerken (nur Pflege-/Reinigungsleistungen, nicht reine Lackreparatur)
   function markCleaned(o) {
     const r = getRequest(o.request_id);
-    if (!r.vehicle_id || r.service === 'lack') return;
+    if (!r.vehicle_id || servicesOf(r).every((s) => s === 'lack')) return;
     const today = new Date().toISOString().slice(0, 10);
     const planned = o.scheduled_start ? o.scheduled_start.slice(0, 10) : today;
     const day = planned < today ? planned : today; // nie ein Datum in der Zukunft
@@ -677,9 +686,9 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
 
   app.get('/api/my/orders', need('kunde', 'betrieb'), h((req) => {
     const rows = req.user.role === 'kunde'
-      ? db.prepare('SELECT o.*, r.service, r.vehicle_make, r.vehicle_model, c.name AS company_name FROM orders o JOIN requests r ON r.id = o.request_id JOIN companies c ON c.id = o.company_id WHERE o.customer_id = ? ORDER BY o.id DESC').all(req.user.id)
-      : db.prepare('SELECT o.*, r.service, r.vehicle_make, r.vehicle_model, c.name AS company_name FROM orders o JOIN requests r ON r.id = o.request_id JOIN companies c ON c.id = o.company_id WHERE o.company_id = ? ORDER BY o.id DESC').all(requireCompany(req).id);
-    return { orders: rows.map((o) => ({ id: o.id, status: o.status, service: o.service, vehicle: `${o.vehicle_make} ${o.vehicle_model}`, company_name: o.company_name, gross_cents: o.gross_cents, created_at: o.created_at, commission: req.user.role === 'betrieb' ? commissionOf(o.id) : undefined })) };
+      ? db.prepare('SELECT o.*, r.service, r.services, r.vehicle_make, r.vehicle_model, c.name AS company_name FROM orders o JOIN requests r ON r.id = o.request_id JOIN companies c ON c.id = o.company_id WHERE o.customer_id = ? ORDER BY o.id DESC').all(req.user.id)
+      : db.prepare('SELECT o.*, r.service, r.services, r.vehicle_make, r.vehicle_model, c.name AS company_name FROM orders o JOIN requests r ON r.id = o.request_id JOIN companies c ON c.id = o.company_id WHERE o.company_id = ? ORDER BY o.id DESC').all(requireCompany(req).id);
+    return { orders: rows.map((o) => ({ id: o.id, status: o.status, service: o.service, services: servicesOf(o), vehicle: `${o.vehicle_make} ${o.vehicle_model}`, company_name: o.company_name, gross_cents: o.gross_cents, created_at: o.created_at, commission: req.user.role === 'betrieb' ? commissionOf(o.id) : undefined })) };
   }));
 
   app.post('/api/orders/:id/start', need('betrieb'), h((req) => {
@@ -783,10 +792,10 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     const c = requireCompany(req);
     const from = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.from)) ? String(req.query.from) : new Date().toISOString().slice(0, 10);
     const to = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.to)) ? String(req.query.to) : '9999-12-31';
-    const orders = db.prepare(`SELECT o.id, o.status, o.scheduled_start, o.scheduled_end, r.service, r.city, r.plz, r.vehicle_make, r.vehicle_model, of.location
+    const orders = db.prepare(`SELECT o.id, o.status, o.scheduled_start, o.scheduled_end, r.service, r.services, r.city, r.plz, r.vehicle_make, r.vehicle_model, of.location
       FROM orders o JOIN requests r ON r.id = o.request_id JOIN offers of ON of.id = o.offer_id
       WHERE o.company_id = ? AND o.status NOT IN ('storniert') AND o.scheduled_start IS NOT NULL AND substr(o.scheduled_start,1,10) BETWEEN ? AND ? ORDER BY o.scheduled_start`).all(c.id, from, to);
-    const unscheduled = db.prepare(`SELECT o.id, o.status, r.service, r.city, of.appointment FROM orders o JOIN requests r ON r.id = o.request_id JOIN offers of ON of.id = o.offer_id
+    const unscheduled = db.prepare(`SELECT o.id, o.status, r.service, r.services, r.city, of.appointment FROM orders o JOIN requests r ON r.id = o.request_id JOIN offers of ON of.id = o.offer_id
       WHERE o.company_id = ? AND o.status IN ('vergeben','in_bearbeitung') AND o.scheduled_start IS NULL ORDER BY o.id`).all(c.id);
     const entries = db.prepare('SELECT * FROM calendar_entries WHERE company_id = ? AND substr(starts_at,1,10) BETWEEN ? AND ? ORDER BY starts_at').all(c.id, from, to);
     return { orders, entries, unscheduled };
@@ -931,7 +940,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
 
   admin.get('/orders', h((req) => {
     const st = req.query.status && C.REQUEST_STATUS[req.query.status] ? String(req.query.status) : null;
-    const rows = db.prepare(`SELECT o.*, c.name AS company_name, u.email AS customer_email, r.service FROM orders o JOIN companies c ON c.id = o.company_id JOIN users u ON u.id = o.customer_id JOIN requests r ON r.id = o.request_id ${st ? 'WHERE o.status = ?' : ''} ORDER BY o.id DESC`).all(...(st ? [st] : []));
+    const rows = db.prepare(`SELECT o.*, c.name AS company_name, u.email AS customer_email, r.service, r.services FROM orders o JOIN companies c ON c.id = o.company_id JOIN users u ON u.id = o.customer_id JOIN requests r ON r.id = o.request_id ${st ? 'WHERE o.status = ?' : ''} ORDER BY o.id DESC`).all(...(st ? [st] : []));
     return { orders: rows.map((o) => ({ ...o, commission: commissionOf(o.id) })) };
   }));
 
