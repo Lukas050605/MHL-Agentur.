@@ -21,7 +21,7 @@
         el('div', { class: 'card pad-lg stack' },
           el('h2', {}, 'Zuerst anmelden'),
           el('p', {}, 'Damit du deine Anfrage später verwalten, Angebote vergleichen und mit dem Betrieb schreiben kannst, brauchst du ein kostenloses Kundenkonto. In deinem Profil speicherst du auch deine Fahrzeuge und siehst, wann die letzte Reinigung war.'),
-          el('div', { class: 'row' }, el('a', { class: 'btn primary', href: '#/registrieren?next=' + next }, 'Kostenlos registrieren'), el('a', { class: 'btn ghost', href: '#/anmelden?next=' + next }, 'Ich habe schon ein Konto')),
+          el('div', { class: 'row' }, el('a', { class: 'btn primary', href: '#/konto?tab=registrieren&next=' + next }, 'Kostenlos registrieren'), el('a', { class: 'btn ghost', href: '#/konto?tab=anmelden&next=' + next }, 'Ich habe schon ein Konto')),
           el('p', { class: 'small muted' }, 'Die Vermittlung ist für dich kostenlos.'))));
     }
     if (A.me.role !== 'kunde') return A.page(A.alert('warn', 'Anfragen können nur mit einem Kundenkonto eingestellt werden.'));

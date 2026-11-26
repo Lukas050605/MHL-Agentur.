@@ -90,6 +90,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
 
   const need = (...roles) => (req, res, next) => {
     if (!req.user) return next(new HttpError(401, 'Bitte melde dich an'));
+    if (roles.length && !req.user.role_chosen) return next(forbidden('Bitte wähle zuerst: „Ich suche einen Profi“ oder „Ich bin der Profi“'));
     if (roles.length && !roles.includes(req.user.role)) return next(forbidden());
     next();
   };
@@ -118,17 +119,20 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     throttle('reg:' + req.ip);
     const b = req.body || {};
     // Administratoren werden ausschließlich per Kommandozeile angelegt (scripts/create-admin.js)
-    const role = oneOf(b.role, { kunde: 1, betrieb: 1 }, 'Rolle');
+    // Rolle wird normalerweise erst NACH der Registrierung gewählt (Auswahlseite). Administratoren nie über die Website.
+    const chosen = b.role !== undefined && b.role !== null && b.role !== '';
+    const role = chosen ? oneOf(b.role, { kunde: 1, betrieb: 1 }, 'Rolle') : 'kunde';
     const email = emailOf(b.email);
     const password = str(b.password, 'Passwort', { min: 10, max: 200 });
     const name = str(b.name, 'Name', { max: 120 });
-    const phone = str(b.phone, 'Telefon', { max: 40, required: false });
+    const phone = str(b.phone, 'Telefonnummer', { max: 40 });
+    if (!/^\+?[0-9 ()/-]{6,}$/.test(phone) || phone.replace(/\D/g, '').length < 6) throw bad('Telefonnummer: bitte eine gültige Nummer angeben, z. B. 0170 1234567');
     if (!truthy(b.accept_terms)) throw bad('Bitte bestätige die Vermittlungsbedingungen und die Datenschutzinformationen');
     if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw new HttpError(409, 'Für diese E-Mail-Adresse besteht bereits ein Konto');
     const id = db.tx(() => {
-      const r = db.prepare('INSERT INTO users (email, pw_hash, name, phone, role) VALUES (?,?,?,?,?)').run(email, auth.hashPassword(password), name, phone, role);
+      const r = db.prepare('INSERT INTO users (email, pw_hash, name, phone, role, role_chosen) VALUES (?,?,?,?,?,?)').run(email, auth.hashPassword(password), name, phone, role, chosen ? 1 : 0);
       const uid = Number(r.lastInsertRowid);
-      if (role === 'betrieb') db.prepare('INSERT INTO companies (user_id, contact_person, email, phone) VALUES (?,?,?,?)').run(uid, name, email, phone);
+      if (chosen && role === 'betrieb') db.prepare('INSERT INTO companies (user_id, contact_person, email, phone) VALUES (?,?,?,?)').run(uid, name, email, phone);
       return uid;
     });
     audit(id, 'register', 'user', id, role);
@@ -151,6 +155,18 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     auth.destroySession(db, req);
     res.set('Set-Cookie', auth.cookieHeader('', secureCookies));
     return { ok: true };
+  }));
+
+  // Auswahl nach der Registrierung – genau einmal möglich, nie „admin“
+  app.post('/api/auth/choose-role', need(), h((req) => {
+    if (req.user.role_chosen) throw new HttpError(409, 'Die Auswahl wurde bereits getroffen. Änderungen nur über die Agentur.');
+    const role = oneOf((req.body || {}).role, { kunde: 1, betrieb: 1 }, 'Auswahl');
+    db.tx(() => {
+      db.prepare('UPDATE users SET role = ?, role_chosen = 1 WHERE id = ? AND role_chosen = 0').run(role, req.user.id);
+      if (role === 'betrieb' && !companyOf(req.user.id)) db.prepare('INSERT INTO companies (user_id, contact_person, email, phone) VALUES (?,?,?,?)').run(req.user.id, req.user.name, req.user.email, req.user.phone);
+    });
+    audit(req.user.id, 'choose_role', 'user', req.user.id, role);
+    return { ok: true, role };
   }));
 
   app.get('/api/me', h((req) => {

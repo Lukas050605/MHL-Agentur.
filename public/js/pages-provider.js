@@ -56,7 +56,7 @@
       el('div', { class: 'row between' },
         el('div', {}, el('h1', {}, 'Aufträge finden'), el('p', { class: 'muted' }, 'Ansehen ist kostenlos. Kontaktdaten erhalten Betriebe erst nach einer verbindlichen Beauftragung.')),
         el('label', { class: 'f' }, 'Sortierung', sort)),
-      !A.me ? A.alert('info', 'Details und Fotos sehen angemeldete Betriebe. ', el('a', { href: '#/registrieren?rolle=betrieb' }, 'Kostenlos als Betrieb registrieren')) : null,
+      !A.me ? A.alert('info', 'Details und Fotos sehen angemeldete Betriebe. ', el('a', { href: '#/konto' }, 'Kostenlos registrieren')) : null,
       A.me && A.me.role === 'betrieb' && A.company && !A.company.complete ? A.alert('warn', 'Vervollständige dein ', el('a', { href: '#/profil' }, 'Unternehmensprofil'), ', um Angebote abgeben zu können.') : null,
       el('div', { class: 'layout' }, el('aside', { class: 'card' }, form), results)));
   });

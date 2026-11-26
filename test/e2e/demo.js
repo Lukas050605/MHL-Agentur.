@@ -11,7 +11,7 @@ const errors = [];
   p.on('console', (m) => { if (m.type() === 'error' && !/status of 4\d\d/.test(m.text())) errors.push('console: ' + m.text()); });
   const shot = (n) => p.screenshot({ path: `${SHOTS}/demo-${n}.png`, fullPage: true });
 
-  await p.goto(BASE + '/#/'); await p.waitForSelector('text=Dein Auto. Der passende Profi.');
+  await p.goto(BASE + '/#/'); await p.waitForSelector('.w-brand:has-text("MHL-Agentur.")');
   await p.waitForSelector('.demo-banner'); await shot('1-start');
   // Betrieb: Demo-Anfragen sehen, Angebot auf Lackschaden
   await p.click('.demo-banner button:has-text("Lack-Werkstatt")'); await p.waitForSelector('h1:has-text("Dashboard")');
@@ -39,7 +39,7 @@ const errors = [];
   await p.goto(BASE + '/#/verwaltung?tab=provisionen'); await p.waitForSelector('td:has-text("Voraussichtliche Provision")'); await shot('4-verwaltung');
   // Zurücksetzen
   p.once('dialog', (d) => d.accept());
-  await p.click('.demo-banner button:has-text("Demo zurücksetzen")'); await p.waitForSelector('text=Dein Auto. Der passende Profi.');
+  await p.click('.demo-banner button:has-text("Demo zurücksetzen")'); await p.waitForSelector('.w-brand');
   await p.goto(BASE + '/#/auftraege'); await p.waitForSelector('article');
   if (await p.locator('article').count() !== 3) errors.push('Reset hat nicht funktioniert');
   await browser.close();

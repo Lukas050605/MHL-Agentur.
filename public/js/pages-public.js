@@ -2,8 +2,103 @@
 (() => {
   const A = window.App, el = A.el;
 
-  // ---------- Startseite ----------
+  // ---------- Einstieg: Begrüßung → Anmelden/Registrieren → Auswahl ----------
+  const homeFor = () => (!A.me ? '#/konto' : !A.me.role_chosen ? '#/rolle' : A.me.role === 'admin' ? '#/verwaltung' : A.me.role === 'betrieb' ? '#/kalender' : '#/meine-anfragen');
+  A.homeFor = homeFor;
+
   A.route('/', () => {
+    if (A.me) { A.go(homeFor()); return el('div'); }
+    return A.route.welcome();
+  });
+  A.route.welcome = () => {
+    document.body.classList.add('fullscreen');
+    const words = 'Herzlich willkommen bei'.split(' ');
+    let i = 0;
+    const line1 = el('span', { class: 'w-line' }, words.map((w) => el('span', { class: 'w-word', 'data-i': String(i++) }, w)));
+    line1.querySelectorAll('.w-word').forEach((s) => s.classList.add('d' + s.dataset.i));
+    const go = () => { clearTimeout(timer); document.body.classList.remove('fullscreen'); A.go('#/konto'); };
+    const timer = setTimeout(go, 4200);
+    // Wer die Seite verlässt (z. B. über einen Link), soll nicht später umgeleitet werden
+    window.addEventListener('hashchange', () => clearTimeout(timer), { once: true });
+    return el('section', { class: 'welcome', 'aria-label': 'Begrüßung' },
+      el('div', { class: 'welcome-road', 'aria-hidden': 'true' }, el('span', { class: 'welcome-car' }, A.icon('car'))),
+      el('h1', { class: 'welcome-title' }, line1, el('span', { class: 'w-brand' }, 'MHL-Agentur.')),
+      el('p', { class: 'welcome-sub' }, 'Aufbereitung mobil, in der Halle & Lackschäden'),
+      el('button', { class: 'btn primary welcome-btn', type: 'button', onclick: go }, 'Los geht’s'));
+  };
+
+  // Anmelden / Registrieren auf einer Seite
+  A.route('/konto', (_, q) => {
+    if (A.me) { A.go(homeFor()); return el('div'); }
+    const tab = q.get('tab') === 'anmelden' ? 'anmelden' : 'registrieren';
+    const next = q.get('next');
+    const msg = el('div');
+    const tabs = el('div', { class: 'tabs', role: 'tablist' },
+      ['registrieren', 'anmelden'].map((t) => el('button', { role: 'tab', type: 'button', 'aria-selected': t === tab ? 'true' : 'false', class: t === tab ? 'on' : '',
+        onclick: () => A.go('#/konto?tab=' + t + (next ? '&next=' + encodeURIComponent(next) : '')) }, t === 'anmelden' ? 'Anmelden' : 'Registrieren')));
+    let form;
+    if (tab === 'anmelden') {
+      form = el('form', { class: 'stack', novalidate: true },
+        A.field('E-Mail', A.input('email', '', { type: 'email', autocomplete: 'email', required: true })),
+        A.field('Passwort', A.input('password', '', { type: 'password', autocomplete: 'current-password', required: true })),
+        msg, el('button', { class: 'btn primary', type: 'submit' }, 'Anmelden'),
+        el('p', { class: 'small muted' }, 'Passwort vergessen? Die automatische Zurücksetzung per E-Mail ist noch nicht aktiv. Bitte wende dich an die Agentur.'));
+      form.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        try { await A.post('/api/auth/login', A.formData(form)); await A.loadMe(); A.go(A.me.role_chosen && next ? next : homeFor()); }
+        catch (e) { msg.replaceChildren(A.alert('err', e.message)); }
+      });
+    } else {
+      form = el('form', { class: 'stack', novalidate: true },
+        A.field('Name', A.input('name', '', { autocomplete: 'name', required: true })),
+        A.field('E-Mail', A.input('email', '', { type: 'email', autocomplete: 'email', required: true, placeholder: 'z. B. name@gmail.com' })),
+        A.field('Telefonnummer', A.input('phone', '', { type: 'tel', autocomplete: 'tel', required: true, placeholder: 'z. B. 0170 1234567' }), 'Nicht öffentlich. Nur dein späterer Vertragspartner bekommt sie.'),
+        A.field('Passwort', A.input('password', '', { type: 'password', autocomplete: 'new-password', minlength: 10, required: true }), 'Mindestens 10 Zeichen'),
+        el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'accept_terms' }), el('span', {}, 'Ich habe die ', el('a', { href: '#/rechtliches/vermittlungsbedingungen', target: '_blank' }, 'Vermittlungsbedingungen'), ' und die ', el('a', { href: '#/rechtliches/datenschutz', target: '_blank' }, 'Datenschutzinformationen'), ' gelesen.')),
+        msg, el('button', { class: 'btn primary', type: 'submit' }, 'Kostenlos registrieren'));
+      form.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const f = A.formData(form);
+        if (!f.phone || f.phone.replace(/\D/g, '').length < 6) { msg.replaceChildren(A.alert('err', 'Bitte gib deine Telefonnummer an.')); return; }
+        try { await A.post('/api/auth/register', f); await A.loadMe(); A.go('#/rolle' + (next ? '?next=' + encodeURIComponent(next) : '')); }
+        catch (e) { msg.replaceChildren(A.alert('err', e.message)); }
+      });
+    }
+    return A.page(el('div', { class: 'narrow stack' },
+      el('h1', {}, tab === 'anmelden' ? 'Willkommen zurück' : 'Konto anlegen'),
+      el('p', { class: 'muted' }, 'MHL-Agentur. – kostenlos für Kunden, ohne Monatsgebühr für Betriebe.'),
+      el('div', { class: 'card pad-lg stack' }, tabs, form)));
+  });
+  A.route('/anmelden', (_, q) => { A.go('#/konto?tab=anmelden' + (q.get('next') ? '&next=' + encodeURIComponent(q.get('next')) : '')); return el('div'); });
+  A.route('/registrieren', (_, q) => { A.go('#/konto?tab=registrieren' + (q.get('next') ? '&next=' + encodeURIComponent(q.get('next')) : '')); return el('div'); });
+
+  // Auswahl nach der Registrierung
+  A.route('/rolle', async (_, q) => {
+    if (!A.me) { A.go('#/konto'); return el('div'); }
+    if (A.me.role_chosen) { A.go(homeFor()); return el('div'); }
+    const msg = el('div');
+    const pick = (role) => async () => {
+      try {
+        await A.post('/api/auth/choose-role', { role });
+        await A.loadMe();
+        const next = q.get('next');
+        A.go(role === 'betrieb' ? '#/profil' : (next && next.startsWith('#/anfrage') ? next : '#/anfrage/neu'));
+      } catch (e) { msg.replaceChildren(A.alert('err', e.message)); }
+    };
+    const card = (role, icon, title, text, list) => el('button', { type: 'button', class: 'role-card', onclick: pick(role) },
+      el('span', { class: 'icon' }, A.icon(icon)), el('span', { class: 'role-title' }, title), el('span', { class: 'muted' }, text),
+      el('ul', { class: 'small' }, list.map((x) => el('li', {}, x))), el('span', { class: 'btn primary' }, 'Weiter als ' + (role === 'kunde' ? 'Kunde' : 'Profi')));
+    return A.page(el('div', { class: 'stack' },
+      el('h1', {}, `Hallo ${A.me.name}, was möchtest du tun?`),
+      el('div', { class: 'grid' },
+        card('kunde', 'car', 'Ich suche einen Profi', 'Für mein Auto: Reinigung, Aufbereitung oder Lackschaden.', ['Kostenlos Anfrage stellen', 'Angebote vergleichen', 'Fahrzeuge & letzte Reinigung im Profil']),
+        card('betrieb', 'brush', 'Ich bin der Profi', 'Aufbereiter, Lackierer oder Smart-Repair-Betrieb – mobil oder mit Halle.', ['Kostenloses Firmenprofil', 'Passende Aufträge finden', 'Kalender & Aufträge im Dashboard'])),
+      msg,
+      el('p', { class: 'small muted' }, 'Die Auswahl gilt für dieses Konto. Ändern kann sie später nur die Agentur.')));
+  });
+
+  // ---------- Infoseite (frühere Startseite) ----------
+  A.route('/so-funktionierts', () => {
     const area = (key, icon, eyebrow, title, text, cta) => el('a', { class: 'card pad-lg', href: '#/anfrage/neu?bereich=' + key },
       el('span', { class: 'icon' }, A.icon(icon)), el('span', { class: 'eyebrow' }, eyebrow), el('h3', {}, title), el('span', { class: 'muted' }, text), el('strong', { class: 'small' }, cta + ' →'));
     const step = (n, t, d) => el('div', { class: 'card stack' }, el('span', { class: 'step-no' }, n), el('h3', {}, t), el('p', { class: 'muted' }, d));
@@ -45,47 +140,7 @@
       el('section', { class: 'band' }, el('div', { class: 'wrap block row between' },
         el('div', { class: 'narrow' }, el('h2', {}, 'Du bist Aufbereiter oder Lackierer?'),
           el('p', {}, 'Kostenloses Unternehmensprofil anlegen, mobil, stationär oder beides angeben und passende Anfragen ansehen.')),
-        el('a', { class: 'btn dark', href: A.me ? '#/auftraege' : '#/registrieren?rolle=betrieb' }, A.me ? 'Aufträge finden' : 'Als Betrieb registrieren'))));
-  });
-
-  // ---------- Anmeldung ----------
-  A.route('/anmelden', (_, q) => {
-    const msg = el('div');
-    const form = el('form', { class: 'card pad-lg stack', novalidate: true },
-      el('h1', {}, 'Anmelden'),
-      A.field('E-Mail', A.input('email', '', { type: 'email', autocomplete: 'email', required: true })),
-      A.field('Passwort', A.input('password', '', { type: 'password', autocomplete: 'current-password', required: true })),
-      msg,
-      el('button', { class: 'btn primary', type: 'submit' }, 'Anmelden'),
-      el('p', { class: 'small muted' }, 'Noch kein Konto? ', el('a', { href: '#/registrieren' }, 'Kostenlos registrieren')),
-      el('p', { class: 'small muted' }, 'Passwort vergessen? Die automatische Zurücksetzung per E-Mail ist noch nicht aktiv. Bitte wende dich an die Agentur.'));
-    form.addEventListener('submit', async (ev) => {
-      ev.preventDefault();
-      try { await A.post('/api/auth/login', A.formData(form)); await A.loadMe(); A.go(q.get('next') || (A.me.role === 'admin' ? '#/verwaltung' : A.me.role === 'betrieb' ? '#/kalender' : '#/meine-anfragen')); }
-      catch (e) { msg.replaceChildren(A.alert('err', e.message)); }
-    });
-    return A.page(el('div', { class: 'narrow' }, form));
-  });
-
-  A.route('/registrieren', (_, q) => {
-    const msg = el('div');
-    const form = el('form', { class: 'card pad-lg stack', novalidate: true },
-      el('h1', {}, 'Kostenlos registrieren'),
-      A.radios('role', { kunde: 'Ich suche einen Betrieb', betrieb: 'Ich bin Aufbereiter / Fachbetrieb' }, q.get('rolle') === 'betrieb' ? 'betrieb' : 'kunde', 'Ich bin …',
-        { kunde: 'Anfragen einstellen und Angebote vergleichen', betrieb: 'Profil anlegen, Anfragen ansehen, Angebote senden' }),
-      A.field('Name', A.input('name', '', { autocomplete: 'name', required: true })),
-      A.field('E-Mail', A.input('email', '', { type: 'email', autocomplete: 'email', required: true })),
-      A.field('Telefon (optional)', A.input('phone', '', { type: 'tel', autocomplete: 'tel' }), 'Wird nur an den beauftragten Vertragspartner weitergegeben.'),
-      A.field('Passwort', A.input('password', '', { type: 'password', autocomplete: 'new-password', minlength: 10, required: true }), 'Mindestens 10 Zeichen'),
-      el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'accept_terms' }), el('span', {}, 'Ich habe die ', el('a', { href: '#/rechtliches/vermittlungsbedingungen', target: '_blank' }, 'Vermittlungsbedingungen'), ' und die ', el('a', { href: '#/rechtliches/datenschutz', target: '_blank' }, 'Datenschutzinformationen'), ' gelesen.')),
-      msg,
-      el('button', { class: 'btn primary', type: 'submit' }, 'Konto anlegen'));
-    form.addEventListener('submit', async (ev) => {
-      ev.preventDefault();
-      try { await A.post('/api/auth/register', A.formData(form)); await A.loadMe(); A.go(q.get('next') || (A.me.role === 'betrieb' ? '#/profil' : '#/anfrage/neu')); }
-      catch (e) { msg.replaceChildren(A.alert('err', e.message)); }
-    });
-    return A.page(el('div', { class: 'narrow' }, form));
+        el('a', { class: 'btn dark', href: A.me ? '#/auftraege' : '#/konto' }, A.me ? 'Aufträge finden' : 'Kostenlos registrieren'))));
   });
 
   // ---------- Öffentliches Betriebsprofil ----------

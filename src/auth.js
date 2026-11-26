@@ -38,10 +38,10 @@ function parseCookies(header) {
 function sessionUser(db, req) {
   const token = parseCookies(req.headers.cookie).sid;
   if (!token) return null;
-  const row = db.prepare(`SELECT u.id, u.email, u.name, u.phone, u.role, u.locked, s.expires_at
+  const row = db.prepare(`SELECT u.id, u.email, u.name, u.phone, u.role, u.role_chosen, u.locked, s.expires_at
     FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`).get(sha(token));
   if (!row || row.expires_at < Date.now() || row.locked) return null;
-  return { id: row.id, email: row.email, name: row.name, phone: row.phone, role: row.role };
+  return { id: row.id, email: row.email, name: row.name, phone: row.phone, role: row.role, role_chosen: row.role_chosen === 1 };
 }
 
 function destroySession(db, req) {

@@ -381,3 +381,26 @@ test('Kundenprofil mit Fahrzeugen, letzte Reinigung wird nach bestätigtem Auftr
   const veh = (await kunde.get('/api/my/profile')).body.vehicles.find((x) => x.id === v.body.id);
   assert.ok(veh.last_cleaning_on <= new Date().toISOString().slice(0, 10)); // geplanter Termin in der Zukunft → Bestätigungsdatum assert.equal(veh.last_cleaning_source, 'plattform'); assert.equal(veh.jobs_done, 1);
 });
+
+test('Registrierung ohne Rolle → Auswahlseite „Ich suche einen Profi“ / „Ich bin der Profi“', async () => {
+  const c = client();
+  assert.equal((await c.post('/api/auth/register', { email: 'neu1@test.de', password: 'sicheres-passwort', name: 'Neu', accept_terms: true })).status, 400); // Telefon fehlt
+  assert.equal((await c.post('/api/auth/register', { email: 'neu1@test.de', password: 'sicheres-passwort', name: 'Neu', phone: 'abc', accept_terms: true })).status, 400);
+  assert.equal((await c.post('/api/auth/register', { email: 'neu1@test.de', password: 'sicheres-passwort', name: 'Neu', phone: '0170 1234567', accept_terms: true })).status, 200);
+  let me = (await c.get('/api/me')).body;
+  assert.equal(me.user.role_chosen, false);
+  // vor der Auswahl keine rollenabhängigen Aktionen
+  assert.equal((await c.post('/api/requests', REQ)).status, 403);
+  assert.equal((await c.get('/api/my/company')).status, 403);
+  assert.equal((await c.post('/api/auth/choose-role', { role: 'admin' })).status, 400);
+  assert.equal((await c.post('/api/auth/choose-role', { role: 'betrieb' })).status, 200);
+  me = (await c.get('/api/me')).body;
+  assert.equal(me.user.role, 'betrieb'); assert.equal(me.user.role_chosen, true); assert.ok(me.company);
+  assert.equal((await c.post('/api/auth/choose-role', { role: 'kunde' })).status, 409); // nur einmal
+  assert.equal((await c.get('/api/my/company')).status, 200);
+  const k = client();
+  await k.post('/api/auth/register', { email: 'neu2@test.de', password: 'sicheres-passwort', name: 'Neu2', phone: '+49 170 1234567', accept_terms: true });
+  assert.equal((await k.post('/api/auth/choose-role', { role: 'kunde' })).status, 200);
+  assert.equal((await k.post('/api/requests', REQ)).status, 200);
+  assert.equal((await client().post('/api/auth/choose-role', { role: 'kunde' })).status, 401);
+});

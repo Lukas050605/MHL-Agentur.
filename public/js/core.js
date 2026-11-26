@@ -26,6 +26,7 @@ window.App = (() => {
     pin: '<path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/>',
     hall: '<path d="M3 21V9l9-5 9 5v12"/><path d="M7 21v-7h10v7"/><path d="M7 17h10"/>',
     brush: '<path d="M4 20l6-6"/><path d="M14 4l6 6-8 8-6-6z"/><path d="M15 9l-2 2"/>',
+    car: '<path d="M5 17h14M6 17l1.5-5h9L18 17M8 12l1-3h6l1 3"/><circle cx="8" cy="17" r="1.5"/><circle cx="16" cy="17" r="1.5"/>',
   };
   A.icon = (name) => {
     const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -107,6 +108,9 @@ window.App = (() => {
     const path = (location.hash.replace(/^#/, '') || '/').split('?')[0];
     const params = new URLSearchParams(location.hash.split('?')[1] || '');
     const root = document.getElementById('app');
+    document.body.classList.remove('fullscreen');
+    // Nach der Registrierung zuerst auswählen: Profi suchen oder Profi sein
+    if (A.me && !A.me.role_chosen && path !== '/rolle' && !path.startsWith('/rechtliches/')) { A.go('#/rolle'); return; }
     document.getElementById('nav').classList.remove('open');
     document.getElementById('menuBtn').setAttribute('aria-expanded', 'false');
     for (const r of A.routes) {
@@ -138,12 +142,14 @@ window.App = (() => {
     const link = (href, text) => el('a', { href, class: ('#' + path).startsWith(href) && href !== '#/' ? 'active' : null }, text);
     const items = [];
     const role = A.me && A.me.role;
-    if (!role) items.push(link('#/auftraege', 'Aufträge finden'), link('#/anfrage/neu', 'Auftrag einstellen'), link('#/anmelden', 'Anmelden'), link('#/registrieren', 'Registrieren'));
+    if (!role) items.push(link('#/so-funktionierts', 'So funktioniert’s'), link('#/auftraege', 'Aufträge finden'), link('#/konto?tab=anmelden', 'Anmelden'), link('#/konto', 'Registrieren'));
+    if (A.me && !A.me.role_chosen) items.length = 0;
     if (role === 'kunde') items.push(link('#/anfrage/neu', 'Neue Anfrage'), link('#/meine-anfragen', 'Meine Anfragen'), link('#/meine-auftraege', 'Meine Aufträge'), link('#/mein-profil', 'Mein Profil'));
     if (role === 'betrieb') items.push(link('#/kalender', 'Dashboard'), link('#/auftraege', 'Aufträge finden'), link('#/gemerkt', 'Gemerkt'), link('#/meine-angebote', 'Meine Angebote'), link('#/meine-auftraege', 'Aufträge'), link('#/profil', 'Profil'));
     if (role === 'admin') items.push(link('#/verwaltung', 'Verwaltung'), link('#/auftraege', 'Auftragsübersicht'));
     if (role) items.push(el('button', { class: 'link', onclick: async () => { await A.post('/api/auth/logout'); await A.loadMe(); A.go('#/'); } }, 'Abmelden'));
     nav.replaceChildren(...items);
+    document.getElementById('menuBtn').hidden = items.length === 0;
   };
   return A;
 })();

@@ -260,6 +260,8 @@ function openDb(dataDir) {
   addCol('requests', 'vehicle_id', 'INTEGER REFERENCES vehicles(id) ON DELETE SET NULL');
   addCol('orders', 'scheduled_start', 'TEXT');
   addCol('orders', 'scheduled_end', 'TEXT');
+  // 0 = registriert, aber noch nicht gewählt: „Ich suche einen Profi“ oder „Ich bin der Profi“
+  addCol('users', 'role_chosen', 'INTEGER NOT NULL DEFAULT 1');
 
   db.tx = (fn) => {
     db.exec('BEGIN IMMEDIATE');

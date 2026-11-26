@@ -11,13 +11,18 @@ const errors = [];
 
   // Kunde
   const k = await mk();
-  await k.goto(BASE + '/#/'); await k.waitForSelector('text=Dein Auto. Der passende Profi.');
-  await noHScroll(k, 'start'); await shot(k, '01-start');
-  await k.click('text=Kostenlos Auftrag einstellen');
-  await k.waitForSelector('text=Zuerst anmelden'); await shot(k, '02-anmelden-zuerst');
-  await k.click('text=Kostenlos registrieren');
-  await k.fill('#f_name', 'Erika Beispiel'); await k.fill('#f_email', 'kunde@mhl.test'); await k.fill('#f_phone', '0170 000000'); await k.fill('#f_password', 'kundenpasswort1');
-  await k.check('input[name=accept_terms]'); await k.click('button:has-text("Konto anlegen")');
+  // 1. Begrüßung (Animation) → 2. Registrieren → 3. Auswahl
+  await k.goto(BASE + '/#/'); await k.waitForSelector('.w-brand:has-text("MHL-Agentur.")');
+  await k.waitForTimeout(2600); await noHScroll(k, 'willkommen'); await shot(k, '01-willkommen');
+  await k.waitForSelector('h1:has-text("Konto anlegen")', { timeout: 8000 }); // automatische Weiterleitung
+  await shot(k, '02-registrieren');
+  await k.fill('#f_name', 'Erika Beispiel'); await k.fill('#f_email', 'kunde@mhl.test'); await k.fill('#f_password', 'kundenpasswort1');
+  await k.check('input[name=accept_terms]'); await k.click('button:has-text("Kostenlos registrieren")');
+  await k.waitForSelector('text=Bitte gib deine Telefonnummer an'); // Telefon ist Pflicht
+  await k.fill('#f_phone', '0170 000000'); await k.click('button:has-text("Kostenlos registrieren")');
+  await k.waitForSelector('text=Ich suche einen Profi'); await noHScroll(k, 'rolle'); await shot(k, '02b-auswahl');
+  await k.goto(BASE + '/#/auftraege'); await k.waitForSelector('text=Ich bin der Profi'); // ohne Auswahl geht es nicht weiter
+  await k.click('button.role-card:has-text("Ich suche einen Profi")');
   await k.waitForSelector('text=Wo wohnst du');
   await k.fill('#f_plz', '61130'); await k.fill('#f_city', 'Nidderau');
   await k.click('label.choice:has-text("Mobile Aufbereitung")'); await k.click('label.choice:has-text("Tierhaarentfernung")');
@@ -41,9 +46,10 @@ const errors = [];
 
   // Betrieb
   const b = await mk();
-  await b.goto(BASE + '/#/registrieren?rolle=betrieb');
-  await b.fill('#f_name', 'Max Glanz'); await b.fill('#f_email', 'betrieb@mhl.test'); await b.fill('#f_password', 'betriebpasswort1');
-  await b.check('input[name=accept_terms]'); await b.click('button:has-text("Konto anlegen")');
+  await b.goto(BASE + '/#/konto');
+  await b.fill('#f_name', 'Max Glanz'); await b.fill('#f_email', 'betrieb@mhl.test'); await b.fill('#f_phone', '06187 1'); await b.fill('#f_password', 'betriebpasswort1');
+  await b.check('input[name=accept_terms]'); await b.click('button:has-text("Kostenlos registrieren")');
+  await b.click('button.role-card:has-text("Ich bin der Profi")');
   await b.waitForSelector('text=Unternehmensprofil');
   await b.fill('#f_name', 'Glanzwerk Beispiel'); await b.fill('#f_street', 'Werkstraße 1'); await b.fill('#f_plz', '61130'); await b.fill('#f_city', 'Nidderau'); await b.fill('#f_phone', '06187 1');
   await b.check('input[value=tierhaar]'); await b.check('input[name=mobile]'); await b.fill('#f_mobile_radius_km', '30');
@@ -87,7 +93,7 @@ const errors = [];
 
   // Verwaltung
   const a = await mk();
-  await a.goto(BASE + '/#/anmelden'); await a.fill('#f_email', 'admin@mhl.test'); await a.fill('#f_password', 'admin-passwort-123'); await a.click('button:has-text("Anmelden")');
+  await a.goto(BASE + '/#/konto?tab=anmelden'); await a.fill('#f_email', 'admin@mhl.test'); await a.fill('#f_password', 'admin-passwort-123'); await a.click('form button[type=submit]');
   await a.waitForSelector('h1:has-text("Verwaltung")'); await a.goto(BASE + '/#/verwaltung?tab=provisionen'); await a.waitForSelector('button:has-text("Rechnung erstellen")');
   await a.click('button:has-text("Rechnung erstellen")'); await a.waitForSelector('td:has-text("AMP-")'); await shot(a, '13-verwaltung-provisionen');
   // Kunde darf nicht in die Verwaltung
