@@ -50,7 +50,7 @@
         card(1, 'betrieb', '/img/weg-dienstleister.jpg', 'Aufbereiter poliert den Lack eines schwarzen Autos in der Halle', 'Ich bin Dienstleister', 'Neue Kunden finden und passende Aufträge erhalten.', 'Als Dienstleister starten'),
         card(2, 'kunde', '/img/weg-kunde.jpg', 'Zufriedene Kundin vor ihrem frisch gepflegten Auto', 'Ich suche eine Dienstleistung', 'Den passenden Profi für dein Fahrzeug finden.', 'Dienstleistung finden')),
       el('p', { class: 'wege-areas' }, el('span', {}, 'Mobile Autopflege'), el('span', {}, 'Aufbereitung in der Halle'), el('span', {}, 'Lackschäden')),
-      el('p', { class: 'wege-login' }, 'Schon registriert? ', el('a', { href: '#/konto?tab=anmelden', onclick: leave }, 'Anmelden')));
+      el('p', { class: 'wege-login' }, 'Schon registriert? ', el('a', { href: '#/konto?tab=anmelden', onclick: leave }, 'Anmelden'), ' · Autohaus, Fuhrpark oder Leasing? ', el('a', { href: '#/b2b', onclick: leave }, 'Für Firmen')));
   });
 
   // Anmelden / Registrieren auf einer Seite

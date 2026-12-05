@@ -67,6 +67,7 @@ Wichtig:
 
 - **Konten:** Registrierung und Anmeldung für Kunden und Betriebe. Administratoren entstehen nur per Kommandozeile.
 - **Einstieg:** Begrüßungs-Animation → „Wie können wir dir helfen?“ (Ich bin Dienstleister / Ich suche eine Dienstleistung, animiert) → Registrierung mit vorausgewählter Rolle.
+- **Für Firmen (B2B, `#/b2b`):** Autohäuser, Fuhrparks und Leasingfirmen beschreiben ihren Bedarf in einem Satz. **MHL Match** (regelbasiert, keine KI, `src/match.js`) erkennt Leistungen, PLZ/Ort, Umkreis, Menge, Rhythmus und Arbeitsort und zeigt passende Betriebe mit „Passung in %“ und Gründen. Keine bezahlten Platzierungen. „Anfrage für Ihre Flotte stellen“ füllt den Anfrage-Assistenten vor.
 - **Hell/Dunkel:** Umschalter (Sonne/Mond) in der Kopfzeile; ohne eigene Wahl gilt die Systemeinstellung. Gespeichert im Browser.
 - **Animationen:** sanfte Seitenübergänge, Karten erscheinen nacheinander, Hover-Effekte, Sterne füllen sich, Swipe-Karten rücken nach. Bei „Bewegung reduzieren“ im System abgeschaltet.
 - **Aufträge finden per Swipe (Dienstleister):** offene Anfragen als Kartenstapel. Nach rechts = merken (→ „Gemerkt“, von dort Angebot abgeben), nach links = weg (serverseitig gespeichert, geräteübergreifend). Rückgängig-Knopf, Pfeiltasten am Computer, Filter einklappbar, „Übersprungene wieder anzeigen“. Umschalter „Als Liste“ für die bisherige Ansicht.

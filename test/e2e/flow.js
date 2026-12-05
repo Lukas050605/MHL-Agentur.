@@ -122,7 +122,14 @@ const errors = [];
   await b.goto(BASE + '/#/auftritt?seite=bewertungen'); await b.waitForSelector('.rank-list li.me'); await noHScroll(b, 'bewertungen'); await shot(b, '13b-bewertungen');
   await b.goto(BASE + '/#/auftritt?seite=portfolio'); await b.waitForSelector('h2:has-text("Vorher")'); await noHScroll(b, 'portfolio'); await shot(b, '13c-portfolio');
   await b.goto(BASE + '/#/auftritt?seite=profilkarte'); await b.waitForSelector('.pcard'); await noHScroll(b, 'profilkarte'); await shot(b, '13d-profilkarte');
-  // Profil-Symbol oben rechts führt zurück in den Dienstleisterbereich (auch am Handy ohne Menü)
+  // Für Firmen (B2B): Bedarf in einem Satz, passende Betriebe mit Passung
+  const f = await mk();
+  await f.goto(BASE + '/#/b2b'); await f.waitForSelector('h1:has-text("Wir finden die passenden Betriebe")'); await noHScroll(f, 'b2b'); await shot(f, '14a-b2b');
+  await f.fill('#b2bText', 'Fuhrpark in 61130 mit 30 Transportern, wöchentlich Tierhaare entfernen, bei uns vor Ort');
+  await f.click('button:has-text("Passende Betriebe finden")');
+  await f.waitForSelector('.b2b-hit:has-text("Glanzwerk Beispiel")'); await f.waitForSelector('.b2b-chip:has-text("Tierhaarentfernung")'); await noHScroll(f, 'b2b-ergebnis'); await shot(f, '14b-b2b-ergebnis');
+  await f.click('button:has-text("Anfrage für Ihre Flotte stellen")'); await f.waitForSelector('text=Kostenlos Auftrag einstellen');
+    // Profil-Symbol oben rechts führt zurück in den Dienstleisterbereich (auch am Handy ohne Menü)
   await b.goto(BASE + '/#/auftraege?ansicht=liste'); await b.waitForSelector('h1:has-text("Aufträge finden")');
   await b.click('#userChip'); await b.waitForSelector('h1:has-text("Dein Auftritt bei MHL")');
   await k.goto(BASE + '/#/start?adresse=61130&bereich=mobil&radius=25'); await k.waitForSelector('.pcard:has-text("Glanzwerk Beispiel")'); await shot(k, '13e-suche-profilkarte');

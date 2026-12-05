@@ -8,6 +8,7 @@ const { openDb } = require('./db');
 const { calcOffer, parseEuroToCents, formatCents } = require('./money');
 const auth = require('./auth');
 const { storeUpload, filePath } = require('./uploads');
+const { parseNeed } = require('./match');
 
 class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 const bad = (m) => new HttpError(400, m);
@@ -684,6 +685,55 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
   app.get('/api/ranking', h((req) => {
     const type = oneOf(String((req.query || {}).typ || 'einzelperson'), C.PROVIDER_TYPES, 'Art des Anbieters');
     return { type, ranking: rankingFor(type).slice(0, 50), prior: RANK_PRIOR };
+  }));
+  // ================= B2B: Firmenkunden finden Betriebe (MHL Match) =================
+  // Freitext → Kriterien (regelbasiert), dann Betriebe nach Passung sortiert. Nur öffentliche Betriebsdaten.
+  app.get('/api/b2b/match', h((req) => {
+    const text = str(String((req.query || {}).text || ''), 'Beschreibung', { min: 3, max: 1000 });
+    const cityLookup = (name) => db.prepare('SELECT plz, city, lat, lng FROM postcodes WHERE lower(city) = lower(?) ORDER BY plz LIMIT 1').get(name) || null;
+    const need = parseNeed(text, { cityLookup });
+    const radius = need.radius || 50;
+    const origin = need.plz ? geo(need.plz) : null;
+    const notices = [];
+    if (need.plz && !origin) notices.push(geoAvailable() ? 'Für diese Postleitzahl liegen keine Standortdaten vor. Gezeigt werden Betriebe aus derselben PLZ-Region.' : 'Entfernungen sind noch nicht verfügbar. Gezeigt werden Betriebe aus derselben PLZ-Region.');
+    if (!need.plz) notices.push('Kein Ort erkannt. Nennen Sie eine Postleitzahl, z. B. „in 61169“, dann sortieren wir nach Entfernung.');
+    if (!need.services.length) notices.push('Keine konkrete Leistung erkannt. Gezeigt werden alle Betriebe; nennen Sie z. B. Innenreinigung, Politur, Leasingrückläufer oder Smart Repair.');
+    const wantsPaintOnly = need.services.length && need.services.every((x) => x === 'lack');
+    const rows = db.prepare("SELECT c.* FROM companies c JOIN users u ON u.id = c.user_id WHERE u.locked = 0 AND c.name <> ''").all().filter((c) => profileComplete(c));
+    const hits = [];
+    for (const c of rows) {
+      const offered = JSON.parse(c.services);
+      const covered = need.services.filter((x) => offered.includes(x));
+      if (need.services.length && !covered.length) continue;
+      if (!wantsPaintOnly && need.location === 'mobil' && !c.mobile) continue;
+      if (!wantsPaintOnly && need.location === 'betrieb' && !c.workshop) continue;
+      let d = null;
+      if (origin) {
+        if (c.lat == null) continue;
+        d = haversineKm(origin, c);
+        if (d > radius) continue;
+        if (need.location === 'mobil' && c.mobile_radius_km && d > c.mobile_radius_km) continue;
+      } else if (need.plz && !c.plz.startsWith(need.plz.slice(0, 2))) continue;
+      const r = ratingOf(c.id);
+      const coverage = need.services.length ? covered.length / need.services.length : 0.6;
+      const distScore = d == null ? 0.5 : Math.max(0, 1 - d / radius);
+      const ratingScore = r.count ? ((RANK_PRIOR.n * RANK_PRIOR.avg + r.sum) / (RANK_PRIOR.n + r.count) - 1) / 4 : 0.5;
+      const big = (need.volume || 0) >= 10 || need.period === 'woche';
+      const capScore = big ? (c.provider_type === 'einzelperson' ? 0.4 : 1) : 0.7;
+      const percent = Math.round(100 * (0.45 * coverage + 0.2 * distScore + 0.2 * ratingScore + 0.15 * capScore));
+      const reasons = [
+        covered.length ? 'Bietet ' + covered.map((x) => C.SERVICES[x]).join(', ') : null,
+        d != null ? `ca. ${Math.round(d)} km entfernt` : null,
+        need.location === 'mobil' && c.mobile ? 'Kommt zu Ihnen' : null,
+        need.location === 'betrieb' && c.workshop ? 'Eigene Halle' : null,
+        r.count ? `${String(r.avg).replace('.', ',')} ★ aus ${r.count} Bewertung${r.count === 1 ? '' : 'en'}` : null,
+        big && c.provider_type !== 'einzelperson' ? `${C.PROVIDER_TYPES[c.provider_type]}: für größere Mengen geeignet` : null,
+      ].filter(Boolean);
+      const missing = need.services.filter((x) => !offered.includes(x)).map((x) => C.SERVICES[x]);
+      hits.push({ ...publicCompany(c), distance_km: d == null ? null : Math.round(d * 10) / 10, match: { percent, reasons, missing } });
+    }
+    hits.sort((a, b) => b.match.percent - a.match.percent || (a.distance_km ?? 1e9) - (b.distance_km ?? 1e9));
+    return { need: { ...need, radius }, companies: hits.slice(0, 20), total: hits.length, notices };
   }));
   app.get('/api/companies/:id/reviews', h((req) => {
     const c = db.prepare('SELECT c.id FROM companies c JOIN users u ON u.id = c.user_id WHERE c.id = ? AND u.locked = 0').get(Number(req.params.id));

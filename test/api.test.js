@@ -544,3 +544,31 @@ test('Aufträge finden per Swipe: Stapel ohne Gemerkte, Übersprungene und eigen
   assert.ok(r.body.restored >= 1);
   assert.ok((await deck()).jobs.some((j) => j.id === ids[0]));
 });
+
+test('B2B: Texterkennung und Matching für Firmenkunden', async () => {
+  const { parseNeed } = require('../src/match');
+  const a = parseNeed('Autohaus in 61169: 20 Gebrauchtwagen pro Monat verkaufsfertig aufbereiten, gern bei uns vor Ort.');
+  assert.deepEqual(a.services, ['komplett']); assert.equal(a.plz, '61169'); assert.equal(a.volume, 20); assert.equal(a.period, 'monat'); assert.equal(a.location, 'mobil');
+  const b = parseNeed('Leasingrückläufer: 8 Fahrzeuge pro Woche, Kratzer und Dellen per Smart Repair, Umkreis 50 km');
+  assert.deepEqual(b.services.sort(), ['lack', 'leasing']); assert.equal(b.radius, 50); assert.equal(b.volume, 8); assert.equal(b.period, 'woche');
+  const c = parseNeed('Fuhrpark mit 40 Transportern, monatliche Innenreinigung und Außenwäsche in der Halle');
+  assert.deepEqual(c.services.sort(), ['aussen', 'innen']); assert.equal(c.volume, 40); assert.equal(c.location, 'betrieb');
+  // Ort per Name, wenn Geodaten da sind
+  db.prepare("INSERT OR REPLACE INTO postcodes VALUES ('63694','Limeshain',50.2700,8.9800),('61130','Nidderau',50.2380,8.8667),('60311','Frankfurt',50.1109,8.6821)").run();
+  const team = client();
+  assert.equal((await team.post('/api/auth/register', { role: 'betrieb', provider_form: true, email: 'b2b-team@test.de', password: 'sicheres-passwort', name: 'Tom', phone: '0170 1234567', accept_terms: true, company_name: 'Flottenpflege Team', provider_type: 'team', plz: '61130', city: 'Nidderau', services: ['komplett', 'innen', 'aussen'], mobile: true, mobile_radius_km: 40 })).status, 200);
+  await team.put('/api/my/company', { name: 'Flottenpflege Team', contact_person: 'Tom', street: 'Weg 2', plz: '61130', city: 'Nidderau', email: 'b2b-team@test.de', phone: '0170 1234567', services: ['komplett', 'innen', 'aussen'], mobile: true, mobile_radius_km: 40, vat_mode: 'regel' });
+  const nur = client();
+  await nur.post('/api/auth/register', { role: 'betrieb', provider_form: true, email: 'b2b-lack@test.de', password: 'sicheres-passwort', name: 'Lia', phone: '0170 1234567', accept_terms: true, company_name: 'Nur Lack Lia', provider_type: 'einzelperson', plz: '60311', city: 'Frankfurt', services: ['lack'], workshop: true });
+  await nur.put('/api/my/company', { name: 'Nur Lack Lia', contact_person: 'Lia', street: 'Weg 3', plz: '60311', city: 'Frankfurt', email: 'b2b-lack@test.de', phone: '0170 1234567', services: ['lack'], workshop: true, vat_mode: 'klein' });
+  const r = (await client().get('/api/b2b/match?text=' + encodeURIComponent('Autohaus in Limeshain, 20 Gebrauchtwagen pro Monat komplett aufbereiten, bei uns vor Ort'))).body;
+  assert.equal(r.need.plz, '63694');
+  const top = r.companies.find((x) => x.name === 'Flottenpflege Team');
+  assert.ok(top, JSON.stringify(r.companies.map((x) => x.name)));
+  assert.ok(top.match.percent > 50 && top.match.reasons.some((x) => /Komplettaufbereitung/.test(x)) && top.distance_km > 5);
+  assert.ok(!r.companies.some((x) => x.name === 'Nur Lack Lia')); // bietet die Leistung nicht
+  assert.equal(top.email, undefined); assert.equal(top.phone, undefined);
+  const lack = (await client().get('/api/b2b/match?text=' + encodeURIComponent('Kratzer und Dellen an Leasingfahrzeugen in 60311, Umkreis 30 km'))).body;
+  assert.ok(lack.companies.some((x) => x.name === 'Nur Lack Lia'));
+  assert.equal((await client().get('/api/b2b/match?text=a')).status, 400);
+});
