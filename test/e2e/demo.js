@@ -82,7 +82,7 @@ const errors = [];
   await p.fill('#f_plz', '63694'); await p.fill('#f_city', 'Limeshain'); await p.click('label.choice:has-text("Politur und Lackaufbereitung")');
   await p.fill('#f_email', 'dana@test.de'); await p.fill('#f_phone', '0170 3333333'); await p.fill('#f_password', 'testpasswort1');
   await p.check('input[name=accept_terms]'); await p.click('button:has-text("Als Dienstleister registrieren")');
-  await p.waitForSelector('h1:has-text("Dein Auftritt auf MHL")'); await p.waitForSelector('.pcard:has-text("Noch keine Bewertungen")'); await shot('5-auftritt');
+  await p.waitForSelector('h1:has-text("Dein Auftritt bei MHL")'); await p.waitForSelector('.au-card:has-text("Noch keine Bewertungen")'); await shot('5-auftritt');
 
   // Testdaten löschen
   p.once('dialog', (d) => d.accept());

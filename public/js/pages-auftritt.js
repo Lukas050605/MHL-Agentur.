@@ -75,30 +75,65 @@
   const PLAN_WEB = ['<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>', 'Deine kleine Website', 'Eine eigene Seite innerhalb von MHL, mit deinem Portfolio, deinen Bewertungen und deinem Kontaktweg.', 'Abo-Zuordnung und Umfang sind noch offen.'];
   const PLAN_VID = ['<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/>', 'Videodrehs & regelmäßige Inhalte', 'Videos für dein Gewerbe und deine Social-Media-Kanäle.', 'Umfang und Drehhäufigkeit sind noch offen.'];
 
+  const BEREICHE = [
+    ['mobil', 'Mobile Aufbereitung', '/img/bereich-mobil.jpg', 'Aufbereiter saugt den Innenraum eines Autos, daneben ein Transporter', (c) => c.mobile],
+    ['halle', 'Aufbereitung in der Halle', '/img/bereich-halle.jpg', 'Aufbereiter poliert ein Auto in der Halle', (c) => c.workshop],
+    ['lack', 'Lackschäden', '/img/bereich-lack.jpg', 'Prüfung eines Lackkratzers mit Lampe', (c) => (c.services || []).includes('lack')],
+  ];
+  const ICON = {
+    image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/>',
+    imagePlus: '<rect x="3" y="6" width="15" height="14" rx="2"/><circle cx="8.5" cy="11" r="1.8"/><path d="M18 16l-4-4-8 8"/><path d="M19 2v6M16 5h6"/>',
+    car: '<path d="M5 17h14M6 17l1.5-5h9L18 17M8 12l1-3h6l1 3"/><circle cx="8" cy="17" r="1.5"/><circle cx="16" cy="17" r="1.5"/>',
+    star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
+    spark: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M18 6l-2.5 2.5M8.5 15.5L6 18"/>',
+    eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    web: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/>',
+    video: '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/>',
+    arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  };
+  const ic = (k, size) => { const s = navIcon(ICON[k]); if (size) { s.setAttribute('width', size); s.setAttribute('height', size); } return s; };
+
   async function seiteUebersicht(d) {
-    const c = d.card;
+    const c = d.card, m = A.meta;
+    const r = c.rating;
+    const pic = c.logo ? el('img', { src: '/api/files/' + c.logo, alt: 'Foto oder Logo' }) : el('span', {}, A.initials(c.name));
     const thumbs = c.gallery.slice(0, 3);
     return [
-      el('div', { class: 'dl-over' },
-        el('section', { class: 'card stack dl-a-pf' },
-          el('div', { class: 'row between' }, el('h2', {}, 'Mein Portfolio'), el('a', { class: 'dl-edit', href: '#/auftritt?seite=portfolio' }, 'Bearbeiten')),
-          el('p', { class: 'small muted' }, 'Deine Leistungen, Fotos und Referenzen.'),
-          el('div', { class: 'dl-thumbs' }, thumbs.length ? thumbs.map((f) => el('figure', {}, fileImg(f.id, f.label || 'Arbeitsbeispiel'), f.label ? el('figcaption', {}, f.label) : null))
-            : [0, 1, 2].map(() => el('a', { class: 'dl-thumb-empty', href: '#/auftritt?seite=portfolio' }, '+ Bild hinzufügen'))),
-          el('div', { class: 'chips' }, areaChips(c)),
-          el('a', { class: 'btn primary', href: '#/auftritt?seite=portfolio' }, 'Portfolio bearbeiten')),
-        el('section', { class: 'card stack dl-a-card' },
-          el('h2', {}, 'Deine Profilkarte'),
-          A.profileCard(c, { preview: true }),
-          el('a', { class: 'btn primary', href: '#/firma/' + c.id }, 'Profil ansehen')),
-        el('section', { class: 'card stack dl-a-rank' },
-          el('h2', {}, 'Dein Kundenranking'),
-          el('div', { class: 'seg', role: 'group', 'aria-label': 'Ranking je Art' }, Object.entries(A.meta.providerTypes).map(([k, v]) =>
-            el('a', { href: '#/auftritt?seite=bewertungen&typ=' + k, class: k === d.ranking.type ? 'on' : '' }, v))),
-          el('p', {}, el('b', {}, 'Sterne aus Bewertungen abgeschlossener Aufträge.')),
-          el('p', { class: 'small muted' }, `Du bist als ${A.meta.providerTypes[d.ranking.type]} gelistet. Bewertungen gelten jeweils für das ausgewählte Profil.`),
-          d.ranking.position ? el('p', { class: 'dl-rank' }, el('b', {}, `Platz ${d.ranking.position}`), ` von ${d.ranking.total}`) : el('p', { class: 'dl-rank' }, A.ratingLine(c.rating)))),
-      el('div', { class: 'dl-grid two' }, planned(...PLAN_WEB), planned(...PLAN_VID))];
+      el('section', { class: 'au-sec' },
+        el('p', { class: 'au-eyebrow' }, 'Leistungsbereiche bei MHL'),
+        el('div', { class: 'au-tiles' }, BEREICHE.map(([k, t, img, alt, on]) => el('figure', { class: 'au-tile' + (on(c) ? ' on' : '') },
+          el('img', { src: img, alt, width: 684, height: 248, loading: 'lazy' }),
+          el('figcaption', {}, t, on(c) ? el('span', { class: 'au-tile-badge' }, '✓ Bietest du an') : null))))),
+      d.missing && d.missing.length ? el('div', { class: 'au-open', role: 'status' },
+        el('span', { class: 'au-dot', 'aria-hidden': 'true' }),
+        el('p', {}, el('b', {}, 'Noch offen: '), d.missing.join(', ').replace(/, ([^,]*)$/, ' und $1') + '.'),
+        el('a', { href: '#/profil' }, 'Profil vervollständigen')) : null,
+      el('div', { class: 'au-cards' },
+        el('section', { class: 'au-card' },
+          el('div', { class: 'au-card-head' }, ic('image', 30), el('div', {}, el('h2', {}, 'Portfolio'), el('p', {}, 'Deine Arbeit in Bildern.'))),
+          thumbs.length
+            ? el('div', { class: 'au-thumbs' }, thumbs.map((f) => el('img', { src: '/api/files/' + f.id, alt: f.label || 'Arbeitsbeispiel', loading: 'lazy' })))
+            : el('a', { class: 'au-empty', href: '#/auftritt?seite=portfolio' }, ic('imagePlus', 40), el('b', {}, 'Noch keine Arbeitsbilder'), el('span', {}, 'Fotos und Vorher-nachher-Ergebnisse')),
+          el('a', { class: 'btn au-primary', href: '#/auftritt?seite=portfolio' }, thumbs.length ? 'Portfolio bearbeiten' : 'Bilder hochladen')),
+        el('section', { class: 'au-card' },
+          el('div', { class: 'au-card-head' }, ic('car', 30), el('div', {}, el('h2', {}, 'Profilkarte'))),
+          el('div', { class: 'au-mini' }, el('span', { class: 'au-avatar' }, pic),
+            el('div', {}, el('b', {}, c.name || 'Dein Name'), el('span', {}, [m.providerTypes[c.provider_type], c.city].filter(Boolean).join(' · ')))),
+          el('ul', { class: 'au-list' },
+            (c.services || []).slice(0, 2).map((sv, i) => el('li', {}, ic(i ? 'spark' : 'car', 18), A.label('services', sv))),
+            el('li', {}, ic('star', 18), r.count ? `${String(r.avg).replace('.', ',')} / 5 · ${r.count === 1 ? '1 Bewertung' : r.count + ' Bewertungen'}` : 'Noch keine Bewertungen')),
+          el('a', { class: 'btn au-ghost', href: '#/auftritt?seite=profilkarte' }, 'Profil bearbeiten')),
+        el('section', { class: 'au-card' },
+          el('div', { class: 'au-card-head' }, ic('star', 30), el('div', {}, el('h2', {}, 'Bewertungen'))),
+          r.count
+            ? el('div', { class: 'au-rv' }, A.ratingLine(r, true), r.strengths.length ? el('div', { class: 'chips' }, r.strengths.map((x) => el('span', { class: 'chip blue' }, '✓ ' + m.strengths[x.key]))) : null)
+            : el('div', { class: 'au-rv' }, el('b', {}, 'Deine erste Bewertung zählt.'), el('span', {}, 'Kunden bewerten dich nach abgeschlossenen Aufträgen.')),
+          el('p', { class: 'au-rank' }, d.ranking.position ? `Platz ${d.ranking.position} von ${d.ranking.total} (${m.providerTypes[d.ranking.type]})` : 'Noch kein Rang vorhanden'),
+          el('a', { class: 'btn au-ghost', href: '#/auftritt?seite=bewertungen' }, 'Bewertungen ansehen'))),
+      el('a', { class: 'au-strip', href: '#/auftritt?seite=website' },
+        el('span', { class: 'au-strip-icons' }, ic('web', 26), ic('video', 26)),
+        el('span', { class: 'au-strip-text' }, el('b', {}, 'Website & regelmäßige Videos ', el('span', { class: 'chip' }, 'In Planung')), el('span', {}, 'Abo-Umfang noch offen')),
+        el('span', { class: 'au-strip-more' }, 'Mehr erfahren ', ic('arrow', 18)))];
   }
 
   async function seitePortfolio(d) {
@@ -206,17 +241,16 @@
     const seite = SEITEN[q.get('seite')] ? q.get('seite') : 'uebersicht';
     const d = await A.get('/api/my/auftritt');
     const body = await ({ uebersicht: seiteUebersicht, portfolio: seitePortfolio, bewertungen: seiteBewertungen, profilkarte: seiteProfilkarte, website: seiteWebsite }[seite])(d, q);
-    return el('div', { class: 'dl' },
-      el('div', { class: 'dl-inner' },
-        el('nav', { class: 'dl-side', 'aria-label': 'Dienstleisterbereich' },
-          el('p', { class: 'dl-side-title' }, 'Dienstleisterbereich'),
-          Object.entries(SEITEN).map(([k, [t, ic]]) => el('a', { href: '#/auftritt?seite=' + k, class: k === seite ? 'on' : '', 'aria-current': k === seite ? 'page' : null }, navIcon(ic), el('span', {}, t)))),
-        el('div', { class: 'dl-main stack' },
-          el('header', { class: 'dl-head' },
-            el('div', {}, el('h1', {}, seite === 'uebersicht' ? 'Dein Auftritt auf MHL' : SEITEN[seite][0]),
-              seite === 'uebersicht' ? el('p', {}, 'Zeige deine Arbeit. Baue Vertrauen auf. Gewinne neue Kunden.') : null)),
-          d.complete ? null : A.alert('warn', 'Damit du Angebote abgeben kannst, fehlen noch Angaben in deinen ', el('a', { href: '#/profil' }, 'Stammdaten'), ' (z. B. Anschrift und Ansprechpartner).'),
-          ...body)));
+    return el('div', { class: 'au' }, el('div', { class: 'wrap au-inner stack' },
+      el('header', { class: 'au-head' },
+        el('div', {},
+          el('p', { class: 'au-eyebrow' }, 'Dein Dienstleisterbereich'),
+          el('h1', {}, seite === 'uebersicht' ? 'Dein Auftritt bei MHL' : SEITEN[seite][0]),
+          seite === 'uebersicht' ? el('p', { class: 'au-sub' }, 'Zeige deine Arbeit. Gewinne das Vertrauen deiner Kunden.') : null),
+        el('a', { class: 'btn au-ghost au-preview', href: '#/firma/' + d.card.id }, ic('eye', 20), 'Profilvorschau')),
+      seite === 'uebersicht' ? null : el('nav', { class: 'au-tabs', 'aria-label': 'Dienstleisterbereich' },
+        Object.entries(SEITEN).map(([k, [t]]) => el('a', { href: '#/auftritt?seite=' + k, class: k === seite ? 'on' : '', 'aria-current': k === seite ? 'page' : null }, t))),
+      ...body));
   });
 
   // ---------- Bewertung im Auftrag (Kunde) ----------

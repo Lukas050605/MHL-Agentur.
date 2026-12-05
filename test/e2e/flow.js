@@ -116,7 +116,7 @@ const errors = [];
   await k.click('label[for=star5]'); await k.click('label.choice:has-text("Gründlichkeit")'); await k.fill('textarea[name=comment]', 'Hundehaare restlos weg.');
   await k.click('button:has-text("Bewertung abgeben")'); await k.waitForSelector('h3:has-text("Deine Bewertung")'); await shot(k, '11b-bewertung');
   // Betrieb: Auftritt mit Sternen, Ranking und Profilkarte
-  await b.goto(BASE + '/#/auftritt'); await b.reload(); await b.waitForSelector('h1:has-text("Dein Auftritt auf MHL")');
+  await b.goto(BASE + '/#/auftritt'); await b.reload(); await b.waitForSelector('h1:has-text("Dein Auftritt bei MHL")');
   if (!/5\s\/\s5/.test(await b.textContent('main'))) errors.push('Auftritt zeigt die Bewertung nicht');
   await noHScroll(b, 'auftritt'); await shot(b, '13a-auftritt');
   await b.goto(BASE + '/#/auftritt?seite=bewertungen'); await b.waitForSelector('.rank-list li.me'); await noHScroll(b, 'bewertungen'); await shot(b, '13b-bewertungen');

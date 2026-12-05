@@ -659,6 +659,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     const ranking = rankingFor(c.provider_type);
     return {
       card: publicCompany(c), complete: profileComplete(c), reviews,
+      missing: [[!c.street, 'Anschrift'], [!c.contact_person, 'Ansprechpartner'], [!c.name, 'Name'], [!c.plz || !c.city, 'PLZ und Ort'], [!c.email, 'E-Mail'], [!c.phone, 'Telefon'], [!c.mobile && !c.workshop, 'Arbeitsort'], [!JSON.parse(c.services).length, 'Leistungen']].filter(([x]) => x).map(([, l]) => l),
       ranking: { type: c.provider_type, position: ranking.find((x) => x.id === c.id)?.rank ?? null, total: ranking.length },
       area: { mobile: !!c.mobile, mobile_radius_km: c.mobile_radius_km, workshop: !!c.workshop, plz: c.plz, city: c.city },
     };
