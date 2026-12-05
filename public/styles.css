@@ -624,3 +624,62 @@ html[data-theme=dark] .welcome-car { background: #E6F4EC; }
 @media (max-width: 760px) { .user-chip { margin-left: auto; padding-right: 4px; } .uc-name { display: none; } .theme-btn { margin-left: 0; } }
 html[data-theme=dark] .user-chip { color: var(--ink); }
 @media (max-width: 760px) { .user-chip[hidden] + .theme-btn { margin-left: auto; } }
+
+/* ---------- Logo-Animation in der Begrüßung ---------- */
+.welcome { position: relative; }
+.welcome-glow { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse 60% 40% at 50% 45%, rgba(22,82,240,.28), transparent 70%); opacity: 0; animation: wGlowIn 2.4s ease .3s forwards; }
+.welcome-title { position: relative; gap: 22px; }
+.w-logo { position: relative; display: block; width: min(640px, 86vw); aspect-ratio: 1086 / 362; }
+.wl { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* Autolinie zeichnet sich von links nach rechts */
+.wl-linie { clip-path: inset(0 100% 0 0); animation: wlDraw 1.5s cubic-bezier(.65,0,.35,1) .25s forwards; filter: drop-shadow(0 0 10px rgba(22,82,240,.7)); }
+/* MHL fährt schräg von links herein */
+.wl-mhl { opacity: 0; transform: translateX(-60px) skewX(-12deg); filter: blur(8px); animation: wlMhl .8s cubic-bezier(.2,.8,.2,1) .8s forwards; }
+/* AGENTUR: Buchstaben rücken zusammen */
+.wl-agentur { opacity: 0; transform: scaleX(1.25); animation: wlAgentur .8s cubic-bezier(.2,.8,.2,1) 1.35s forwards; }
+/* Stern blitzt am Ende der Linie auf und funkelt */
+.wl-stern { opacity: 0; transform-origin: 91% 29%; transform: scale(.2) rotate(-90deg); animation: wlStar .6s cubic-bezier(.2,1.4,.4,1) 1.7s forwards, wlTwinkle 2.6s ease-in-out 2.5s infinite; filter: drop-shadow(0 0 14px rgba(77,140,255,.95)); }
+/* Glanz läuft über das Logo */
+.wl-shine { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(105deg, transparent 35%, rgba(255,255,255,.55) 50%, transparent 65%); background-size: 250% 100%; background-position: 150% 0;
+  -webkit-mask: url(/img/logo.webp) center / 100% 100% no-repeat; mask: url(/img/logo.webp) center / 100% 100% no-repeat; animation: wlShine 1.3s ease-in-out 2.3s forwards; }
+.welcome .w-line { font-size: clamp(20px, 3.4vw, 34px); }
+@keyframes wlDraw { to { clip-path: inset(0 0 0 0); } }
+@keyframes wlMhl { to { opacity: 1; transform: none; filter: blur(0); } }
+@keyframes wlAgentur { to { opacity: 1; transform: none; } }
+@keyframes wlStar { to { opacity: 1; transform: none; } }
+@keyframes wlTwinkle { 0%, 100% { transform: scale(1) rotate(0); filter: drop-shadow(0 0 14px rgba(77,140,255,.95)); } 50% { transform: scale(1.18) rotate(20deg); filter: drop-shadow(0 0 24px rgba(120,170,255,1)); } }
+@keyframes wlShine { to { background-position: -50% 0; } }
+@keyframes wGlowIn { to { opacity: 1; } }
+.welcome-sub { animation-delay: 2.1s; }
+.welcome-btn { animation-delay: 2.6s; }
+/* Zwei Wege: echtes Logo oben links */
+.wege-logo { display: block; width: 200px; height: auto; }
+.wege-brand small { padding-left: 0; margin-top: -2px; }
+.wege-brand small::before { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .wl-linie { clip-path: none; } .wl-mhl, .wl-agentur, .wl-stern { opacity: 1; transform: none; filter: none; } .wl-shine { display: none; } .welcome-glow { opacity: 1; }
+}
+
+/* ---------- Neues Logo: dunkle Kopfzeile (hell wie dunkel) ---------- */
+.top { --hdr: #0B1220; background: var(--hdr); border-bottom: 1px solid #1E2A40; color: #E8EDF6; }
+html[data-theme=dark] .top { background: #070C17; border-bottom-color: #1A2438; }
+.brand { color: #fff; gap: 14px; }
+.brand-logo { display: block; width: 132px; height: auto; }
+.brand-tag { font-size: 12.5px; font-weight: 600; color: #A9B6CC; line-height: 1.25; max-width: 170px; padding-left: 14px; border-left: 1px solid #2A3852; }
+@media (max-width: 760px) { .brand-tag { display: none; } .brand-logo { width: 112px; } }
+.top .nav a, .top .nav button.link, .top .nav-more summary { color: #E8EDF6; }
+.top .nav a:hover, .top .nav-more summary:hover { background: rgba(255,255,255,.08); color: #fff; }
+.top .nav a.active, .top .nav-more.active summary { background: rgba(22,82,240,.22); color: #fff; box-shadow: inset 0 -3px 0 #3B7BFF; }
+html[data-theme=dark] .top .nav a.active { color: #fff; }
+.top .nav-more-menu { background: #fff; }
+.top .nav-more-menu a, .top .nav-more-menu button.link { color: var(--ink); }
+.top .nav-more-menu a:hover { background: var(--bg); color: var(--ink); }
+html[data-theme=dark] .top .nav-more-menu { background: var(--card); }
+html[data-theme=dark] .top .nav-more-menu a, html[data-theme=dark] .top .nav-more-menu button.link { color: var(--ink); }
+.top .theme-btn, .top .user-chip, .top .menu-btn { background: rgba(255,255,255,.06); border-color: #33415C; color: #E8EDF6; }
+.top .user-chip:hover, .top .theme-btn:hover, .top .menu-btn:hover { border-color: #6E8BC4; color: #fff; }
+.top .user-chip.active { background: rgba(22,82,240,.22); border-color: #3B7BFF; }
+.top .uc-avatar { background: #1652F0; }
+@media (max-width: 760px) { .top .nav.open { border-top: 1px solid #1E2A40; padding-top: 8px; } .top .nav-more-menu { background: transparent; } .top .nav-more-menu a, .top .nav-more-menu button.link { color: #E8EDF6; } }
+.foot-logo { display: block; width: 150px; height: auto; margin-bottom: 10px; }
+@media (max-width: 760px) { .brand .brand-tag { display: none; } }

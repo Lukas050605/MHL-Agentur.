@@ -17,12 +17,15 @@
     const line1 = el('span', { class: 'w-line' }, words.map((w) => el('span', { class: 'w-word', 'data-i': String(i++) }, w)));
     line1.querySelectorAll('.w-word').forEach((s) => s.classList.add('d' + s.dataset.i));
     const go = () => { clearTimeout(timer); A.go('#/wege'); };
-    const timer = setTimeout(go, 4200);
+    const timer = setTimeout(go, 5200);
     // Wer die Seite verlässt (z. B. über einen Link), soll nicht später umgeleitet werden
     window.addEventListener('hashchange', () => clearTimeout(timer), { once: true });
+    const layer = (k) => el('img', { class: 'wl wl-' + k, src: '/img/logo-' + k + '.webp', alt: '', width: 1086, height: 362, decoding: 'async' });
     return el('section', { class: 'welcome', 'aria-label': 'Begrüßung' },
-      el('div', { class: 'welcome-road', 'aria-hidden': 'true' }, el('span', { class: 'welcome-car' }, A.icon('car'))),
-      el('h1', { class: 'welcome-title' }, line1, el('span', { class: 'w-brand' }, 'MHL-Agentur.')),
+      el('div', { class: 'welcome-glow', 'aria-hidden': 'true' }),
+      el('h1', { class: 'welcome-title' }, line1,
+        el('span', { class: 'w-logo', role: 'img', 'aria-label': 'MHL Agentur' },
+          layer('linie'), layer('mhl'), layer('agentur'), layer('stern'), el('span', { class: 'wl-shine', 'aria-hidden': 'true' }))),
       el('p', { class: 'welcome-sub' }, 'Aufbereitung mobil, in der Halle & Lackschäden'),
       el('button', { class: 'btn primary welcome-btn', type: 'button', onclick: go }, 'Los geht’s'));
   };
@@ -40,7 +43,7 @@
         el('span', { class: 'weg-btn' }, cta, el('span', { class: 'weg-arrow', 'aria-hidden': 'true' }, '→'))));
     return el('section', { class: 'wege', 'aria-labelledby': 'wegeTitel' },
       el('div', { class: 'wege-glow', 'aria-hidden': 'true' }),
-      el('div', { class: 'wege-brand' }, el('b', {}, 'MHL AGENTUR'), el('small', {}, 'Autopflege & Lackschäden')),
+      el('div', { class: 'wege-brand' }, el('img', { src: '/img/logo.webp', alt: 'MHL Agentur', width: 1086, height: 362, class: 'wege-logo' }), el('small', {}, 'Autopflege & Lackschäden')),
       el('h1', { id: 'wegeTitel', class: 'wege-title' }, 'Wie können wir dir helfen?'),
       el('p', { class: 'wege-sub' }, 'Autopflege und ', el('b', {}, 'Lackschäden'), '. Die passenden Profis an ', el('b', {}, 'deiner Seite'), '.'),
       el('div', { class: 'wege-cards' },
