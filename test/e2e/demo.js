@@ -19,7 +19,7 @@ const errors = [];
   };
 
   // Begrüßung ohne Demo-Balken
-  await p.goto(BASE + '/#/'); await p.waitForSelector('.w-brand:has-text("MHL-Agentur.")');
+  await p.goto(BASE + '/#/'); await p.waitForSelector('.w-logo');
   if (await p.locator('.demo-banner').count()) errors.push('Demo-Balken ist noch sichtbar');
   await p.click('button:has-text("Los geht")'); await p.waitForSelector('h1:has-text("Wie können wir dir helfen")');
   await p.click('a.weg-card:has-text("Dienstleistung finden")'); await p.waitForSelector('h1:has-text("Konto anlegen")');
@@ -86,7 +86,7 @@ const errors = [];
 
   // Testdaten löschen
   p.once('dialog', (d) => d.accept());
-  await p.click('footer button:has-text("Testdaten löschen")'); await p.waitForSelector('.w-brand');
+  await p.click('footer button:has-text("Testdaten löschen")'); await p.waitForSelector('.w-logo');
   await p.goto(BASE + '/#/auftraege'); await p.waitForSelector('text=Keine passenden Anfragen');
   await browser.close();
   if (errors.length) { console.log('FEHLER:\n' + errors.join('\n')); process.exit(1); }

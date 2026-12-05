@@ -12,7 +12,7 @@ const errors = [];
   // Kunde
   const k = await mk();
   // 1. Begrüßung (Animation) → 2. Registrieren → 3. Auswahl
-  await k.goto(BASE + '/#/'); await k.waitForSelector('.w-brand:has-text("MHL-Agentur.")');
+  await k.goto(BASE + '/#/'); await k.waitForSelector('.w-logo');
   await k.waitForTimeout(2600); await noHScroll(k, 'willkommen'); await shot(k, '01-willkommen');
   await k.waitForSelector('h1:has-text("Wie können wir dir helfen")', { timeout: 8000 }); // automatische Weiterleitung
   await k.waitForTimeout(2200); await noHScroll(k, 'wege'); await shot(k, '01b-zwei-wege');
