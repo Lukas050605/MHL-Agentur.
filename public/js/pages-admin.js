@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const A = window.App, el = A.el;
-  const TABS = { uebersicht: 'Übersicht', anfragen: 'Anfragen', betriebe: 'Betriebe & Nachweise', meldungen: 'Meldungen', auftraege: 'Aufträge & Streitfälle', provisionen: 'Provisionen', einstellungen: 'Einstellungen', protokoll: 'Protokoll' };
+  const TABS = { uebersicht: 'Übersicht', anfragen: 'Anfragen', betriebe: 'Betriebe & Nachweise', meldungen: 'Meldungen', auftraege: 'Aufträge & Streitfälle', provisionen: 'Provisionen', partner: 'Partner & Abos', einstellungen: 'Einstellungen', protokoll: 'Protokoll' };
   const table = (head, rows) => el('div', { class: 'tablebox' }, el('table', {}, el('thead', {}, el('tr', {}, head.map((h) => el('th', {}, h)))), el('tbody', {}, rows)));
   const prompt2 = (title, fields, onOk) => {
     const inputs = fields.map(([name, label, value, attrs]) => [name, attrs && attrs.textarea ? el('textarea', {}, value || '') : A.input(name, value || '', attrs || {}), label]);
@@ -12,6 +12,43 @@
   };
 
   const views = {
+    async partner() {
+      const d = await A.get('/api/admin/partner');
+      const msg = el('div');
+      const planRows = d.plans.map((p) => el('div', { class: 'form-grid' },
+        A.field('Name', A.input('pn_' + p.key, p.name)), A.field('Preis pro Monat in € (leer = folgt)', A.input('pp_' + p.key, p.price_cents != null ? String(p.price_cents / 100).replace('.', ',') : '', { inputmode: 'decimal' })),
+        A.checkbox('pa_' + p.key, 'Buchbar', !!p.active)));
+      const planForm = el('form', { class: 'card stack', novalidate: true }, el('h3', {}, 'Die drei Abos'), ...planRows, el('button', { class: 'btn primary', type: 'submit' }, 'Abos speichern'));
+      planForm.addEventListener('submit', async (e) => { e.preventDefault(); const f = A.formData(planForm);
+        try { await A.api('PUT', '/api/admin/partner/plans', { plans: d.plans.map((p) => ({ key: p.key, name: f['pn_' + p.key], price: f['pp_' + p.key], active: !!f['pa_' + p.key] })) }); A.toast('Abos gespeichert'); A.render(); } catch (er) { msg.replaceChildren(A.alert('err', er.message)); } });
+      const tierRows = [...d.tiers, { min: '', pct: '' }, { min: '', pct: '' }].slice(0, 8).map((t, i) => el('div', { class: 'form-grid' },
+        A.field(`Stufe ${i + 1}: ab … aktiven Abo-Kunden`, A.input('tm_' + i, String(t.min), { inputmode: 'numeric' })), A.field('Rabatt in %', A.input('tp_' + i, String(t.pct), { inputmode: 'numeric' }))));
+      const tierForm = el('form', { class: 'card stack', novalidate: true }, el('h3', {}, 'Rabattstaffel'), el('p', { class: 'small muted' }, 'Leere Zeilen werden ignoriert. Gilt sofort für alle Partner.'), ...tierRows, el('button', { class: 'btn primary', type: 'submit' }, 'Staffel speichern'));
+      tierForm.addEventListener('submit', async (e) => { e.preventDefault(); const f = A.formData(tierForm);
+        const tiers = tierRows.map((_, i) => ({ min: f['tm_' + i], pct: f['tp_' + i] })).filter((t) => t.min !== '' && t.pct !== '');
+        try { await A.api('PUT', '/api/admin/partner/tiers', { tiers }); A.toast('Staffel gespeichert'); A.render(); } catch (er) { msg.replaceChildren(A.alert('err', er.message)); } });
+      const act = (id, body) => async () => { try { await A.post(`/api/admin/users/${id}/subscription`, body()); A.toast('Gespeichert'); A.render(); } catch (er) { msg.replaceChildren(A.alert('err', er.message)); } };
+      const rows = d.users.map((u) => {
+        const sel = A.select('plan_' + u.id, Object.fromEntries(d.plans.map((p) => [p.key, p.name])), '', { placeholder: 'Abo wählen', 'aria-label': 'Abo für ' + u.name });
+        return el('tr', {},
+          el('td', {}, el('b', {}, u.name), el('br'), el('span', { class: 'small muted' }, u.email)),
+          el('td', {}, u.role === 'partner' ? 'Vertriebspartner' : 'Dienstleister'),
+          el('td', {}, u.referred_by || '–'),
+          el('td', {}, u.subscription ? `${u.subscription.plan} · ${u.subscription.paid_at ? 'bezahlt ' + A.date(u.subscription.paid_at) : 'Zahlung offen'}` : 'kein Abo'),
+          el('td', {}, `${u.counting} → ${u.pct} %`),
+          el('td', {}, el('div', { class: 'row' },
+            u.subscription ? [
+              u.subscription.paid_at ? null : el('button', { class: 'btn ghost sm', onclick: act(u.id, () => ({ action: 'paid' })) }, 'Zahlung erhalten'),
+              el('button', { class: 'btn danger sm', onclick: act(u.id, () => ({ action: 'end' })) }, 'Abo beenden')]
+              : [sel, el('button', { class: 'btn ghost sm', onclick: act(u.id, () => ({ action: 'start', plan_key: sel.value })) }, 'Abo starten'),
+                el('button', { class: 'btn primary sm', onclick: act(u.id, () => ({ action: 'start', plan_key: sel.value, paid: true })) }, 'Starten + bezahlt')])));
+      });
+      return el('div', { class: 'stack' },
+        A.alert('info', 'Solange es keine Online-Zahlung gibt, trägst du Abos und den ersten Zahlungseingang hier von Hand ein. Ein Geworbener zählt für den Rabatt seines Werbers erst mit aktivem Abo und erster Zahlung.'),
+        msg, el('div', { class: 'grid' }, planForm, tierForm),
+        el('h3', {}, 'Dienstleister & Vertriebspartner'),
+        table(['Name', 'Rolle', 'Geworben von', 'Abo', 'Zählende Kunden → Rabatt', 'Aktionen'], rows));
+    },
     async uebersicht() {
       const o = await A.get('/api/admin/overview');
       const c = o.commissions;

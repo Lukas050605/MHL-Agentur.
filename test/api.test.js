@@ -572,3 +572,48 @@ test('B2B: Texterkennung und Matching für Firmenkunden', async () => {
   assert.ok(lack.companies.some((x) => x.name === 'Nur Lack Lia'));
   assert.equal((await client().get('/api/b2b/match?text=a')).status, 400);
 });
+
+test('Partnerprogramm: Werbe-Link, Zuordnung, Zählung erst nach Zahlung, Rabattstaffel', async () => {
+  const reg = async (body) => { const c = client(); const r = await c.post('/api/auth/register', { password: 'sicheres-passwort', phone: '0170 1234567', accept_terms: true, ...body }); return { c, r }; };
+  // Vertriebspartner nur mit Gewerbe
+  assert.equal((await reg({ role: 'partner', email: 'vp0@test.de', name: 'Vera P', company_name: 'VP Vertrieb' })).r.status, 400);
+  const { c: vp, r: vr } = await reg({ role: 'partner', email: 'vp1@test.de', name: 'Vera Partner', company_name: 'VP Vertrieb', trade_confirmed: true });
+  assert.equal(vr.status, 200, JSON.stringify(vr.body));
+  assert.equal((await vp.get('/api/me')).body.user.role, 'partner');
+  const p0 = (await vp.get('/api/my/partner')).body;
+  assert.match(p0.code, /^MHL[A-Z2-9]{5}$/); assert.equal(p0.pct, 0); assert.equal(p0.counting, 0);
+  assert.equal((await vp.get('/api/my/partner')).body.code, p0.code); // bleibt gleich
+  assert.equal((await client().get('/api/partner/check?code=' + p0.code)).body.name, 'VP Vertrieb');
+  assert.equal((await (await register('kunde')).get('/api/my/partner')).status, 403);
+
+  // Drei Betriebe registrieren sich über den Link, einer ohne
+  const ids = [];
+  for (let i = 0; i < 3; i++) { const { c } = await reg({ role: 'betrieb', email: `geworben${i}@test.de`, name: 'Geworben ' + i, ref: p0.code.toLowerCase() }); ids.push((await c.get('/api/me')).body.user.id); }
+  await reg({ role: 'betrieb', email: 'ohne@test.de', name: 'Ohne Link', ref: 'FALSCH' });
+  let p = (await vp.get('/api/my/partner')).body;
+  assert.equal(p.referrals.length, 3); assert.ok(p.referrals.every((x) => x.status === 'registriert')); assert.equal(p.pct, 0);
+
+  // Verwaltung: Abo ohne Zahlung zählt nicht, mit Zahlung schon, beendet nicht mehr
+  const adm = await admin();
+  assert.equal((await vp.post(`/api/admin/users/${ids[0]}/subscription`, { action: 'start', plan_key: 'abo1' })).status, 403);
+  assert.equal((await adm.post(`/api/admin/users/${ids[0]}/subscription`, { action: 'start', plan_key: 'abo1' })).status, 200);
+  assert.equal((await adm.post(`/api/admin/users/${ids[0]}/subscription`, { action: 'start', plan_key: 'abo2' })).status, 409);
+  p = (await vp.get('/api/my/partner')).body; assert.equal(p.counting, 0); assert.ok(p.referrals.some((x) => x.status === 'abo'));
+  await adm.post(`/api/admin/users/${ids[0]}/subscription`, { action: 'paid' });
+  p = (await vp.get('/api/my/partner')).body; assert.equal(p.counting, 1); assert.equal(p.pct, 10); assert.equal(p.next.pct, 25); assert.equal(p.next.missing, 2);
+  for (const id of ids.slice(1)) await adm.post(`/api/admin/users/${id}/subscription`, { action: 'start', plan_key: 'abo3', paid: true });
+  p = (await vp.get('/api/my/partner')).body; assert.equal(p.counting, 3); assert.equal(p.pct, 25);
+  await adm.post(`/api/admin/users/${ids[2]}/subscription`, { action: 'end' });
+  p = (await vp.get('/api/my/partner')).body; assert.equal(p.counting, 2); assert.equal(p.pct, 10); assert.ok(p.referrals.some((x) => x.status === 'beendet'));
+
+  // Staffel und Tarife einstellbar, mit Prüfung
+  assert.equal((await adm.put('/api/admin/partner/tiers', { tiers: [{ min: 1, pct: 30 }, { min: 2, pct: 20 }] })).status, 400);
+  assert.equal((await adm.put('/api/admin/partner/tiers', { tiers: [{ min: 2, pct: 20 }, { min: 1, pct: 5 }] })).status, 200);
+  assert.equal((await vp.get('/api/my/partner')).body.pct, 20);
+  assert.equal((await adm.put('/api/admin/partner/plans', { plans: [{ key: 'abo1', name: 'Basis', price: '29,90', active: true }] })).status, 200);
+  const info = (await client().get('/api/partner/info')).body;
+  assert.equal(info.plans[0].name, 'Basis'); assert.equal(info.plans[0].price_cents, 2990);
+  // Dienstleister haben ebenfalls einen Werbe-Link
+  const b = await provider();
+  assert.equal((await b.get('/api/my/partner')).status, 200);
+});

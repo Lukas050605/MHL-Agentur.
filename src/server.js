@@ -1,6 +1,7 @@
 'use strict';
 const path = require('node:path');
 const fs = require('node:fs');
+const crypto = require('node:crypto');
 const express = require('express');
 const multer = require('multer');
 const C = require('./catalog');
@@ -122,7 +123,16 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     // Administratoren werden ausschließlich per Kommandozeile angelegt (scripts/create-admin.js)
     // Rolle wird normalerweise erst NACH der Registrierung gewählt (Auswahlseite). Administratoren nie über die Website.
     const chosen = b.role !== undefined && b.role !== null && b.role !== '';
-    const role = chosen ? oneOf(b.role, { kunde: 1, betrieb: 1 }, 'Rolle') : 'kunde';
+    const role = chosen ? oneOf(b.role, { kunde: 1, betrieb: 1, partner: 1 }, 'Rolle') : 'kunde';
+    // Vertriebspartner: nur mit angemeldetem Gewerbe
+    let partnerCompany = '';
+    if (role === 'partner') {
+      partnerCompany = str(b.company_name, 'Name deines Gewerbes', { max: 120 });
+      if (!truthy(b.trade_confirmed)) throw bad('Bitte bestätige, dass du ein angemeldetes Gewerbe hast');
+    }
+    // Empfehlung: Werbe-Code eines Dienstleisters oder Vertriebspartners
+    const refCode = typeof b.ref === 'string' ? b.ref.trim().toUpperCase().slice(0, 16) : '';
+    const referrer = refCode ? db.prepare("SELECT id FROM users WHERE ref_code = ? AND role IN ('betrieb','partner') AND locked = 0").get(refCode) : null;
     const email = emailOf(b.email);
     const password = str(b.password, 'Passwort', { min: 10, max: 200 });
     const name = str(b.name, 'Name', { max: 120 });
@@ -146,8 +156,9 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
       };
     }
     const id = db.tx(() => {
-      const r = db.prepare('INSERT INTO users (email, pw_hash, name, phone, role, role_chosen) VALUES (?,?,?,?,?,?)').run(email, auth.hashPassword(password), name, phone, role, chosen ? 1 : 0);
+      const r = db.prepare('INSERT INTO users (email, pw_hash, name, phone, role, role_chosen, company_name) VALUES (?,?,?,?,?,?,?)').run(email, auth.hashPassword(password), name, phone, role, chosen ? 1 : 0, partnerCompany);
       const uid = Number(r.lastInsertRowid);
+      if (referrer) db.prepare('INSERT INTO referrals (referrer_id, referred_id) VALUES (?, ?)').run(referrer.id, uid);
       if (chosen && role === 'betrieb') {
         const cid = Number(db.prepare('INSERT INTO companies (user_id, contact_person, email, phone) VALUES (?,?,?,?)').run(uid, name, email, phone).lastInsertRowid);
         if (pc) { const k = Object.keys(pc); db.prepare(`UPDATE companies SET ${k.map((x) => x + ' = ?').join(', ')} WHERE id = ?`).run(...k.map((x) => pc[x]), cid); }
@@ -686,6 +697,52 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     const type = oneOf(String((req.query || {}).typ || 'einzelperson'), C.PROVIDER_TYPES, 'Art des Anbieters');
     return { type, ranking: rankingFor(type).slice(0, 50), prior: RANK_PRIOR };
   }));
+  // ================= Partnerprogramm: Abos vermitteln, Rabatt auf eigene Abos =================
+  // Ein geworbener Kunde zählt erst mit aktivem Abo UND erster bestätigter Zahlung.
+  const tiers = () => { try { return JSON.parse(db.setting('partner_tiers')).filter((t) => Number.isInteger(t.min) && Number.isInteger(t.pct)).sort((a, b) => a.min - b.min); } catch { return []; } };
+  const pctFor = (n) => tiers().filter((t) => n >= t.min).reduce((a, t) => Math.max(a, t.pct), 0);
+  const plans = () => db.prepare('SELECT key, name, price_cents, active FROM abo_plans ORDER BY sort').all();
+  const activeSub = (uid) => db.prepare("SELECT s.*, p.name AS plan_name FROM subscriptions s JOIN abo_plans p ON p.key = s.plan_key WHERE s.user_id = ? AND s.status = 'aktiv'").get(uid) || null;
+  const refStatus = (uid) => {
+    const sub = activeSub(uid);
+    if (sub && sub.first_paid_at) return { status: 'zaehlt', label: 'Abo aktiv und bezahlt – zählt', plan: sub.plan_name };
+    if (sub) return { status: 'abo', label: 'Abo abgeschlossen, Zahlung noch offen', plan: sub.plan_name };
+    if (db.prepare("SELECT 1 FROM subscriptions WHERE user_id = ? AND status = 'beendet'").get(uid)) return { status: 'beendet', label: 'Abo beendet – zählt nicht mehr', plan: null };
+    return { status: 'registriert', label: 'Registriert, noch kein Abo', plan: null };
+  };
+  const displayName = (u) => {
+    if (u.role === 'betrieb') { const c = companyOf(u.id); if (c && c.name) return c.name; }
+    if (u.company_name) return u.company_name;
+    const parts = String(u.name || '').trim().split(/\s+/); return parts[0] + (parts[1] ? ' ' + parts[1][0] + '.' : '');
+  };
+  const ensureCode = (uid) => {
+    const u = db.prepare('SELECT ref_code FROM users WHERE id = ?').get(uid);
+    if (u.ref_code) return u.ref_code;
+    const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    for (let i = 0; i < 20; i++) {
+      const code = 'MHL' + Array.from(crypto.randomBytes(5), (x) => ABC[x % ABC.length]).join('');
+      try { db.prepare('UPDATE users SET ref_code = ? WHERE id = ? AND ref_code IS NULL').run(code, uid); return db.prepare('SELECT ref_code FROM users WHERE id = ?').get(uid).ref_code; } catch { /* Kollision, neu */ }
+    }
+    throw new HttpError(500, 'Werbe-Code konnte nicht erzeugt werden');
+  };
+  app.get('/api/partner/info', h(() => ({ tiers: tiers(), plans: plans().map((p) => ({ name: p.name, price_cents: p.price_cents, active: !!p.active })) })));
+  app.get('/api/partner/check', h((req) => {
+    const code = String((req.query || {}).code || '').trim().toUpperCase().slice(0, 16);
+    const u = code ? db.prepare("SELECT id, name, role, company_name FROM users WHERE ref_code = ? AND role IN ('betrieb','partner') AND locked = 0").get(code) : null;
+    return { valid: !!u, name: u ? displayName(u) : null };
+  }));
+  app.get('/api/my/partner', need('betrieb', 'partner'), h((req) => {
+    const code = ensureCode(req.user.id);
+    const list = db.prepare('SELECT r.created_at, u.id, u.name, u.role, u.company_name FROM referrals r JOIN users u ON u.id = r.referred_id WHERE r.referrer_id = ? ORDER BY r.id DESC').all(req.user.id)
+      .map((u) => ({ name: displayName(u), role: u.role, created_at: u.created_at, ...refStatus(u.id) }));
+    const counting = list.filter((x) => x.status === 'zaehlt').length;
+    const t = tiers();
+    const next = t.find((x) => x.min > counting) || null;
+    const mySub = activeSub(req.user.id);
+    return { code, referrals: list, counting, pct: pctFor(counting), tiers: t, next: next ? { ...next, missing: next.min - counting } : null,
+      plans: plans().map((p) => ({ name: p.name, price_cents: p.price_cents, active: !!p.active })), my_subscription: mySub ? { plan: mySub.plan_name, paid: !!mySub.first_paid_at } : null };
+  }));
+
   // ================= B2B: Firmenkunden finden Betriebe (MHL Match) =================
   // Freitext → Kriterien (regelbasiert), dann Betriebe nach Passung sortiert. Nur öffentliche Betriebsdaten.
   app.get('/api/b2b/match', h((req) => {
@@ -1306,6 +1363,61 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     return { ok: true, note: 'Gilt nur für künftig abgegebene Angebote. Bestehende Angebote und Aufträge behalten ihren gespeicherten Satz.' };
   }));
 
+  // Partnerprogramm: Abo-Tarife, Rabattstaffel, Abos erfassen (bis es Online-Zahlung gibt)
+  admin.get('/partner', h(() => {
+    const users = db.prepare("SELECT u.id, u.name, u.email, u.role, u.company_name, u.ref_code, u.created_at FROM users u WHERE u.role IN ('betrieb','partner') ORDER BY u.id DESC LIMIT 500").all();
+    return {
+      plans: plans(), tiers: tiers(),
+      users: users.map((u) => {
+        const ref = db.prepare('SELECT r.referrer_id, x.name, x.role, x.company_name, x.id FROM referrals r JOIN users x ON x.id = r.referrer_id WHERE r.referred_id = ?').get(u.id);
+        const counting = db.prepare('SELECT r.referred_id FROM referrals r WHERE r.referrer_id = ?').all(u.id).filter((x) => refStatus(x.referred_id).status === 'zaehlt').length;
+        const sub = activeSub(u.id);
+        return { id: u.id, name: displayName(u), email: u.email, role: u.role, ref_code: u.ref_code, referred_by: ref ? displayName(ref) : null,
+          subscription: sub ? { id: sub.id, plan: sub.plan_name, plan_key: sub.plan_key, paid_at: sub.first_paid_at } : null, counting, pct: pctFor(counting) };
+      }),
+    };
+  }));
+  admin.put('/partner/plans', h((req) => {
+    const list = Array.isArray((req.body || {}).plans) ? req.body.plans : [];
+    db.tx(() => {
+      for (const p of list) {
+        const key = oneOf(String(p.key), { abo1: 1, abo2: 1, abo3: 1 }, 'Tarif');
+        const price = p.price === '' || p.price == null ? null : parseEuroToCentsSafe(String(p.price));
+        db.prepare('UPDATE abo_plans SET name = ?, price_cents = ?, active = ? WHERE key = ?').run(str(p.name, 'Name des Abos', { max: 60 }), price, truthy(p.active) ? 1 : 0, key);
+      }
+    });
+    audit(req.user.id, 'update', 'abo_plans', null);
+    return { ok: true };
+  }));
+  admin.put('/partner/tiers', h((req) => {
+    const raw = Array.isArray((req.body || {}).tiers) ? req.body.tiers : [];
+    const t = raw.map((x, i) => ({ min: intIn(String(x.min), `Stufe ${i + 1}: ab Anzahl`, 1, 1000), pct: intIn(String(x.pct), `Stufe ${i + 1}: Rabatt in %`, 1, 100) })).sort((a, b) => a.min - b.min);
+    if (!t.length || t.length > 8) throw bad('Bitte 1 bis 8 Stufen angeben');
+    for (let i = 1; i < t.length; i++) { if (t[i].min === t[i - 1].min) throw bad('Jede Anzahl nur einmal'); if (t[i].pct < t[i - 1].pct) throw bad('Höhere Stufen brauchen mindestens so viel Rabatt wie niedrigere'); }
+    db.prepare("UPDATE settings SET value = ? WHERE key = 'partner_tiers'").run(JSON.stringify(t));
+    audit(req.user.id, 'update', 'partner_tiers', null, JSON.stringify(t));
+    return { ok: true, tiers: t };
+  }));
+  admin.post('/users/:id/subscription', h((req) => {
+    const u = db.prepare("SELECT id FROM users WHERE id = ? AND role IN ('betrieb','partner')").get(Number(req.params.id));
+    if (!u) throw notFound();
+    const b = req.body || {};
+    const action = oneOf(String(b.action || ''), { start: 1, paid: 1, end: 1 }, 'Aktion');
+    const sub = activeSub(u.id);
+    if (action === 'start') {
+      if (sub) throw new HttpError(409, 'Es gibt schon ein aktives Abo');
+      const key = oneOf(String(b.plan_key || ''), { abo1: 1, abo2: 1, abo3: 1 }, 'Tarif');
+      db.prepare("INSERT INTO subscriptions (user_id, plan_key, status, first_paid_at) VALUES (?, ?, 'aktiv', ?)").run(u.id, key, truthy(b.paid) ? new Date().toISOString().slice(0, 19).replace('T', ' ') : null);
+    } else if (action === 'paid') {
+      if (!sub) throw new HttpError(409, 'Kein aktives Abo');
+      db.prepare("UPDATE subscriptions SET first_paid_at = COALESCE(first_paid_at, datetime('now')) WHERE id = ?").run(sub.id);
+    } else {
+      if (!sub) throw new HttpError(409, 'Kein aktives Abo');
+      db.prepare("UPDATE subscriptions SET status = 'beendet', ended_at = datetime('now') WHERE id = ?").run(sub.id);
+    }
+    audit(req.user.id, 'subscription_' + action, 'user', u.id, String(b.plan_key || ''));
+    return { ok: true };
+  }));
   admin.get('/audit', h(() => ({ audit: db.prepare('SELECT a.*, u.email FROM audit a LEFT JOIN users u ON u.id = a.user_id ORDER BY a.id DESC LIMIT 300').all() })));
 
   admin.get('/export/commissions.csv', (req, res, next) => {

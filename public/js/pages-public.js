@@ -3,7 +3,7 @@
   const A = window.App, el = A.el;
 
   // ---------- Einstieg: Begrüßung → Anmelden/Registrieren → Auswahl ----------
-  const homeFor = () => (!A.me ? '#/konto' : !A.me.role_chosen ? '#/rolle' : A.me.role === 'admin' ? '#/verwaltung' : A.me.role === 'betrieb' ? '#/auftritt' : '#/start');
+  const homeFor = () => (!A.me ? '#/konto' : !A.me.role_chosen ? '#/rolle' : A.me.role === 'admin' ? '#/verwaltung' : A.me.role === 'betrieb' ? '#/auftritt' : A.me.role === 'partner' ? '#/partnerbereich' : '#/start');
   A.homeFor = homeFor;
 
   A.route('/', () => {
@@ -50,7 +50,7 @@
         card(1, 'betrieb', '/img/weg-dienstleister.jpg', 'Aufbereiter poliert den Lack eines schwarzen Autos in der Halle', 'Ich bin Dienstleister', 'Neue Kunden finden und passende Aufträge erhalten.', 'Als Dienstleister starten'),
         card(2, 'kunde', '/img/weg-kunde.jpg', 'Zufriedene Kundin vor ihrem frisch gepflegten Auto', 'Ich suche eine Dienstleistung', 'Den passenden Profi für dein Fahrzeug finden.', 'Dienstleistung finden')),
       el('p', { class: 'wege-areas' }, el('span', {}, 'Mobile Autopflege'), el('span', {}, 'Aufbereitung in der Halle'), el('span', {}, 'Lackschäden')),
-      el('p', { class: 'wege-login' }, 'Schon registriert? ', el('a', { href: '#/konto?tab=anmelden', onclick: leave }, 'Anmelden'), ' · Autohaus, Fuhrpark oder Leasing? ', el('a', { href: '#/b2b', onclick: leave }, 'Für Firmen')));
+      el('p', { class: 'wege-login' }, 'Schon registriert? ', el('a', { href: '#/konto?tab=anmelden', onclick: leave }, 'Anmelden'), ' · Autohaus, Fuhrpark oder Leasing? ', el('a', { href: '#/b2b', onclick: leave }, 'Für Firmen'), ' · Gut im Verkaufen? ', el('a', { href: '#/partner', onclick: leave }, 'Partner werden')));
   });
 
   // Anmelden / Registrieren auf einer Seite
@@ -58,7 +58,10 @@
     if (A.me) { A.go(homeFor()); return el('div'); }
     const tab = q.get('tab') === 'anmelden' ? 'anmelden' : 'registrieren';
     const next = q.get('next');
-    const rolle = { kunde: 'kunde', betrieb: 'betrieb' }[q.get('rolle')] || '';
+    const rolle = { kunde: 'kunde', betrieb: 'betrieb', partner: 'partner' }[q.get('rolle')] || '';
+    const ref = A.refCode();
+    const refBox = el('div');
+    if (ref && tab !== 'anmelden') A.get('/api/partner/check?code=' + encodeURIComponent(ref)).then((r) => { if (r.valid) refBox.replaceChildren(A.alert('ok', 'Du wurdest von ', el('b', {}, r.name), ' zu MHL eingeladen.')); }).catch(() => {});
     const msg = el('div');
     const tabs = el('div', { class: 'tabs', role: 'tablist' },
       ['registrieren', 'anmelden'].map((t) => el('button', { role: 'tab', type: 'button', 'aria-selected': t === tab ? 'true' : 'false', class: t === tab ? 'on' : '',
@@ -73,6 +76,26 @@
       form.addEventListener('submit', async (ev) => {
         ev.preventDefault();
         try { await A.post('/api/auth/login', A.formData(form)); await A.loadMe(); A.go(A.me.role_chosen && next ? next : homeFor()); }
+        catch (e) { msg.replaceChildren(A.alert('err', e.message)); }
+      });
+    } else if (rolle === 'partner') {
+      // Anmeldung als Vertriebspartner (mit Gewerbe)
+      form = el('form', { class: 'stack', novalidate: true },
+        el('div', { class: 'form-grid' },
+          A.field('Dein Name', A.input('name', '', { autocomplete: 'name', required: true })),
+          A.field('Name deines Gewerbes', A.input('company_name', '', { autocomplete: 'organization', required: true, placeholder: 'z. B. Müller Vertrieb' }))),
+        el('div', { class: 'form-grid' },
+          A.field('E-Mail', A.input('email', '', { type: 'email', autocomplete: 'email', required: true })),
+          A.field('Telefonnummer', A.input('phone', '', { type: 'tel', autocomplete: 'tel', required: true }))),
+        A.field('Passwort', A.input('password', '', { type: 'password', autocomplete: 'new-password', minlength: 10, required: true }), 'Mindestens 10 Zeichen'),
+        A.checkbox('trade_confirmed', 'Ich habe ein angemeldetes Gewerbe.', false),
+        el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'accept_terms' }), el('span', {}, 'Ich habe die ', el('a', { href: '#/rechtliches/vermittlungsbedingungen', target: '_blank' }, 'Vermittlungsbedingungen'), ' und die ', el('a', { href: '#/rechtliches/datenschutz', target: '_blank' }, 'Datenschutzinformationen'), ' gelesen.')),
+        msg, el('button', { class: 'btn primary', type: 'submit' }, 'Als Vertriebspartner registrieren'));
+      form.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const f = A.formData(form);
+        if (!f.trade_confirmed) { msg.replaceChildren(A.alert('err', 'Vertriebspartner brauchen ein angemeldetes Gewerbe.')); return; }
+        try { await A.post('/api/auth/register', { ...f, role: 'partner', ref }); await A.loadMe(); A.go('#/partnerbereich'); }
         catch (e) { msg.replaceChildren(A.alert('err', e.message)); }
       });
     } else if (rolle === 'betrieb') {
@@ -108,7 +131,7 @@
         if (need) { msg.replaceChildren(A.alert('err', need[1])); return; }
         if (!f.mobile && !f.workshop) { msg.replaceChildren(A.alert('err', 'Bitte angeben, ob du mobil, in der Halle oder beides arbeitest.')); return; }
         if (!(f.services || []).length) { msg.replaceChildren(A.alert('err', 'Bitte mindestens eine Leistung auswählen.')); return; }
-        try { await A.post('/api/auth/register', { ...f, role: 'betrieb', provider_form: true }); await A.loadMe(); A.go('#/auftritt'); }
+        try { await A.post('/api/auth/register', { ...f, role: 'betrieb', provider_form: true, ref }); await A.loadMe(); A.go('#/auftritt'); }
         catch (e) { msg.replaceChildren(A.alert('err', e.message)); }
       });
     } else {
@@ -125,6 +148,7 @@
         const f = A.formData(form);
         if (!f.phone || f.phone.replace(/\D/g, '').length < 6) { msg.replaceChildren(A.alert('err', 'Bitte gib deine Telefonnummer an.')); return; }
         if (rolle) f.role = rolle;
+        if (ref) f.ref = ref;
         try {
           await A.post('/api/auth/register', f); await A.loadMe();
           if (rolle) A.go(rolle === 'betrieb' ? '#/profil' : (next && next.startsWith('#/anfrage') ? next : '#/start'));
@@ -134,7 +158,8 @@
       });
     }
     return A.page(el('div', { class: 'narrow stack' },
-      el('h1', {}, tab === 'anmelden' ? 'Willkommen zurück' : rolle === 'betrieb' ? 'Als Dienstleister anmelden' : 'Konto anlegen'),
+      el('h1', {}, tab === 'anmelden' ? 'Willkommen zurück' : rolle === 'betrieb' ? 'Als Dienstleister anmelden' : rolle === 'partner' ? 'Vertriebspartner werden' : 'Konto anlegen'),
+      refBox,
       el('p', { class: 'muted' }, 'MHL-Agentur. – kostenlos für Kunden, ohne Monatsgebühr für Betriebe.'),
       el('div', { class: 'card pad-lg stack' }, tabs, form)));
   });
