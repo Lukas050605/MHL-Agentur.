@@ -421,3 +421,35 @@ test('Mehrere Leistungen in einer Anfrage', async () => {
   await nur.put('/api/my/company', { name: 'Nur Außen', contact_person: 'X', street: 'Weg 1', plz: '61130', city: 'Nidderau', email: 'a@b.de', phone: '0123 456', services: ['aussen'], mobile: true, mobile_radius_km: 10, vat_mode: 'regel' });
   assert.ok((await nur.get('/api/jobs?matching=1')).body.jobs.some((j) => j.id === r.body.id));
 });
+
+test('Umkreissuche: nur Kunden, passende Betriebe nach Entfernung, ohne Geodaten nur PLZ-Region', async () => {
+  db.prepare("INSERT OR REPLACE INTO postcodes VALUES ('63694','Limeshain',50.2700,8.9800),('61130','Nidderau',50.2380,8.8667),('60311','Frankfurt',50.1109,8.6821)").run();
+  const nah = await provider('regel', { name: 'Nah Mobil', plz: '61130', city: 'Nidderau', services: ['innen'], mobile: true, mobile_radius_km: 20, workshop: false });
+  const fern = await provider('regel', { name: 'Fern Halle', plz: '60311', city: 'Frankfurt', services: ['komplett'], mobile: false, workshop: true });
+  const kunde = await register('kunde', { role: undefined });
+  await kunde.post('/api/auth/choose-role', { role: 'kunde' });
+
+  assert.equal((await nah.get('/api/umkreis?plz=63694&bereich=mobil&radius=25')).status, 403);
+  assert.equal((await kunde.get('/api/umkreis?plz=12&bereich=mobil')).status, 400);
+
+  const mobil = (await kunde.get('/api/umkreis?plz=63694&bereich=mobil&radius=25')).body;
+  const names = mobil.companies.map((c) => c.name);
+  assert.ok(names.includes('Nah Mobil'));
+  assert.ok(!names.includes('Fern Halle'));
+  const hit = mobil.companies.find((c) => c.name === 'Nah Mobil');
+  assert.ok(hit.distance_km > 5 && hit.distance_km < 15, String(hit.distance_km));
+  assert.equal(hit.email, undefined); assert.equal(hit.phone, undefined); // keine Kontaktdaten
+
+  const halle10 = (await kunde.get('/api/umkreis?plz=63694&bereich=halle&radius=10')).body;
+  assert.ok(!halle10.companies.some((c) => c.name === 'Fern Halle'));
+  const halle50 = (await kunde.get('/api/umkreis?plz=63694&bereich=halle&radius=50')).body;
+  assert.ok(halle50.companies.some((c) => c.name === 'Fern Halle'));
+  const dists = halle50.companies.map((c) => c.distance_km);
+  assert.deepEqual(dists, [...dists].sort((a, b) => a - b));
+
+  // PLZ ohne Geodaten: keine erfundenen Kilometer
+  const ohne = (await kunde.get('/api/umkreis?plz=61199&bereich=mobil&radius=25')).body;
+  assert.ok(ohne.notices.length > 0);
+  assert.ok(ohne.companies.every((c) => c.distance_km === null));
+  assert.ok(ohne.companies.some((c) => c.name === 'Nah Mobil'));
+});

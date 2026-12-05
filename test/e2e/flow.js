@@ -23,6 +23,11 @@ const errors = [];
   await k.waitForSelector('text=Ich suche einen Profi'); await noHScroll(k, 'rolle'); await shot(k, '02b-auswahl');
   await k.goto(BASE + '/#/auftraege'); await k.waitForSelector('text=Ich bin der Profi'); // ohne Auswahl geht es nicht weiter
   await k.click('button.role-card:has-text("Ich suche einen Profi")');
+  // Start nach der Anmeldung: Umkreissuche
+  await k.waitForSelector('h1:has-text("Wo steht dein Auto")');
+  await k.fill('#f_adresse', 'Teststraße 1, 61130 Nidderau'); await k.click('button:has-text("Aufbereiter finden")');
+  await k.waitForSelector('h2:has-text("passende")');
+  await k.click('a:has-text("Anfrage stellen") >> nth=0');
   await k.waitForSelector('text=Wo wohnst du');
   await k.fill('#f_plz', '61130'); await k.fill('#f_city', 'Nidderau');
   await k.click('label.choice:has-text("Mobile Aufbereitung")'); await k.click('label.choice:has-text("Tierhaarentfernung")'); await k.click('label.choice:has-text("Außenreinigung")');

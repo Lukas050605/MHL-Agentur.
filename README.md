@@ -66,6 +66,7 @@ Wichtig:
 ## Was tatsächlich funktioniert
 
 - **Konten:** Registrierung und Anmeldung für Kunden und Betriebe. Administratoren entstehen nur per Kommandozeile.
+- **Start nach der Anmeldung (Kunde):** Umkreissuche „Wo steht dein Auto?“. Adresse eingeben, Bereich (mobil, Halle, Lack) und Umkreis wählen, dann erscheinen passende Betriebe nach Entfernung sortiert, ohne Kontaktdaten. Ohne PLZ-Geodaten wird nach PLZ-Region gesucht, Kilometer werden nicht erfunden.
 - **Kundenablauf:**
   1. Anmelden
   2. Ort und Leistung angeben

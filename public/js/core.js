@@ -154,7 +154,7 @@ window.App = (() => {
     const role = A.me && A.me.role;
     if (!role) items.push(link('#/so-funktionierts', 'So funktioniert’s'), link('#/auftraege', 'Aufträge finden'), link('#/konto?tab=anmelden', 'Anmelden'), link('#/konto', 'Registrieren'));
     if (A.me && !A.me.role_chosen) items.length = 0;
-    if (role === 'kunde') items.push(link('#/anfrage/neu', 'Neue Anfrage'), link('#/meine-anfragen', 'Meine Anfragen'), link('#/meine-auftraege', 'Meine Aufträge'), link('#/mein-profil', 'Mein Profil'));
+    if (role === 'kunde') items.push(link('#/start', 'Profi finden'), link('#/anfrage/neu', 'Neue Anfrage'), link('#/meine-anfragen', 'Meine Anfragen'), link('#/meine-auftraege', 'Meine Aufträge'), link('#/mein-profil', 'Mein Profil'));
     if (role === 'betrieb') items.push(link('#/kalender', 'Dashboard'), link('#/auftraege', 'Aufträge finden'), link('#/gemerkt', 'Gemerkt'), link('#/meine-angebote', 'Meine Angebote'), link('#/meine-auftraege', 'Aufträge'), link('#/profil', 'Profil'));
     if (role === 'admin') items.push(link('#/verwaltung', 'Verwaltung'), link('#/auftraege', 'Auftragsübersicht'));
     if (role) items.push(el('button', { class: 'link', onclick: async () => { await A.post('/api/auth/logout'); await A.loadMe(); A.go('#/'); } }, 'Abmelden'));

@@ -202,7 +202,7 @@ body.fullscreen header.top, body.fullscreen footer.foot { display: none; }
 .w-line { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 .3em; font-weight: 700; color: #D5DAD6; font-size: .62em; }
 .w-word { display: inline-block; opacity: 0; transform: translateY(24px); animation: wIn .7s cubic-bezier(.2,.8,.2,1) forwards; }
 .w-word.d0 { animation-delay: .15s; } .w-word.d1 { animation-delay: .4s; } .w-word.d2 { animation-delay: .65s; }
-.w-brand { display: inline-block; font-weight: 800; color: #fff; opacity: 0; transform: scale(.85); animation: wBrand .9s cubic-bezier(.2,.8,.2,1) 1.05s forwards; background: linear-gradient(90deg, #fff 0%, #fff 40%, var(--green-hi) 50%, #fff 60%, #fff 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+.w-brand { display: inline-block; line-height: 1.25; padding: 0 .06em .14em; margin-bottom: -.14em; font-weight: 800; color: #fff; opacity: 0; transform: scale(.85); animation: wBrand .9s cubic-bezier(.2,.8,.2,1) 1.05s forwards; background: linear-gradient(90deg, #fff 0%, #fff 40%, var(--green-hi) 50%, #fff 60%, #fff 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
 .w-brand { animation: wBrand .9s cubic-bezier(.2,.8,.2,1) 1.05s forwards, shine 1.6s ease-in-out 2s 1; }
 .welcome-sub { margin: 0; color: var(--green-hi); font-weight: 700; letter-spacing: .03em; opacity: 0; animation: wFade .8s ease 1.8s forwards; }
 .welcome-btn { opacity: 0; animation: wFade .6s ease 2.4s forwards; margin-top: 8px; min-width: 200px; }
@@ -231,3 +231,9 @@ body.fullscreen header.top, body.fullscreen footer.foot { display: none; }
 .choice.multi input:checked + span::after { content: ''; position: absolute; left: 21px; top: 50%; width: 6px; height: 12px; margin-top: -8px; border: solid #fff; border-width: 0 3px 3px 0; transform: rotate(45deg); }
 footer.foot .test-note { width: 100%; margin: 0; color: #B7BEB9; }
 footer.foot .test-note .link { color: #fff; text-decoration: underline; }
+
+/* ---------- Umkreissuche (Start für Kunden) ---------- */
+.hit > .chip { align-self: flex-start; }
+.hit.best { border: 2px solid var(--green); }
+.hit-head { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.hit-head h3, .hit-head p { margin: 0; }

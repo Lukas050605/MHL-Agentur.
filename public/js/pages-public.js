@@ -3,7 +3,7 @@
   const A = window.App, el = A.el;
 
   // ---------- Einstieg: Begrüßung → Anmelden/Registrieren → Auswahl ----------
-  const homeFor = () => (!A.me ? '#/konto' : !A.me.role_chosen ? '#/rolle' : A.me.role === 'admin' ? '#/verwaltung' : A.me.role === 'betrieb' ? '#/kalender' : '#/meine-anfragen');
+  const homeFor = () => (!A.me ? '#/konto' : !A.me.role_chosen ? '#/rolle' : A.me.role === 'admin' ? '#/verwaltung' : A.me.role === 'betrieb' ? '#/kalender' : '#/start');
   A.homeFor = homeFor;
 
   A.route('/', () => {
@@ -82,7 +82,7 @@
         await A.post('/api/auth/choose-role', { role });
         await A.loadMe();
         const next = q.get('next');
-        A.go(role === 'betrieb' ? '#/profil' : (next && next.startsWith('#/anfrage') ? next : '#/anfrage/neu'));
+        A.go(role === 'betrieb' ? '#/profil' : (next && next.startsWith('#/anfrage') ? next : '#/start'));
       } catch (e) { msg.replaceChildren(A.alert('err', e.message)); }
     };
     const card = (role, icon, title, text, list) => el('button', { type: 'button', class: 'role-card', onclick: pick(role) },
