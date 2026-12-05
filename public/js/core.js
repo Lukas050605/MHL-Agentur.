@@ -155,9 +155,16 @@ window.App = (() => {
     if (!role) items.push(link('#/so-funktionierts', 'So funktioniert’s'), link('#/auftraege', 'Aufträge finden'), link('#/konto?tab=anmelden', 'Anmelden'), link('#/konto', 'Registrieren'));
     if (A.me && !A.me.role_chosen) items.length = 0;
     if (role === 'kunde') items.push(link('#/start', 'Profi finden'), link('#/anfrage/neu', 'Neue Anfrage'), link('#/meine-anfragen', 'Meine Anfragen'), link('#/meine-auftraege', 'Meine Aufträge'), link('#/mein-profil', 'Mein Profil'));
-    if (role === 'betrieb') items.push(link('#/auftritt', 'Mein Auftritt'), link('#/kalender', 'Dashboard'), link('#/auftraege', 'Aufträge finden'), link('#/gemerkt', 'Gemerkt'), link('#/meine-angebote', 'Meine Angebote'), link('#/meine-auftraege', 'Aufträge'), link('#/profil', 'Profil'));
+    if (role === 'betrieb') {
+      const more = [['#/gemerkt', 'Gemerkt'], ['#/meine-angebote', 'Meine Angebote'], ['#/meine-auftraege', 'Meine Aufträge'], ['#/profil', 'Stammdaten']];
+      const inMore = more.some(([h]) => ('#' + path).startsWith(h));
+      items.push(link('#/kalender', 'Übersicht'), link('#/auftraege', 'Aufträge'), link('#/auftritt', 'Mein Auftritt'),
+        el('details', { class: 'nav-more' + (inMore ? ' active' : '') }, el('summary', {}, 'Mehr'),
+          el('div', { class: 'nav-more-menu' }, more.map(([h, t]) => link(h, t)),
+            el('button', { class: 'link', onclick: async () => { await A.post('/api/auth/logout'); await A.loadMe(); A.go('#/'); } }, 'Abmelden'))));
+    }
     if (role === 'admin') items.push(link('#/verwaltung', 'Verwaltung'), link('#/auftraege', 'Auftragsübersicht'));
-    if (role) items.push(el('button', { class: 'link', onclick: async () => { await A.post('/api/auth/logout'); await A.loadMe(); A.go('#/'); } }, 'Abmelden'));
+    if (role && role !== 'betrieb') items.push(el('button', { class: 'link', onclick: async () => { await A.post('/api/auth/logout'); await A.loadMe(); A.go('#/'); } }, 'Abmelden'));
     nav.replaceChildren(...items);
     document.getElementById('menuBtn').hidden = items.length === 0;
   };

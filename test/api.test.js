@@ -516,3 +516,31 @@ test('Dienstleister-Anmeldung, Portfolio, Bewertungen und Ranking', async () => 
   const pub = await client().get(`/api/companies/${a.card.id}/reviews`);
   assert.equal(pub.body.reviews.length, 1); assert.ok(!JSON.stringify(pub.body).includes('Person'));
 });
+
+test('Aufträge finden per Swipe: Stapel ohne Gemerkte, Übersprungene und eigene Angebote', async () => {
+  const kunde = await register('kunde');
+  const b = await provider();
+  const ids = [];
+  for (let i = 0; i < 3; i++) ids.push((await kunde.post('/api/requests', { ...REQ, description: `Swipe-Test Anfrage Nummer ${i} bitte.` })).body.id);
+  const deck = async () => (await b.get('/api/jobs?stapel=1&sort=new')).body;
+  let d = await deck();
+  for (const id of ids) assert.ok(d.jobs.some((j) => j.id === id));
+  assert.equal((await client().post(`/api/jobs/${ids[0]}/skip`)).status, 401);
+  assert.equal((await kunde.post(`/api/jobs/${ids[0]}/skip`)).status, 403);
+  assert.equal((await b.post(`/api/jobs/${ids[0]}/skip`)).status, 200);
+  assert.equal((await b.post(`/api/jobs/${ids[1]}/bookmark`)).status, 200);
+  assert.equal((await b.post(`/api/requests/${ids[2]}/offers`, OFFER)).status, 200);
+  d = await deck();
+  for (const id of ids) assert.ok(!d.jobs.some((j) => j.id === id), 'noch im Stapel: ' + id);
+  assert.ok(d.deck.skipped >= 1 && d.deck.bookmarked >= 1);
+  // Liste zeigt weiterhin alles
+  const list = (await b.get('/api/jobs?sort=new')).body.jobs;
+  assert.ok(list.some((j) => j.id === ids[0]) && list.some((j) => j.id === ids[1]));
+  // Rückgängig und alle Übersprungenen zurückholen
+  assert.equal((await b.del(`/api/jobs/${ids[0]}/skip`)).status, 200);
+  assert.ok((await deck()).jobs.some((j) => j.id === ids[0]));
+  await b.post(`/api/jobs/${ids[0]}/skip`);
+  const r = await b.del('/api/my/skips');
+  assert.ok(r.body.restored >= 1);
+  assert.ok((await deck()).jobs.some((j) => j.id === ids[0]));
+});

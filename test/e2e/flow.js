@@ -61,11 +61,26 @@ const errors = [];
   await b.fill('#f_name', 'Glanzwerk Beispiel'); await b.fill('#f_street', 'Werkstraße 1'); await b.fill('#f_plz', '61130'); await b.fill('#f_city', 'Nidderau'); await b.fill('#f_phone', '06187 1');
   await b.check('input[value=tierhaar]'); await b.check('input[name=mobile]'); await b.fill('#f_mobile_radius_km', '30');
   await b.click('button:has-text("Profil speichern")'); await b.waitForSelector('text=Dein Profil ist vollständig');
-  await b.goto(BASE + '/#/auftraege'); await b.waitForSelector('article h3:has-text("Tierhaarentfernung")'); await noHScroll(b, 'auftraege'); await shot(b, '06-auftraege-finden');
+  // Swipen: Karte nach links wischen (weg), rückgängig, dann per Knopf merken
+  await b.goto(BASE + '/#/auftraege'); await b.waitForSelector('.scard.pos0 h2:has-text("Tierhaarentfernung")'); await noHScroll(b, 'swipe'); await shot(b, '06a-swipen');
+  await b.evaluate(() => document.querySelector('.scard.pos0').scrollIntoView({ block: 'center' }));
+  const box = await b.locator('.scard.pos0').boundingBox();
+  const gy = box.y + box.height * 0.6;
+  await b.mouse.move(box.x + box.width / 2, gy); await b.mouse.down();
+  for (let i = 1; i <= 10; i++) await b.mouse.move(box.x + box.width / 2 - i * 25, gy);
+  await shot(b, '06b-swipen-links'); await b.mouse.up();
+  await b.waitForSelector('text=Alles durchgeschaut');
+  await b.reload(); await b.waitForSelector('text=Alles durchgeschaut'); // übersprungen bleibt gespeichert
+  await b.click('button:has-text("Übersprungene wieder anzeigen")'); await b.waitForSelector('.scard.pos0 h2:has-text("Tierhaarentfernung")');
+  await b.click('button.sw-btn.like'); await b.waitForSelector('text=Alles durchgeschaut');
+  await b.click('button.sw-btn.undo'); await b.waitForSelector('.scard.pos0');
+  await b.click('button.sw-btn.like'); await b.waitForSelector('text=Alles durchgeschaut');
+  await b.goto(BASE + '/#/gemerkt'); await b.waitForSelector('article h3:has-text("Tierhaarentfernung")');
+  await b.goto(BASE + '/#/auftraege?ansicht=liste'); await b.waitForSelector('article h3:has-text("Tierhaarentfernung")'); await noHScroll(b, 'auftraege'); await shot(b, '06-auftraege-finden');
   const txt = await b.textContent('main'); if (/Musterweg|Erika|0170/.test(txt)) errors.push('Private Daten in Auftragsübersicht!');
   // leeres Ergebnis
-  await b.goto(BASE + '/#/auftraege?service=leder'); await b.waitForSelector('text=Keine passenden Anfragen'); await shot(b, '07-leer');
-  await b.goto(BASE + '/#/auftraege'); await b.click('text=Details ansehen');
+  await b.goto(BASE + '/#/auftraege?ansicht=liste&service=leder'); await b.waitForSelector('text=Keine passenden Anfragen'); await shot(b, '07-leer');
+  await b.goto(BASE + '/#/auftraege?ansicht=liste'); await b.click('text=Details ansehen');
   await b.waitForSelector('text=Angebot abgeben');
   await b.fill('textarea[name=scope]', 'Tierhaare entfernen, Innenraum saugen, Kofferraum reinigen.');
   await b.fill('#f_appointment', 'KW 50 vormittags'); await b.fill('#f_duration', 'ca. 3 Stunden'); await b.fill('#f_price', '119');
@@ -101,7 +116,7 @@ const errors = [];
   await k.click('label[for=star5]'); await k.click('label.choice:has-text("Gründlichkeit")'); await k.fill('textarea[name=comment]', 'Hundehaare restlos weg.');
   await k.click('button:has-text("Bewertung abgeben")'); await k.waitForSelector('h3:has-text("Deine Bewertung")'); await shot(k, '11b-bewertung');
   // Betrieb: Auftritt mit Sternen, Ranking und Profilkarte
-  await b.goto(BASE + '/#/auftritt'); await b.reload(); await b.waitForSelector('h1:has-text("Dein Auftritt auf MHL")');
+  await b.goto(BASE + '/#/auftritt'); await b.reload(); await b.waitForSelector('h1:has-text("Dein Auftritt bei MHL")');
   if (!/5\s\/\s5/.test(await b.textContent('main'))) errors.push('Auftritt zeigt die Bewertung nicht');
   await noHScroll(b, 'auftritt'); await shot(b, '13a-auftritt');
   await b.goto(BASE + '/#/auftritt?seite=bewertungen'); await b.waitForSelector('.rank-list li.me'); await noHScroll(b, 'bewertungen'); await shot(b, '13b-bewertungen');

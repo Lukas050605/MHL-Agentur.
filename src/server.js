@@ -507,11 +507,19 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
       rows.sort((a, b) => (a.distance_km ?? Infinity) - (b.distance_km ?? Infinity) || b.id - a.id);
     } else if (sort === 'budget') rows.sort((a, b) => (b.budget_cents ?? -1) - (a.budget_cents ?? -1) || b.id - a.id);
     else rows.sort((a, b) => b.id - a.id);
+    let deck = null;
     if (company) {
       const bm = new Set(db.prepare('SELECT request_id FROM bookmarks WHERE company_id = ?').all(company.id).map((x) => x.request_id));
       rows.forEach((r) => { r.bookmarked = bm.has(r.id); });
+      // Swipe-Stapel: nur Anfragen, die der Betrieb noch nicht gemerkt, weggewischt oder angeboten hat
+      if (q.stapel === '1') {
+        const skipped = new Set(db.prepare('SELECT request_id FROM job_skips WHERE company_id = ?').all(company.id).map((x) => x.request_id));
+        const offered = new Set(db.prepare("SELECT request_id FROM offers WHERE company_id = ? AND status <> 'zurueckgezogen'").all(company.id).map((x) => x.request_id));
+        deck = { all: rows.length, skipped: rows.filter((r) => skipped.has(r.id)).length, bookmarked: rows.filter((r) => bm.has(r.id)).length };
+        rows = rows.filter((r) => !bm.has(r.id) && !skipped.has(r.id) && !offered.has(r.id));
+      }
     }
-    return { jobs: rows.slice(0, 200), total: rows.length, notices, origin: origin ? { plz: origin.plz || company?.plz, city: origin.city || company?.city } : null };
+    return { jobs: rows.slice(0, 200), total: rows.length, notices, deck, origin: origin ? { plz: origin.plz || company?.plz, city: origin.city || company?.city } : null };
   }));
 
   app.post('/api/jobs/:id/bookmark', need('betrieb'), h((req) => {
@@ -524,6 +532,21 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     const c = requireCompany(req);
     db.prepare('DELETE FROM bookmarks WHERE company_id = ? AND request_id = ?').run(c.id, Number(req.params.id));
     return { ok: true };
+  }));
+  app.post('/api/jobs/:id/skip', need('betrieb'), h((req) => {
+    const c = requireCompany(req);
+    const r = getRequest(req.params.id); if (!r || r.hidden) throw notFound();
+    db.prepare('INSERT OR IGNORE INTO job_skips (company_id, request_id) VALUES (?, ?)').run(c.id, r.id);
+    return { ok: true };
+  }));
+  app.delete('/api/jobs/:id/skip', need('betrieb'), h((req) => {
+    const c = requireCompany(req);
+    db.prepare('DELETE FROM job_skips WHERE company_id = ? AND request_id = ?').run(c.id, Number(req.params.id));
+    return { ok: true };
+  }));
+  app.delete('/api/my/skips', need('betrieb'), h((req) => {
+    const c = requireCompany(req);
+    return { restored: Number(db.prepare('DELETE FROM job_skips WHERE company_id = ?').run(c.id).changes) };
   }));
   app.get('/api/my/bookmarks', need('betrieb'), h((req) => {
     const c = requireCompany(req);
@@ -636,6 +659,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     const ranking = rankingFor(c.provider_type);
     return {
       card: publicCompany(c), complete: profileComplete(c), reviews,
+      missing: [[!c.street, 'Anschrift'], [!c.contact_person, 'Ansprechpartner'], [!c.name, 'Name'], [!c.plz || !c.city, 'PLZ und Ort'], [!c.email, 'E-Mail'], [!c.phone, 'Telefon'], [!c.mobile && !c.workshop, 'Arbeitsort'], [!JSON.parse(c.services).length, 'Leistungen']].filter(([x]) => x).map(([, l]) => l),
       ranking: { type: c.provider_type, position: ranking.find((x) => x.id === c.id)?.rank ?? null, total: ranking.length },
       area: { mobile: !!c.mobile, mobile_radius_km: c.mobile_radius_km, workshop: !!c.workshop, plz: c.plz, city: c.city },
     };

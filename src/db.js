@@ -281,6 +281,13 @@ function openDb(dataDir) {
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`);
   db.exec('CREATE INDEX IF NOT EXISTS reviews_company ON reviews(company_id)');
+  // Aufträge finden per Swipe: nach links weggewischte Anfragen je Betrieb
+  db.exec(`CREATE TABLE IF NOT EXISTS job_skips (
+    company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    request_id INTEGER NOT NULL REFERENCES requests(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (company_id, request_id)
+  )`);
 
   db.tx = (fn) => {
     db.exec('BEGIN IMMEDIATE');

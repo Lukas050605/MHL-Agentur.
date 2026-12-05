@@ -54,8 +54,8 @@ const errors = [];
   await p.fill('#f_name', 'Test Glanz GmbH'); await p.fill('#f_street', 'Werkweg 2'); await p.fill('#f_plz', '63694'); await p.fill('#f_city', 'Limeshain');
   await p.check('input[value=innen]'); await p.check('input[name=mobile]'); await p.fill('#f_mobile_radius_km', '25');
   await p.click('button:has-text("Profil speichern")'); await p.waitForSelector('text=Dein Profil ist vollständig');
-  await p.goto(BASE + '/#/auftraege'); await p.waitForSelector('article h3:has-text("Innenreinigung + Außenreinigung")');
-  await p.click('text=Details ansehen'); await p.waitForSelector('text=Angebot abgeben');
+  await p.goto(BASE + '/#/auftraege'); await p.waitForSelector('.scard.pos0 h2:has-text("Innenreinigung + Außenreinigung")');
+  await p.click('a.sw-btn.info'); await p.waitForSelector('text=Angebot abgeben');
   await p.fill('textarea[name=scope]', 'Innenraum saugen und wischen, Außenwäsche von Hand.');
   await p.fill('#f_appointment', 'Samstag vormittags'); await p.fill('#f_duration', 'ca. 3 Stunden'); await p.fill('#f_price', '119');
   await p.waitForSelector('text=Dir verbleiben netto');
@@ -82,7 +82,7 @@ const errors = [];
   await p.fill('#f_plz', '63694'); await p.fill('#f_city', 'Limeshain'); await p.click('label.choice:has-text("Politur und Lackaufbereitung")');
   await p.fill('#f_email', 'dana@test.de'); await p.fill('#f_phone', '0170 3333333'); await p.fill('#f_password', 'testpasswort1');
   await p.check('input[name=accept_terms]'); await p.click('button:has-text("Als Dienstleister registrieren")');
-  await p.waitForSelector('h1:has-text("Dein Auftritt auf MHL")'); await p.waitForSelector('.pcard:has-text("Noch keine Bewertungen")'); await shot('5-auftritt');
+  await p.waitForSelector('h1:has-text("Dein Auftritt bei MHL")'); await p.waitForSelector('.au-card:has-text("Noch keine Bewertungen")'); await shot('5-auftritt');
 
   // Testdaten löschen
   p.once('dialog', (d) => d.accept());
