@@ -12,17 +12,21 @@
     // Termin
     const termin = el('div', { class: 'card stack' }, el('h2', {}, 'Termin'),
       el('p', {}, o.scheduled_start ? el('b', {}, fmtDT(o.scheduled_start), ' bis ', o.scheduled_end.slice(11, 16), ' Uhr') : el('span', { class: 'muted' }, `Noch kein fester Termin. Vereinbart im Angebot: ${d.offer.appointment}`)));
+    const actions = el('div', { class: 'row' });
     if (d.role === 'betrieb' && ['vergeben', 'in_bearbeitung'].includes(o.status)) {
-      const day = A.input('day', o.scheduled_start ? o.scheduled_start.slice(0, 10) : '', { type: 'date' });
-      const from = A.input('from', o.scheduled_start ? o.scheduled_start.slice(11, 16) : '09:00', { type: 'time' });
-      const to = A.input('to', o.scheduled_end ? o.scheduled_end.slice(11, 16) : '12:00', { type: 'time' });
-      const m = el('div');
-      termin.append(el('div', { class: 'form-grid' }, A.field('Datum', day), A.field('Von', from), A.field('Bis', to)), m,
-        el('div', {}, el('button', { class: 'btn ghost sm', onclick: async () => {
-          try { await A.api('PUT', `/api/orders/${o.id}/schedule`, { start: `${day.value}T${from.value}`, end: `${day.value}T${to.value}` }); A.toast('Termin gespeichert – der Kunde sieht ihn im Auftrag'); A.render(); }
-          catch (e) { m.replaceChildren(A.alert('err', e.message)); }
-        } }, o.scheduled_start ? 'Termin ändern' : 'Termin in Kalender eintragen')));
+      actions.append(el('button', { class: 'btn primary sm', type: 'button', onclick: () => A.slotPicker({
+        title: o.scheduled_start ? 'Termin ändern' : 'Termin festlegen', submitLabel: 'Termin speichern',
+        day: o.scheduled_start ? o.scheduled_start.slice(0, 10) : null, start: o.scheduled_start ? o.scheduled_start.slice(11, 16) : null, end: o.scheduled_end ? o.scheduled_end.slice(11, 16) : null,
+        ignoreId: 'order-' + o.id,
+        onSave: async (p) => { await A.api('PUT', `/api/orders/${o.id}/schedule`, { start: `${p.day}T${p.start}`, end: `${p.day}T${p.end}` }); A.toast('Termin gespeichert – der Kunde sieht ihn im Auftrag'); A.render(); },
+      }) }, o.scheduled_start ? 'Termin ändern' : 'Termin in Kalender eintragen'));
     }
+    if (o.scheduled_start && d.role !== 'admin') {
+      actions.append(A.addToCalendar({ uid: `auftrag-${o.id}@mhl-agentur`, start: o.scheduled_start, end: o.scheduled_end, title: `MHL Auftrag #${o.id}: ${A.serviceText(d.request)}`,
+        location: d.role === 'betrieb' && d.customer_contact ? [d.customer_contact.address, `${d.customer_contact.plz} ${d.customer_contact.city}`].filter(Boolean).join(', ') : `${d.company_contact.street}, ${d.company_contact.plz} ${d.company_contact.city}`,
+        description: d.role === 'betrieb' ? 'Details und Kontakt im Auftrag auf MHL.' : `Betrieb: ${d.company_contact.name}, Tel. ${d.company_contact.phone}` }));
+    }
+    if (actions.childNodes.length) termin.append(actions);
     // Nachrichten
     const list = el('div', { class: 'stack msgs', 'aria-live': 'polite' }, A.loading());
     const ta = el('textarea', { name: 'body', maxlength: 2000, placeholder: 'Nachricht schreiben …' });
@@ -115,6 +119,8 @@
     for (const o of orders) (byDay[o.scheduled_start.slice(0, 10)] ||= []).push({ kind: 'order', start: o.scheduled_start, end: o.scheduled_end, title: `${A.serviceText(o)} · ${o.vehicle_make} ${o.vehicle_model}`, sub: `${o.location === 'mobil' ? 'Mobil' : 'Im Betrieb'} · ${o.city} · ${A.label('requestStatus', o.status)}`, href: '#/auftrag/' + o.id });
     for (const e of entries) (byDay[e.starts_at.slice(0, 10)] ||= []).push({ kind: 'entry', start: e.starts_at, end: e.ends_at, title: e.title, sub: e.note, id: e.id });
 
+    const planEntry = (day) => A.slotPicker({ title: 'Eigenen Eintrag planen', withTitle: true, day, submitLabel: 'Eintragen',
+      onSave: async (p) => { await A.post('/api/my/calendar', { title: p.title, start: `${p.day}T${p.start}`, end: `${p.day}T${p.end}`, note: p.note }); A.toast('Eingetragen'); A.render(); } });
     // Monatsraster (Mo–So)
     const cells = [];
     const lead = (first.getDay() + 6) % 7;
@@ -128,6 +134,13 @@
         el('div', { class: 'cal-day' }, el('span', {}, day), items.length ? el('span', { class: 'cal-dots', 'aria-label': `${items.length} Termin${items.length === 1 ? '' : 'e'}` }, items.slice(0, 3).map((it) => el('i', { class: it.kind }))) : null),
         items.map((it) => it.href ? el('a', { class: 'cal-item order', href: it.href }, it.start.slice(11, 16), ' ', it.title) : el('span', { class: 'cal-item entry' }, it.start.slice(11, 16), ' ', it.title)));
       cell.style.setProperty('--i', String(lead + day - 1)); // Reihenfolge fürs Einploppen (CSSOM, CSP-konform)
+      if (key >= today) {
+        cell.classList.add('pickable'); cell.tabIndex = 0; cell.setAttribute('role', 'button');
+        cell.setAttribute('aria-label', `${day}. – Eintrag planen`);
+        const open = (e) => { if (e.target.closest('a')) return; planEntry(key); };
+        cell.addEventListener('click', open);
+        cell.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(e); } });
+      }
       cells.push(cell);
     }
     // Liste (gut lesbar am Handy)
@@ -135,19 +148,18 @@
     const agenda = days.length ? days.map((k) => el('div', { class: 'card stack' }, el('h3', {}, new Date(k + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: 'long' })),
       byDay[k].sort((a, b) => a.start.localeCompare(b.start)).map((it) => el('div', { class: 'row between agenda-item' },
         el('div', {}, el('b', {}, `${it.start.slice(11, 16)}–${it.end.slice(11, 16)} `), it.href ? el('a', { href: it.href }, it.title) : it.title, it.sub ? el('div', { class: 'small muted' }, it.sub) : null),
-        it.kind === 'entry' ? el('button', { class: 'link small', onclick: async () => { if (confirm('Eintrag löschen?')) { await A.api('DELETE', '/api/my/calendar/' + it.id); A.render(); } } }, 'löschen') : el('span', { class: 'chip green' }, 'Auftrag')))))
+        el('div', { class: 'row agenda-actions' },
+          A.addToCalendar({ uid: (it.kind === 'entry' ? 'eintrag-' + it.id : 'auftrag-' + it.href.split('/').pop()) + '@mhl-agentur', start: it.start, end: it.end, title: it.kind === 'entry' ? it.title : 'MHL Auftrag: ' + it.title, description: it.sub || '' }, { small: true }),
+          it.kind === 'entry' ? el('button', { class: 'link small', onclick: async () => { if (confirm('Eintrag löschen?')) { await A.api('DELETE', '/api/my/calendar/' + it.id); A.render(); } } }, 'löschen') : el('span', { class: 'chip green' }, 'Auftrag'))))))
       : [el('div', { class: 'card empty' }, el('p', { class: 'muted' }, 'Keine Termine in diesem Monat.'))];
 
-    const em = el('div');
-    const ef = el('form', { class: 'stack', novalidate: true },
-      A.field('Titel', A.input('title', '', { placeholder: 'z. B. Urlaub, Werkstatt belegt' })),
-      el('div', { class: 'form-grid' }, A.field('Datum', A.input('day', '', { type: 'date' })), A.field('Von', A.input('from', '08:00', { type: 'time' })), A.field('Bis', A.input('to', '17:00', { type: 'time' }))),
-      A.field('Notiz (optional)', A.input('note', '')), em, el('button', { class: 'btn ghost sm', type: 'submit' }, 'Eintragen'));
-    ef.addEventListener('submit', async (ev) => {
-      ev.preventDefault(); const f = A.formData(ef);
-      try { await A.post('/api/my/calendar', { title: f.title, start: `${f.day}T${f.from}`, end: `${f.day}T${f.to}`, note: f.note }); A.render(); }
-      catch (e) { em.replaceChildren(A.alert('err', e.message)); }
-    });
+    const syncBox = el('div');
+    A.calendarSync().then((n) => syncBox.replaceChildren(n)).catch(() => {});
+    const ef = el('div', { class: 'stack' },
+      el('button', { class: 'btn primary', type: 'button', onclick: () => planEntry(today) }, 'Eintrag planen'),
+      el('p', { class: 'small muted' }, 'Oder einfach einen Tag im Kalender antippen.'),
+      el('div', { class: 'sp-quick' }, ['Urlaub', 'Werkstatt belegt', 'Privat'].map((t) => el('button', { type: 'button', class: 'chip sp-qt', onclick: () => A.slotPicker({ title: 'Eigenen Eintrag planen', withTitle: true, titleValue: t, day: today, submitLabel: 'Eintragen',
+        onSave: async (p) => { await A.post('/api/my/calendar', { title: p.title, start: `${p.day}T${p.start}`, end: `${p.day}T${p.end}`, note: p.note }); A.toast('Eingetragen'); A.render(); } }) }, '+ ' + t))));
     const active = myOrders.orders.filter((o) => ['vergeben', 'in_bearbeitung', 'fertig_gemeldet', 'klaerung'].includes(o.status));
     // ---------- Kopf: Begrüßung, nächster Termin mit Live-Countdown ----------
     const h = now.getHours();
@@ -227,6 +239,6 @@
         el('div', { class: 'row' }, el('a', { class: 'btn ghost sm', href: '#/kalender?monat=' + shift(-1) }, '← Vormonat'), el('a', { class: 'btn ghost sm', href: '#/kalender' }, 'Heute'), el('a', { class: 'btn ghost sm', href: '#/kalender?monat=' + shift(1) }, 'Nächster →'))),
       el('div', { class: 'cal ' + (dir ? 'slide-' + dir : 'pop'), role: 'grid', 'aria-label': 'Monatskalender' }, ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((w) => el('div', { class: 'cal-head' }, w)), cells),
       el('div', { class: 'layout' }, el('div', { class: 'main stack' }, el('h2', {}, 'Termine im Überblick'), ...agenda),
-        el('aside', { class: 'card stack' }, el('h3', {}, 'Eigenen Eintrag hinzufügen'), el('p', { class: 'small muted' }, 'Für Blockzeiten, Urlaub oder Termine außerhalb der Plattform. Nur für dich sichtbar.'), ef))));
+        el('aside', { class: 'stack' }, el('div', { class: 'card stack' }, el('h3', {}, 'Eigenen Eintrag hinzufügen'), el('p', { class: 'small muted' }, 'Für Blockzeiten, Urlaub oder Termine außerhalb der Plattform. Nur für dich sichtbar.'), ef), syncBox))));
   });
 })();

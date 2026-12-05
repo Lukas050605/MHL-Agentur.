@@ -100,9 +100,23 @@ const errors = [];
   // Betrieb: Termin, Kalender, Fertigstellung
   await b.goto(orderUrl); await b.reload(); await b.waitForSelector('text=Termin in Kalender eintragen').catch(async (e) => { await shot(b, 'fehler-betrieb'); console.log(await b.textContent('main')); throw e; });
   if (!/Musterweg 12/.test(await b.textContent('main'))) errors.push('Betrieb sieht nach Beauftragung keine Adresse');
-  await b.fill('#f_day', '2026-12-10'); await b.fill('#f_from', '09:00'); await b.fill('#f_to', '12:00');
-  await b.click('button:has-text("Termin in Kalender eintragen")'); await b.waitForSelector('text=Termin festgelegt');
+  await b.click('button:has-text("Termin in Kalender eintragen")'); await b.waitForSelector('dialog.sp-dialog');
+  await b.click('dialog .sp-day:text-is("10")'); await b.click('dialog .sp-dur:has-text("3 Std")'); await b.click('dialog .sp-slot:text-is("09:00")');
+  await b.waitForSelector('dialog .sp-summary:has-text("09:00–12:00")'); await shot(b, '10a-zeitplaner');
+  await b.click('dialog button:has-text("Termin speichern")'); await b.waitForSelector('text=Termin festgelegt');
+  await b.waitForSelector('.atc summary:has-text("In meinen Kalender")'); await b.click('.atc summary'); await b.waitForSelector('.atc-menu a:has-text("Google Kalender")');
+  const gHref = await b.getAttribute('.atc-menu a:has-text("Google Kalender")', 'href');
+  if (!/dates=20261210T080000Z%2F20261210T110000Z/.test(gHref)) errors.push('Google-Link hat falsche Zeit: ' + gHref);
   await b.goto(BASE + '/#/kalender?monat=2026-12'); await b.waitForSelector('.cal-item.order'); await noHScroll(b, 'kalender'); await shot(b, '10-kalender');
+  // Eigenen Eintrag per Tag antippen: 10. ist ab 9–12 belegt
+  await b.click('.cal-cell.pickable:has(.cal-item.order)'); await b.waitForSelector('dialog.sp-dialog .sp-slot.busy');
+  await b.click('dialog .sp-qt:has-text("Werkstatt belegt")'); await b.click('dialog .sp-dur:has-text("1 Std")'); await b.click('dialog .sp-slot:text-is("14:00")');
+  await b.click('dialog button:has-text("Eintragen")'); await b.waitForSelector('.cal-item:has-text("Werkstatt belegt")');
+  await b.waitForSelector('.cal-sync button:has-text("Kalender-Abo einrichten")'); await b.click('.cal-sync button:has-text("Kalender-Abo einrichten")');
+  await b.waitForSelector('.cal-sync input[aria-label="Kalender-Abo-Link"]');
+  const feed = await b.inputValue('.cal-sync input[aria-label="Kalender-Abo-Link"]');
+  const ics = await (await fetch(feed)).text(); if (!/Werkstatt belegt/.test(ics) || !/BEGIN:VALARM/.test(ics)) errors.push('Kalender-Abo liefert die Termine nicht');
+  await noHScroll(b, 'kalender-abo'); await shot(b, '10b-kalender-abo');
   await b.goto(orderUrl); await b.reload(); await b.waitForSelector('text=Fertigstellung melden');
   await b.check('label.check:has-text("bereits bezahlt") input'); await b.click('button:has-text("Fertigstellung melden")');
   await b.waitForSelector('text=Zahlung 119,00 € bestätigt');
