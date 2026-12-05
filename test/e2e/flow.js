@@ -85,7 +85,7 @@ const errors = [];
   await b.fill('textarea[name=scope]', 'Tierhaare entfernen, Innenraum saugen, Kofferraum reinigen.');
   await b.fill('#f_appointment', 'KW 50 vormittags'); await b.fill('#f_duration', 'ca. 3 Stunden'); await b.fill('#f_price', '119');
   await b.waitForSelector('text=Dir verbleiben netto'); await shot(b, '08-angebot-provision');
-  const calcTxt = await b.textContent('.calc'); if (!/15,00\s€/.test(calcTxt) || !/100,00\s€/.test(calcTxt)) errors.push('Provisionsvorschau falsch: ' + calcTxt);
+  const calcTxt = await b.textContent('.calc'); if (!/keine/.test(calcTxt) || !/100,00\s€/.test(calcTxt) || /15,00\s€/.test(calcTxt)) errors.push('Vorschau ohne Provision falsch: ' + calcTxt);
   await b.click('button:has-text("Angebot verbindlich senden")'); await b.waitForSelector('text=liegt dem Kunden vor');
 
   // Kunde nimmt an
@@ -139,8 +139,8 @@ const errors = [];
   // Verwaltung
   const a = await mk();
   await a.goto(BASE + '/#/konto?tab=anmelden'); await a.fill('#f_email', 'admin@mhl.test'); await a.fill('#f_password', 'admin-passwort-123'); await a.click('form button[type=submit]');
-  await a.waitForSelector('h1:has-text("Verwaltung")'); await a.goto(BASE + '/#/verwaltung?tab=provisionen'); await a.waitForSelector('button:has-text("Rechnung erstellen")');
-  await a.click('button:has-text("Rechnung erstellen")'); await a.waitForSelector('td:has-text("AMP-")'); await shot(a, '13-verwaltung-provisionen');
+  await a.waitForSelector('h1:has-text("Verwaltung")'); await a.goto(BASE + '/#/verwaltung?tab=provisionen'); await a.waitForSelector('text=Die Provision ist derzeit ausgeschaltet');
+  await a.goto(BASE + '/#/verwaltung?tab=partner'); await a.waitForSelector('h3:has-text("Die drei MHL-Abos")'); await shot(a, '13-verwaltung-abos');
   // Kunde darf nicht in die Verwaltung
   await k.goto(BASE + '/#/verwaltung'); await k.waitForSelector('text=Kein Zugriff');
 

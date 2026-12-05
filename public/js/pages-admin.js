@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const A = window.App, el = A.el;
-  const TABS = { uebersicht: 'Übersicht', anfragen: 'Anfragen', betriebe: 'Betriebe & Nachweise', meldungen: 'Meldungen', auftraege: 'Aufträge & Streitfälle', provisionen: 'Provisionen', partner: 'Partner & Abos', einstellungen: 'Einstellungen', protokoll: 'Protokoll' };
+  const TABS = { uebersicht: 'Übersicht', anfragen: 'Anfragen', betriebe: 'Betriebe & Nachweise', meldungen: 'Meldungen', auftraege: 'Aufträge & Streitfälle', provisionen: 'Provisionen', partner: 'Abos & Partner', einstellungen: 'Einstellungen', protokoll: 'Protokoll' };
   const table = (head, rows) => el('div', { class: 'tablebox' }, el('table', {}, el('thead', {}, el('tr', {}, head.map((h) => el('th', {}, h)))), el('tbody', {}, rows)));
   const prompt2 = (title, fields, onOk) => {
     const inputs = fields.map(([name, label, value, attrs]) => [name, attrs && attrs.textarea ? el('textarea', {}, value || '') : A.input(name, value || '', attrs || {}), label]);
@@ -13,28 +13,34 @@
 
   const views = {
     async partner() {
-      const d = await A.get('/api/admin/partner');
+      const [d, { leads }] = await Promise.all([A.get('/api/admin/partner'), A.get('/api/admin/valu')]);
       const msg = el('div');
-      const planRows = d.plans.map((p) => el('div', { class: 'form-grid' },
-        A.field('Name', A.input('pn_' + p.key, p.name)), A.field('Preis pro Monat in € (leer = folgt)', A.input('pp_' + p.key, p.price_cents != null ? String(p.price_cents / 100).replace('.', ',') : '', { inputmode: 'decimal' })),
-        A.checkbox('pa_' + p.key, 'Buchbar', !!p.active)));
-      const planForm = el('form', { class: 'card stack', novalidate: true }, el('h3', {}, 'Die drei Abos'), ...planRows, el('button', { class: 'btn primary', type: 'submit' }, 'Abos speichern'));
+      const planRows = d.plans.map((p) => el('fieldset', { class: 'stack' }, el('legend', {}, p.name),
+        el('div', { class: 'form-grid' },
+          A.field('Name', A.input('pn_' + p.key, p.name)),
+          A.field('Preis pro Monat in € netto (leer = folgt)', A.input('pp_' + p.key, p.price_cents != null ? String(p.price_cents / 100).replace('.', ',') : '', { inputmode: 'decimal' })),
+          A.field('Mindestlaufzeit in Monaten (leer = offen)', A.input('pt_' + p.key, p.min_term_months ?? '', { inputmode: 'numeric' }))),
+        A.field('Kurzbeschreibung', A.input('pg_' + p.key, p.tagline)),
+        A.field('Leistungen (eine pro Zeile)', el('textarea', { name: 'pf_' + p.key, rows: 5 }, p.features.join('\n'))),
+        A.checkbox('pa_' + p.key, 'Buchbar (Preis wird öffentlich angezeigt)', !!p.active)));
+      const planForm = el('form', { class: 'card stack', novalidate: true }, el('h3', {}, 'Die drei MHL-Abos für Dienstleister'), ...planRows, el('button', { class: 'btn primary', type: 'submit' }, 'Abos speichern'));
       planForm.addEventListener('submit', async (e) => { e.preventDefault(); const f = A.formData(planForm);
-        try { await A.api('PUT', '/api/admin/partner/plans', { plans: d.plans.map((p) => ({ key: p.key, name: f['pn_' + p.key], price: f['pp_' + p.key], active: !!f['pa_' + p.key] })) }); A.toast('Abos gespeichert'); A.render(); } catch (er) { msg.replaceChildren(A.alert('err', er.message)); } });
+        try { await A.api('PUT', '/api/admin/partner/plans', { plans: d.plans.map((p) => ({ key: p.key, name: f['pn_' + p.key], price: f['pp_' + p.key], active: !!f['pa_' + p.key], tagline: f['pg_' + p.key], features: f['pf_' + p.key], min_term_months: f['pt_' + p.key] })) }); A.toast('Abos gespeichert'); A.render(); } catch (er) { msg.replaceChildren(A.alert('err', er.message)); } });
       const tierRows = [...d.tiers, { min: '', pct: '' }, { min: '', pct: '' }].slice(0, 8).map((t, i) => el('div', { class: 'form-grid' },
         A.field(`Stufe ${i + 1}: ab … aktiven Abo-Kunden`, A.input('tm_' + i, String(t.min), { inputmode: 'numeric' })), A.field('Rabatt in %', A.input('tp_' + i, String(t.pct), { inputmode: 'numeric' }))));
-      const tierForm = el('form', { class: 'card stack', novalidate: true }, el('h3', {}, 'Rabattstaffel'), el('p', { class: 'small muted' }, 'Leere Zeilen werden ignoriert. Gilt sofort für alle Partner.'), ...tierRows, el('button', { class: 'btn primary', type: 'submit' }, 'Staffel speichern'));
+      const tierForm = el('form', { class: 'card stack', novalidate: true }, el('h3', {}, 'Rabattstaffel (Rabatt auf MHL-Abos je aktivem Valu-Kunden)'), el('p', { class: 'small muted' }, 'Leere Zeilen werden ignoriert. Gilt sofort für alle Partner.'), ...tierRows, el('button', { class: 'btn primary', type: 'submit' }, 'Staffel speichern'));
       tierForm.addEventListener('submit', async (e) => { e.preventDefault(); const f = A.formData(tierForm);
         const tiers = tierRows.map((_, i) => ({ min: f['tm_' + i], pct: f['tp_' + i] })).filter((t) => t.min !== '' && t.pct !== '');
         try { await A.api('PUT', '/api/admin/partner/tiers', { tiers }); A.toast('Staffel gespeichert'); A.render(); } catch (er) { msg.replaceChildren(A.alert('err', er.message)); } });
       const act = (id, body) => async () => { try { await A.post(`/api/admin/users/${id}/subscription`, body()); A.toast('Gespeichert'); A.render(); } catch (er) { msg.replaceChildren(A.alert('err', er.message)); } };
       const rows = d.users.map((u) => {
-        const sel = A.select('plan_' + u.id, Object.fromEntries(d.plans.map((p) => [p.key, p.name])), '', { placeholder: 'Abo wählen', 'aria-label': 'Abo für ' + u.name });
+        const sel = A.select('plan_' + u.id, Object.fromEntries(d.plans.map((p) => [p.key, p.name])), u.request ? u.request.plan_key : '', { placeholder: 'Abo wählen', 'aria-label': 'Abo für ' + u.name });
         return el('tr', {},
           el('td', {}, el('b', {}, u.name), el('br'), el('span', { class: 'small muted' }, u.email)),
           el('td', {}, u.role === 'partner' ? 'Vertriebspartner' : 'Dienstleister'),
           el('td', {}, u.referred_by || '–'),
-          el('td', {}, u.subscription ? `${u.subscription.plan} · ${u.subscription.paid_at ? 'bezahlt ' + A.date(u.subscription.paid_at) : 'Zahlung offen'}` : 'kein Abo'),
+          el('td', {}, u.subscription ? `${u.subscription.plan} · ${u.subscription.paid_at ? 'bezahlt ' + A.date(u.subscription.paid_at) : 'Zahlung offen'}` : 'kein Abo',
+            u.request ? [el('br'), el('span', { class: 'chip blue' }, 'Angefragt: ' + u.request.name)] : null),
           el('td', {}, `${u.counting} → ${u.pct} %`),
           el('td', {}, el('div', { class: 'row' },
             u.subscription ? [
@@ -43,11 +49,27 @@
               : [sel, el('button', { class: 'btn ghost sm', onclick: act(u.id, () => ({ action: 'start', plan_key: sel.value })) }, 'Abo starten'),
                 el('button', { class: 'btn primary sm', onclick: act(u.id, () => ({ action: 'start', plan_key: sel.value, paid: true })) }, 'Starten + bezahlt')])));
       });
+      const vact = (id, action) => async () => { try { await A.post(`/api/admin/valu/${id}`, { action }); A.toast('Gespeichert'); A.render(); } catch (er) { msg.replaceChildren(A.alert('err', er.message)); } };
+      const valuRows = leads.map((l) => el('tr', {},
+        el('td', {}, A.date(l.created_at)),
+        el('td', {}, el('b', {}, l.name), l.company ? [el('br'), l.company] : null, el('br'), el('span', { class: 'small' }, el('a', { href: 'mailto:' + l.email }, l.email), ' · ', el('a', { href: 'tel:' + l.phone }, l.phone))),
+        el('td', {}, `${l.plz} ${l.city}`),
+        el('td', {}, `${l.abo} · ${l.rhythm_label} · ${l.vehicles} Fzg.`, l.message ? [el('br'), el('span', { class: 'small muted' }, l.message)] : null),
+        el('td', {}, l.referrer ? `${l.referrer} (${l.ref_code})` : '–'),
+        el('td', {}, el('span', { class: 'chip ' + (l.status === 'aktiv' && l.paid_at ? 'green' : l.status === 'aktiv' ? 'blue' : ['abgelehnt', 'beendet'].includes(l.status) ? 'err' : '') }, l.status_label)),
+        el('td', {}, el('div', { class: 'row' },
+          l.status === 'neu' ? [el('button', { class: 'btn primary sm', onclick: vact(l.id, 'aktiv_bezahlt') }, 'Abo + bezahlt'), el('button', { class: 'btn ghost sm', onclick: vact(l.id, 'aktiv') }, 'Abo, Zahlung offen'), el('button', { class: 'btn ghost sm', onclick: vact(l.id, 'abgelehnt') }, 'Kein Abschluss')] : null,
+          l.status === 'aktiv' && !l.paid_at ? el('button', { class: 'btn primary sm', onclick: vact(l.id, 'bezahlt') }, 'Zahlung erhalten') : null,
+          l.status === 'aktiv' ? el('button', { class: 'btn danger sm', onclick: vact(l.id, 'beendet') }, 'Abo beendet') : null,
+          ['abgelehnt', 'beendet'].includes(l.status) ? el('button', { class: 'btn ghost sm', onclick: vact(l.id, 'neu') }, 'Zurücksetzen') : null))));
       return el('div', { class: 'stack' },
-        A.alert('info', 'Solange es keine Online-Zahlung gibt, trägst du Abos und den ersten Zahlungseingang hier von Hand ein. Ein Geworbener zählt für den Rabatt seines Werbers erst mit aktivem Abo und erster Zahlung.'),
-        msg, el('div', { class: 'grid' }, planForm, tierForm),
+        A.alert('info', 'Partner verkaufen das CAR CARE VALU Pflege-Abo und bekommen dafür Rabatt auf ihr MHL-Abo. Ein Valu-Kunde zählt erst, wenn du hier Abschluss und erste Zahlung bestätigt hast. MHL-Abos der Dienstleister trägst du bis zur Online-Zahlung ebenfalls hier ein.'),
+        msg,
+        el('h3', {}, `CAR CARE VALU – Abo-Anfragen (${leads.length})`),
+        leads.length ? table(['Datum', 'Kunde', 'Ort', 'Wunsch', 'Partner', 'Stand', 'Aktionen'], valuRows) : el('p', { class: 'muted' }, 'Noch keine Anfragen über die Valu-Seite.'),
+        el('div', { class: 'grid' }, planForm, tierForm),
         el('h3', {}, 'Dienstleister & Vertriebspartner'),
-        table(['Name', 'Rolle', 'Geworben von', 'Abo', 'Zählende Kunden → Rabatt', 'Aktionen'], rows));
+        table(['Name', 'Rolle', 'Geworben von', 'MHL-Abo', 'Aktive Valu-Kunden → Rabatt', 'Aktionen'], rows));
     },
     async uebersicht() {
       const o = await A.get('/api/admin/overview');
@@ -105,6 +127,7 @@
     async provisionen() {
       const { commissions } = await A.get('/api/admin/commissions');
       return el('div', { class: 'stack' },
+        A.meta.commissionEnabled ? null : A.alert('info', 'Die Provision ist derzeit ausgeschaltet (Abo-Modell). Hier stehen nur ältere Provisionen. Einschalten unter „Einstellungen“.'),
         el('div', { class: 'row' }, el('a', { class: 'btn ghost sm', href: '/api/admin/export/commissions.csv' }, 'Abrechnungsübersicht exportieren (CSV)')),
         A.alert('info', 'Die PDF-Rechnung selbst wird noch nicht erzeugt. „Rechnung erstellen“ vergibt eine fortlaufende, eindeutige Rechnungsnummer; die Rechnung schreibst du vorerst in deinem Buchhaltungsprogramm.'),
         table(['#', 'Auftrag', 'Betrieb', 'Netto-Auftragswert', 'Provision', 'USt.', 'Status', 'Rechnung', 'Eingang', 'Aktionen'], commissions.map((k) => el('tr', {},
@@ -121,10 +144,12 @@
       const pct = A.input('commission_percent', String(s.commission_bp / 100).replace('.', ','), { inputmode: 'decimal' });
       const vat = A.select('agency_vat_bp', { 1900: '19 % (Agentur ist umsatzsteuerpflichtig)', 0: '0 % (Agentur ist Kleinunternehmer)' }, String(s.agency_vat_bp));
       const m = el('div');
+      const on = el('input', { type: 'checkbox', checked: s.commission_enabled });
       return el('div', { class: 'card pad-lg stack narrow' }, el('h3', {}, 'Provision für künftige Angebote'),
+        el('label', { class: 'check' }, on, el('span', {}, el('b', {}, 'Provision einschalten'), ' – derzeit aus: Betriebe zahlen stattdessen ein Abo.')),
         A.field('Provisionssatz in %', pct), A.field('Umsatzsteuer auf die Provision', vat),
         A.alert('info', 'Änderungen gelten nur für künftig abgegebene Angebote. Der beim Angebot gezeigte Satz wird gespeichert und gilt für den daraus entstehenden Auftrag.'), m,
-        el('button', { class: 'btn primary', onclick: async () => { try { const r = await A.api('PUT', '/api/admin/settings', { commission_percent: pct.value, agency_vat_bp: Number(vat.value) }); m.replaceChildren(A.alert('ok', r.note)); A.meta = await A.get('/api/meta'); } catch (e) { m.replaceChildren(A.alert('err', e.message)); } } }, 'Speichern'));
+        el('button', { class: 'btn primary', onclick: async () => { try { const r = await A.api('PUT', '/api/admin/settings', { commission_percent: pct.value, agency_vat_bp: Number(vat.value), commission_enabled: on.checked }); m.replaceChildren(A.alert('ok', r.note)); A.meta = await A.get('/api/meta'); } catch (e) { m.replaceChildren(A.alert('err', e.message)); } } }, 'Speichern'));
     },
     async protokoll() {
       const { audit } = await A.get('/api/admin/audit');

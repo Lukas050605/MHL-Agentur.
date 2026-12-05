@@ -64,6 +64,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
 
+  const commissionOn = () => db.setting('commission_enabled') === '1';
   const geo = (plz) => db.prepare('SELECT plz, city, lat, lng FROM postcodes WHERE plz = ?').get(plz) || null;
   const geoAvailable = () => db.prepare('SELECT COUNT(*) AS n FROM postcodes').get().n > 0;
   const audit = (userId, action, entity, id, detail = '') =>
@@ -210,7 +211,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     damageTypes: C.DAMAGE_TYPES, damageSizes: C.DAMAGE_SIZES, parts: C.PARTS, tristate: C.TRISTATE,
     requestStatus: C.REQUEST_STATUS, commissionStatus: C.COMMISSION_STATUS,
     providerTypes: C.PROVIDER_TYPES, strengths: C.STRENGTHS,
-    commissionBp: Number(db.setting('commission_bp')), agencyVatBp: Number(db.setting('agency_vat_bp')),
+    commissionBp: commissionOn() ? Number(db.setting('commission_bp')) : 0, agencyVatBp: Number(db.setting('agency_vat_bp')), commissionEnabled: commissionOn(),
     geoAvailable: geoAvailable(),
     demo: process.env.DEMO_MODE === '1',
   })));
@@ -701,7 +702,9 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
   // Ein geworbener Kunde zählt erst mit aktivem Abo UND erster bestätigter Zahlung.
   const tiers = () => { try { return JSON.parse(db.setting('partner_tiers')).filter((t) => Number.isInteger(t.min) && Number.isInteger(t.pct)).sort((a, b) => a.min - b.min); } catch { return []; } };
   const pctFor = (n) => tiers().filter((t) => n >= t.min).reduce((a, t) => Math.max(a, t.pct), 0);
-  const plans = () => db.prepare('SELECT key, name, price_cents, active FROM abo_plans ORDER BY sort').all();
+  const plans = () => db.prepare('SELECT key, name, price_cents, active, tagline, features, min_term_months FROM abo_plans ORDER BY sort').all()
+    .map((p) => ({ ...p, features: (() => { try { return JSON.parse(p.features); } catch { return []; } })() }));
+  const publicPlan = (p) => ({ key: p.key, name: p.name, price_cents: p.price_cents, active: !!p.active, tagline: p.tagline, features: p.features, min_term_months: p.min_term_months });
   const activeSub = (uid) => db.prepare("SELECT s.*, p.name AS plan_name FROM subscriptions s JOIN abo_plans p ON p.key = s.plan_key WHERE s.user_id = ? AND s.status = 'aktiv'").get(uid) || null;
   const refStatus = (uid) => {
     const sub = activeSub(uid);
@@ -725,7 +728,46 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     }
     throw new HttpError(500, 'Werbe-Code konnte nicht erzeugt werden');
   };
-  app.get('/api/partner/info', h(() => ({ tiers: tiers(), plans: plans().map((p) => ({ name: p.name, price_cents: p.price_cents, active: !!p.active })) })));
+  // ---------- CAR CARE VALU Pflege-Abo: Anfragen über die Valu-Seite, Partner-Code ordnet zu ----------
+  const VALU_ABO = { komfort: 'Komfort Abo (Innenreinigung)', innen_aussen: 'Innen + Außen Abo', unsicher: 'Weiß ich noch nicht – bitte beraten' };
+  const VALU_RHYTHM = { monatlich: 'Monatlich', zweiwoechentlich: 'Alle 2 Wochen', woechentlich: 'Wöchentlich' };
+  const VALU_STATUS = { neu: 'Anfrage eingegangen', aktiv: 'Abo abgeschlossen', abgelehnt: 'Kein Abschluss', beendet: 'Abo beendet' };
+  const referrerByCode = (code) => (code ? db.prepare("SELECT id FROM users WHERE ref_code = ? AND role IN ('betrieb','partner') AND locked = 0").get(code) : null);
+  const valuCounting = (uid) => db.prepare("SELECT COUNT(*) AS n FROM valu_leads WHERE referrer_id = ? AND status = 'aktiv' AND paid_at IS NOT NULL").get(uid).n;
+  const leadLabel = (l) => (l.status === 'aktiv' ? (l.paid_at ? 'Abo aktiv und bezahlt – zählt' : 'Abo abgeschlossen, Zahlung noch offen') : VALU_STATUS[l.status]);
+  const leadShort = (l) => { if (l.company) return l.company; const p = l.name.trim().split(/\s+/); return p[0] + (p[1] ? ' ' + p[1][0] + '.' : ''); };
+  app.post('/api/valu/anfrage', h((req) => {
+    throttle('valu:' + req.ip);
+    const b = req.body || {};
+    if (!truthy(b.consent)) throw bad('Bitte stimme der Verarbeitung deiner Angaben zu');
+    const phone = str(b.phone, 'Telefonnummer', { max: 40 });
+    if (phone.replace(/\D/g, '').length < 6) throw bad('Telefonnummer: bitte eine gültige Nummer angeben');
+    const code = typeof b.ref === 'string' ? b.ref.trim().toUpperCase().slice(0, 16) : '';
+    const ref = referrerByCode(code);
+    db.prepare('INSERT INTO valu_leads (ref_code, referrer_id, name, company, email, phone, plz, city, vehicles, abo_type, rhythm, message) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').run(
+      ref ? code : '', ref ? ref.id : null, str(b.name, 'Name', { max: 120 }), str(b.company, 'Firma', { max: 120, required: false }), emailOf(b.email), phone,
+      plzOf(String(b.plz || '')), str(b.city, 'Ort', { max: 80 }), intIn(String(b.vehicles || '1'), 'Anzahl Fahrzeuge', 1, 500),
+      oneOf(b.abo_type, VALU_ABO, 'Abo'), oneOf(b.rhythm, VALU_RHYTHM, 'Rhythmus'), str(b.message, 'Nachricht', { max: 1000, required: false }));
+    audit(req.user ? req.user.id : null, 'valu_lead', 'valu_lead', null, ref ? 'Partner ' + code : 'ohne Partner');
+    return { ok: true, partner: !!ref };
+  }));
+  app.get('/api/partner/info', h(() => ({ tiers: tiers(), plans: plans().map(publicPlan) })));
+  app.get('/api/abos', h(() => ({ plans: plans().map(publicPlan), commission_enabled: commissionOn() })));
+  app.get('/api/my/abo', need('betrieb'), h((req) => {
+    const sub = activeSub(req.user.id);
+    const open = db.prepare("SELECT r.plan_key, r.created_at, p.name FROM abo_requests r JOIN abo_plans p ON p.key = r.plan_key WHERE r.user_id = ? AND r.status = 'offen' ORDER BY r.id DESC").get(req.user.id) || null;
+    return { plans: plans().map(publicPlan), subscription: sub ? { plan_key: sub.plan_key, plan: sub.plan_name, paid: !!sub.first_paid_at, since: sub.started_at } : null, request: open };
+  }));
+  app.post('/api/my/abo-request', need('betrieb'), h((req) => {
+    const key = oneOf(String((req.body || {}).plan_key || ''), { abo1: 1, abo2: 1, abo3: 1 }, 'Abo');
+    if (activeSub(req.user.id)?.plan_key === key) throw new HttpError(409, 'Dieses Abo hast du schon');
+    db.tx(() => {
+      db.prepare("UPDATE abo_requests SET status = 'erledigt' WHERE user_id = ? AND status = 'offen'").run(req.user.id);
+      db.prepare('INSERT INTO abo_requests (user_id, plan_key) VALUES (?, ?)').run(req.user.id, key);
+    });
+    audit(req.user.id, 'abo_request', 'user', req.user.id, key);
+    return { ok: true };
+  }));
   app.get('/api/partner/check', h((req) => {
     const code = String((req.query || {}).code || '').trim().toUpperCase().slice(0, 16);
     const u = code ? db.prepare("SELECT id, name, role, company_name FROM users WHERE ref_code = ? AND role IN ('betrieb','partner') AND locked = 0").get(code) : null;
@@ -735,12 +777,14 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     const code = ensureCode(req.user.id);
     const list = db.prepare('SELECT r.created_at, u.id, u.name, u.role, u.company_name FROM referrals r JOIN users u ON u.id = r.referred_id WHERE r.referrer_id = ? ORDER BY r.id DESC').all(req.user.id)
       .map((u) => ({ name: displayName(u), role: u.role, created_at: u.created_at, ...refStatus(u.id) }));
-    const counting = list.filter((x) => x.status === 'zaehlt').length;
+    const leads = db.prepare('SELECT * FROM valu_leads WHERE referrer_id = ? ORDER BY id DESC').all(req.user.id)
+      .map((l) => ({ name: leadShort(l), abo: VALU_ABO[l.abo_type], vehicles: l.vehicles, created_at: l.created_at, status: l.status === 'aktiv' && l.paid_at ? 'zaehlt' : l.status === 'aktiv' ? 'abo' : l.status === 'neu' ? 'registriert' : 'beendet', label: leadLabel(l) }));
+    const counting = valuCounting(req.user.id);
     const t = tiers();
     const next = t.find((x) => x.min > counting) || null;
     const mySub = activeSub(req.user.id);
-    return { code, referrals: list, counting, pct: pctFor(counting), tiers: t, next: next ? { ...next, missing: next.min - counting } : null,
-      plans: plans().map((p) => ({ name: p.name, price_cents: p.price_cents, active: !!p.active })), my_subscription: mySub ? { plan: mySub.plan_name, paid: !!mySub.first_paid_at } : null };
+    return { code, referrals: list, valu: leads, counting, pct: pctFor(counting), tiers: t, next: next ? { ...next, missing: next.min - counting } : null,
+      plans: plans().map(publicPlan), my_subscription: mySub ? { plan: mySub.plan_name, paid: !!mySub.first_paid_at } : null };
   }));
 
   // ================= B2B: Firmenkunden finden Betriebe (MHL Match) =================
@@ -812,7 +856,8 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
   }));
 
   // ================= Angebote =================
-  const currentRates = () => ({ commissionBp: Number(db.setting('commission_bp')), agencyVatBp: Number(db.setting('agency_vat_bp')) });
+  // Provision nur, wenn in der Verwaltung eingeschaltet – sonst 0 % (Abo-Modell)
+  const currentRates = () => ({ commissionBp: commissionOn() ? Number(db.setting('commission_bp')) : 0, agencyVatBp: Number(db.setting('agency_vat_bp')) });
   const vatBpOf = (c) => (c.vat_mode === 'klein' ? 0 : 1900);
 
   app.post('/api/offers/preview', need('betrieb'), h((req) => {
@@ -888,8 +933,8 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
       db.prepare("UPDATE offers SET status = 'angenommen' WHERE id = ?").run(o.id);
       db.prepare("UPDATE offers SET status = 'abgelehnt' WHERE request_id = ? AND id <> ? AND status = 'offen'").run(r.id, o.id);
       db.prepare("UPDATE requests SET status = 'vergeben' WHERE id = ?").run(r.id);
-      // voraussichtliche Provision – wird erst nach beidseitiger Bestätigung abrechenbar
-      db.prepare("INSERT INTO commissions (order_id, company_id, net_cents, rate_bp, amount_cents, vat_bp, vat_cents, status) VALUES (?,?,?,?,?,?,?,'voraussichtlich')")
+      // voraussichtliche Provision – wird erst nach beidseitiger Bestätigung abrechenbar (nur wenn Provision gilt)
+      if (o.commission_bp > 0) db.prepare("INSERT INTO commissions (order_id, company_id, net_cents, rate_bp, amount_cents, vat_bp, vat_cents, status) VALUES (?,?,?,?,?,?,?,'voraussichtlich')")
         .run(orderId, o.company_id, o.net_cents, o.commission_bp, o.commission_cents, o.agency_vat_bp, o.commission_vat_cents);
       return orderId;
     });
@@ -1347,7 +1392,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     return { ok: true };
   }));
 
-  admin.get('/settings', h(() => ({ commission_bp: Number(db.setting('commission_bp')), agency_vat_bp: Number(db.setting('agency_vat_bp')) })));
+  admin.get('/settings', h(() => ({ commission_bp: Number(db.setting('commission_bp')), agency_vat_bp: Number(db.setting('agency_vat_bp')), commission_enabled: commissionOn() })));
   admin.put('/settings', h((req) => {
     const b = req.body || {};
     const pct = String(b.commission_percent ?? '').replace(',', '.');
@@ -1359,7 +1404,8 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     const old = db.setting('commission_bp');
     db.prepare("UPDATE settings SET value = ? WHERE key = 'commission_bp'").run(String(bp));
     db.prepare("UPDATE settings SET value = ? WHERE key = 'agency_vat_bp'").run(String(vat));
-    audit(req.user.id, 'settings', 'settings', null, `commission_bp ${old} → ${bp}, agency_vat_bp ${vat}`);
+    if (b.commission_enabled !== undefined) db.prepare("UPDATE settings SET value = ? WHERE key = 'commission_enabled'").run(truthy(b.commission_enabled) ? '1' : '0');
+    audit(req.user.id, 'settings', 'settings', null, `commission_bp ${old} → ${bp}, agency_vat_bp ${vat}, provision ${commissionOn() ? 'an' : 'aus'}`);
     return { ok: true, note: 'Gilt nur für künftig abgegebene Angebote. Bestehende Angebote und Aufträge behalten ihren gespeicherten Satz.' };
   }));
 
@@ -1370,12 +1416,26 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
       plans: plans(), tiers: tiers(),
       users: users.map((u) => {
         const ref = db.prepare('SELECT r.referrer_id, x.name, x.role, x.company_name, x.id FROM referrals r JOIN users x ON x.id = r.referrer_id WHERE r.referred_id = ?').get(u.id);
-        const counting = db.prepare('SELECT r.referred_id FROM referrals r WHERE r.referrer_id = ?').all(u.id).filter((x) => refStatus(x.referred_id).status === 'zaehlt').length;
+        const counting = valuCounting(u.id);
         const sub = activeSub(u.id);
         return { id: u.id, name: displayName(u), email: u.email, role: u.role, ref_code: u.ref_code, referred_by: ref ? displayName(ref) : null,
-          subscription: sub ? { id: sub.id, plan: sub.plan_name, plan_key: sub.plan_key, paid_at: sub.first_paid_at } : null, counting, pct: pctFor(counting) };
+          subscription: sub ? { id: sub.id, plan: sub.plan_name, plan_key: sub.plan_key, paid_at: sub.first_paid_at } : null, counting, pct: pctFor(counting),
+          request: db.prepare("SELECT r.plan_key, r.created_at, p.name FROM abo_requests r JOIN abo_plans p ON p.key = r.plan_key WHERE r.user_id = ? AND r.status = 'offen'").get(u.id) || null };
       }),
     };
+  }));
+  admin.get('/valu', h(() => ({
+    leads: db.prepare('SELECT l.*, u.name AS ref_name, u.company_name AS ref_company FROM valu_leads l LEFT JOIN users u ON u.id = l.referrer_id ORDER BY l.id DESC LIMIT 500').all()
+      .map((l) => ({ ...l, abo: VALU_ABO[l.abo_type], rhythm_label: VALU_RHYTHM[l.rhythm], status_label: leadLabel(l), referrer: l.referrer_id ? (l.ref_company || l.ref_name) : null })),
+  })));
+  admin.post('/valu/:id', h((req) => {
+    const l = db.prepare('SELECT * FROM valu_leads WHERE id = ?').get(Number(req.params.id)); if (!l) throw notFound();
+    const action = oneOf(String((req.body || {}).action || ''), { aktiv: 1, bezahlt: 1, aktiv_bezahlt: 1, abgelehnt: 1, beendet: 1, neu: 1 }, 'Aktion');
+    const set = { aktiv: ["status = 'aktiv'"], bezahlt: ["paid_at = COALESCE(paid_at, datetime('now'))"], aktiv_bezahlt: ["status = 'aktiv'", "paid_at = COALESCE(paid_at, datetime('now'))"], abgelehnt: ["status = 'abgelehnt'"], beendet: ["status = 'beendet'"], neu: ["status = 'neu'", 'paid_at = NULL'] }[action];
+    if (action === 'bezahlt' && l.status !== 'aktiv') throw new HttpError(409, 'Erst das Abo als abgeschlossen markieren');
+    db.prepare(`UPDATE valu_leads SET ${set.join(', ')}, updated_at = datetime('now') WHERE id = ?`).run(l.id);
+    audit(req.user.id, 'valu_' + action, 'valu_lead', l.id);
+    return { ok: true };
   }));
   admin.put('/partner/plans', h((req) => {
     const list = Array.isArray((req.body || {}).plans) ? req.body.plans : [];
@@ -1383,7 +1443,12 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
       for (const p of list) {
         const key = oneOf(String(p.key), { abo1: 1, abo2: 1, abo3: 1 }, 'Tarif');
         const price = p.price === '' || p.price == null ? null : parseEuroToCentsSafe(String(p.price));
-        db.prepare('UPDATE abo_plans SET name = ?, price_cents = ?, active = ? WHERE key = ?').run(str(p.name, 'Name des Abos', { max: 60 }), price, truthy(p.active) ? 1 : 0, key);
+        const cur = db.prepare('SELECT tagline, features, min_term_months FROM abo_plans WHERE key = ?').get(key);
+        // nicht gesendete Felder bleiben, wie sie sind
+        const feats = p.features === undefined ? cur.features : JSON.stringify(String(p.features).split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 10).map((x, i) => str(x, `Leistung ${i + 1}`, { max: 120 })));
+        const term = p.min_term_months === undefined ? cur.min_term_months : p.min_term_months === '' || p.min_term_months == null ? null : intIn(String(p.min_term_months), 'Mindestlaufzeit (Monate)', 1, 36);
+        const tagline = p.tagline === undefined ? cur.tagline : str(p.tagline, 'Kurzbeschreibung', { max: 200, required: false });
+        db.prepare('UPDATE abo_plans SET name = ?, price_cents = ?, active = ?, tagline = ?, features = ?, min_term_months = ? WHERE key = ?').run(str(p.name, 'Name des Abos', { max: 60 }), price, truthy(p.active) ? 1 : 0, tagline, feats, term, key);
       }
     });
     audit(req.user.id, 'update', 'abo_plans', null);
@@ -1408,6 +1473,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
       if (sub) throw new HttpError(409, 'Es gibt schon ein aktives Abo');
       const key = oneOf(String(b.plan_key || ''), { abo1: 1, abo2: 1, abo3: 1 }, 'Tarif');
       db.prepare("INSERT INTO subscriptions (user_id, plan_key, status, first_paid_at) VALUES (?, ?, 'aktiv', ?)").run(u.id, key, truthy(b.paid) ? new Date().toISOString().slice(0, 19).replace('T', ' ') : null);
+      db.prepare("UPDATE abo_requests SET status = 'erledigt' WHERE user_id = ? AND status = 'offen'").run(u.id);
     } else if (action === 'paid') {
       if (!sub) throw new HttpError(409, 'Kein aktives Abo');
       db.prepare("UPDATE subscriptions SET first_paid_at = COALESCE(first_paid_at, datetime('now')) WHERE id = ?").run(sub.id);
