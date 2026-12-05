@@ -102,9 +102,15 @@
     const ym = /^\d{4}-\d{2}$/.test(q.get('monat') || '') ? q.get('monat') : `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
     const [y, mo] = ym.split('-').map(Number);
     const first = new Date(y, mo - 1, 1), last = new Date(y, mo, 0);
-    const [{ orders, entries, unscheduled }, myOrders] = await Promise.all([
-      A.get(`/api/my/calendar?from=${isoDay(first)}&to=${isoDay(last)}`), A.get('/api/my/orders')]);
+    const in60 = new Date(now.getTime() + 60 * 864e5);
+    const [{ orders, entries, unscheduled }, myOrders, upcoming, offersR, deckR] = await Promise.all([
+      A.get(`/api/my/calendar?from=${isoDay(first)}&to=${isoDay(last)}`), A.get('/api/my/orders'),
+      A.get(`/api/my/calendar?from=${isoDay(now)}&to=${isoDay(in60)}`),
+      A.get('/api/my/offers').catch(() => ({ offers: [] })), A.get('/api/jobs?stapel=1&matching=1&sort=new').catch(() => ({ total: 0 }))]);
     const shift = (n) => { const d = new Date(y, mo - 1 + n, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
+    // Richtung des Monatswechsels merken (für die Gleit-Animation)
+    let dir = '';
+    try { const prev = sessionStorage.getItem('mhl_cal_ym'); if (prev && prev !== ym) dir = prev < ym ? 'next' : 'prev'; sessionStorage.setItem('mhl_cal_ym', ym); } catch { /* egal */ }
     const byDay = {};
     for (const o of orders) (byDay[o.scheduled_start.slice(0, 10)] ||= []).push({ kind: 'order', start: o.scheduled_start, end: o.scheduled_end, title: `${A.serviceText(o)} · ${o.vehicle_make} ${o.vehicle_model}`, sub: `${o.location === 'mobil' ? 'Mobil' : 'Im Betrieb'} · ${o.city} · ${A.label('requestStatus', o.status)}`, href: '#/auftrag/' + o.id });
     for (const e of entries) (byDay[e.starts_at.slice(0, 10)] ||= []).push({ kind: 'entry', start: e.starts_at, end: e.ends_at, title: e.title, sub: e.note, id: e.id });
@@ -117,9 +123,12 @@
     for (let day = 1; day <= last.getDate(); day++) {
       const key = `${ym}-${pad(day)}`;
       const items = (byDay[key] || []).sort((a, b) => a.start.localeCompare(b.start));
-      cells.push(el('div', { class: 'cal-cell' + (key === today ? ' today' : '') },
-        el('div', { class: 'cal-day' }, day),
-        items.map((it) => it.href ? el('a', { class: 'cal-item order', href: it.href }, it.start.slice(11, 16), ' ', it.title) : el('span', { class: 'cal-item entry' }, it.start.slice(11, 16), ' ', it.title))));
+      const wd = (lead + day - 1) % 7;
+      const cell = el('div', { class: 'cal-cell' + (key === today ? ' today' : '') + (key < today ? ' past' : '') + (wd >= 5 ? ' weekend' : '') + (items.length ? ' busy' : '') },
+        el('div', { class: 'cal-day' }, el('span', {}, day), items.length ? el('span', { class: 'cal-dots', 'aria-label': `${items.length} Termin${items.length === 1 ? '' : 'e'}` }, items.slice(0, 3).map((it) => el('i', { class: it.kind }))) : null),
+        items.map((it) => it.href ? el('a', { class: 'cal-item order', href: it.href }, it.start.slice(11, 16), ' ', it.title) : el('span', { class: 'cal-item entry' }, it.start.slice(11, 16), ' ', it.title)));
+      cell.style.setProperty('--i', String(lead + day - 1)); // Reihenfolge fürs Einploppen (CSSOM, CSP-konform)
+      cells.push(cell);
     }
     // Liste (gut lesbar am Handy)
     const days = Object.keys(byDay).sort();
@@ -140,19 +149,83 @@
       catch (e) { em.replaceChildren(A.alert('err', e.message)); }
     });
     const active = myOrders.orders.filter((o) => ['vergeben', 'in_bearbeitung', 'fertig_gemeldet', 'klaerung'].includes(o.status));
-    return A.page(el('div', { class: 'stack' },
-      el('h1', {}, 'Dashboard'),
+    // ---------- Kopf: Begrüßung, nächster Termin mit Live-Countdown ----------
+    const h = now.getHours();
+    const hello = h < 11 ? 'Guten Morgen' : h < 18 ? 'Hallo' : 'Guten Abend';
+    const firstName = (A.me.name || '').split(' ')[0];
+    const nextItems = [
+      ...upcoming.orders.map((o) => ({ kind: 'order', start: o.scheduled_start, end: o.scheduled_end, title: A.serviceText(o), sub: `${o.vehicle_make} ${o.vehicle_model} · ${o.location === 'mobil' ? 'Mobil' : 'Halle'} · ${o.city}`, href: '#/auftrag/' + o.id })),
+      ...upcoming.entries.map((e) => ({ kind: 'entry', start: e.starts_at, end: e.ends_at, title: e.title, sub: e.note })),
+    ].filter((x) => x.end.replace('T', ' ') >= isoDay(now) + ' ' + `${pad(now.getHours())}:${pad(now.getMinutes())}`).sort((x1, x2) => x1.start.localeCompare(x2.start));
+    const nextOrder = nextItems.find((x) => x.kind === 'order');
+    const cd = el('b', { class: 'dh-count' });
+    const tickCd = () => {
+      if (!nextOrder) return;
+      const ms = new Date(nextOrder.start.replace(' ', 'T')) - new Date();
+      if (ms <= 0) { cd.textContent = 'läuft gerade'; return; }
+      const m = Math.floor(ms / 6e4), d = Math.floor(m / 1440), hh = Math.floor((m % 1440) / 60), mm = m % 60;
+      cd.textContent = 'in ' + (d ? `${d} Tag${d === 1 ? '' : 'en'} ` : '') + (d || hh ? `${hh} Std ` : '') + `${mm} Min`;
+    };
+    tickCd();
+    const cdTimer = setInterval(() => { if (!document.body.contains(cd)) { clearInterval(cdTimer); return; } tickCd(); }, 15000);
+
+    // ---------- Zahlen, die hochzählen ----------
+    const openOffers = offersR.offers.filter((o) => o.status === 'offen').length;
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const counter = (n) => {
+      const b = el('b', { class: 'dk-num' }, reduce ? String(n) : '0');
+      if (!reduce && n > 0) { const t0 = performance.now() + 250, dur = 900; const step = (t) => { const p = Math.min(1, Math.max(0, (t - t0) / dur)); b.textContent = String(Math.round(n * (1 - Math.pow(1 - p, 3)))); if (p < 1) requestAnimationFrame(step); }; requestAnimationFrame(step); }
+      return b;
+    };
+    const ICONS = {
+      swipe: '<rect x="6" y="3" width="12" height="17" rx="2" transform="rotate(-8 12 11)"/><path d="M4 20h7"/>',
+      work: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>',
+      offer: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>',
+      cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+    };
+    const svg = (k) => { const x = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); x.setAttribute('viewBox', '0 0 24 24'); x.setAttribute('width', '26'); x.setAttribute('height', '26'); x.setAttribute('fill', 'none'); x.setAttribute('stroke', 'currentColor'); x.setAttribute('stroke-width', '2'); x.setAttribute('stroke-linecap', 'round'); x.setAttribute('stroke-linejoin', 'round'); x.setAttribute('aria-hidden', 'true'); x.innerHTML = ICONS[k]; return x; }; // eigene Konstanten
+    const monthCount = orders.length;
+    const tile = (k, n, label, href, cls) => el('a', { class: 'dk-tile ' + cls, href, onclick: href === '#kal' ? (e) => { e.preventDefault(); document.getElementById('kal')?.scrollIntoView({ behavior: 'smooth' }); } : null }, el('span', { class: 'dk-ico' }, svg(k)), counter(n), el('span', { class: 'dk-label' }, label));
+
+    // ---------- „Als Nächstes“-Zeitstrahl ----------
+    const timeline = nextItems.slice(0, 5);
+    const tl = el('section', { class: 'card stack dh-next' }, el('h2', {}, 'Als Nächstes'),
+      timeline.length ? el('ol', { class: 'tl' }, timeline.map((it, i) => {
+        const isToday = it.start.slice(0, 10) === today;
+        const li = el('li', { class: 'tl-item ' + it.kind + (isToday ? ' now' : '') },
+          el('span', { class: 'tl-dot', 'aria-hidden': 'true' }),
+          el('div', { class: 'tl-body' },
+            el('span', { class: 'tl-when' }, isToday ? 'Heute' : new Date(it.start.slice(0, 10) + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }), ' · ', it.start.slice(11, 16), '–', it.end.slice(11, 16)),
+            it.href ? el('a', { href: it.href, class: 'tl-title' }, it.title) : el('b', { class: 'tl-title' }, it.title),
+            it.sub ? el('span', { class: 'small muted' }, it.sub) : null));
+        li.style.setProperty('--i', String(i));
+        return li;
+      })) : el('div', { class: 'dh-empty' }, el('p', { class: 'muted' }, 'Keine Termine in den nächsten 60 Tagen.'), el('a', { class: 'btn primary sm', href: '#/auftraege' }, 'Neue Aufträge swipen')));
+
+    return A.page(el('div', { class: 'stack dash' },
+      el('section', { class: 'dh' },
+        el('div', { class: 'dh-glow', 'aria-hidden': 'true' }),
+        el('div', { class: 'dh-text' },
+          el('p', { class: 'dh-date' }, now.toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })),
+          el('h1', {}, `${hello}${firstName ? ', ' + firstName : ''}!`),
+          nextOrder ? el('p', { class: 'dh-sub' }, 'Nächster Auftrag ', cd, ': ', el('a', { href: nextOrder.href }, nextOrder.title))
+            : el('p', { class: 'dh-sub' }, deckR.total ? `${deckR.total} passende Anfrage${deckR.total === 1 ? '' : 'n'} warten auf dich.` : 'Heute ist es ruhig – Zeit fürs Portfolio?')),
+        el('div', { class: 'dh-actions' },
+          el('a', { class: 'btn dh-go', href: '#/auftraege' }, 'Aufträge swipen'),
+          el('a', { class: 'btn dh-ghost', href: '#/auftritt' }, 'Mein Auftritt'))),
+      el('div', { class: 'dk' },
+        tile('swipe', deckR.total || 0, 'Neue passende Anfragen', '#/auftraege', 't1'),
+        tile('work', active.length, 'Laufende Aufträge', '#/meine-auftraege', 't2'),
+        tile('offer', openOffers, 'Offene Angebote', '#/meine-angebote', 't3'),
+        tile('cal', monthCount, 'Termine im ' + first.toLocaleDateString('de-DE', { month: 'long' }), '#kal', 't4')),
+      tl,
       A.company && !A.company.complete ? A.alert('warn', 'Vervollständige dein ', el('a', { href: '#/profil' }, 'Unternehmensprofil'), ', um Angebote abgeben zu können.') : null,
-      el('div', { class: 'grid g4' },
-        el('a', { class: 'card', href: '#/auftraege?matching=1' }, el('span', { class: 'eyebrow' }, 'Neue Anfragen'), el('strong', {}, 'Passende Aufträge finden →')),
-        el('a', { class: 'card', href: '#/meine-auftraege' }, el('span', { class: 'eyebrow' }, 'Laufende Aufträge'), el('strong', {}, String(active.length))),
-        el('a', { class: 'card', href: '#/meine-angebote' }, el('span', { class: 'eyebrow' }, 'Angebote'), el('strong', {}, 'Meine Angebote →'))),
       unscheduled.length ? el('div', { class: 'card stack' }, el('h3', {}, 'Aufträge ohne festen Termin'),
         unscheduled.map((u) => el('p', {}, el('a', { href: '#/auftrag/' + u.id }, `#${u.id} ${A.serviceText(u)} · ${u.city}`), el('span', { class: 'small muted' }, ` – laut Angebot: ${u.appointment}`)))) : null,
-      el('div', { class: 'row between' },
-        el('h2', {}, 'Kalender ', first.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })),
+      el('div', { class: 'row between', id: 'kal' },
+        el('h2', {}, 'Kalender ', el('span', { class: 'cal-month ' + dir }, first.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' }))),
         el('div', { class: 'row' }, el('a', { class: 'btn ghost sm', href: '#/kalender?monat=' + shift(-1) }, '← Vormonat'), el('a', { class: 'btn ghost sm', href: '#/kalender' }, 'Heute'), el('a', { class: 'btn ghost sm', href: '#/kalender?monat=' + shift(1) }, 'Nächster →'))),
-      el('div', { class: 'cal', role: 'grid', 'aria-label': 'Monatskalender' }, ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((w) => el('div', { class: 'cal-head' }, w)), cells),
+      el('div', { class: 'cal ' + (dir ? 'slide-' + dir : 'pop'), role: 'grid', 'aria-label': 'Monatskalender' }, ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((w) => el('div', { class: 'cal-head' }, w)), cells),
       el('div', { class: 'layout' }, el('div', { class: 'main stack' }, el('h2', {}, 'Termine im Überblick'), ...agenda),
         el('aside', { class: 'card stack' }, el('h3', {}, 'Eigenen Eintrag hinzufügen'), el('p', { class: 'small muted' }, 'Für Blockzeiten, Urlaub oder Termine außerhalb der Plattform. Nur für dich sichtbar.'), ef))));
   });
