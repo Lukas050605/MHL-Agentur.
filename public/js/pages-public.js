@@ -3,7 +3,7 @@
   const A = window.App, el = A.el;
 
   // ---------- Einstieg: Begrüßung → Anmelden/Registrieren → Auswahl ----------
-  const homeFor = () => (!A.me ? '#/konto' : !A.me.role_chosen ? '#/rolle' : A.me.role === 'admin' ? '#/verwaltung' : A.me.role === 'betrieb' ? '#/kalender' : '#/start');
+  const homeFor = () => (!A.me ? '#/konto' : !A.me.role_chosen ? '#/rolle' : A.me.role === 'admin' ? '#/verwaltung' : A.me.role === 'betrieb' ? '#/auftritt' : '#/start');
   A.homeFor = homeFor;
 
   A.route('/', () => {
@@ -72,6 +72,42 @@
         try { await A.post('/api/auth/login', A.formData(form)); await A.loadMe(); A.go(A.me.role_chosen && next ? next : homeFor()); }
         catch (e) { msg.replaceChildren(A.alert('err', e.message)); }
       });
+    } else if (rolle === 'betrieb') {
+      // Anmeldeformular für Dienstleister
+      const m = A.meta;
+      const radius = el('div', {}, A.field('Wie weit fährst du? Umkreis in km', A.input('mobile_radius_km', '30', { type: 'number', min: 1, max: 300, inputmode: 'numeric' })));
+      form = el('form', { class: 'stack', novalidate: true },
+        el('h2', {}, 'Über dich'),
+        el('div', { class: 'form-grid' },
+          A.field('Dein Name', A.input('name', '', { autocomplete: 'name', required: true }), 'Ansprechpartner, nicht öffentlich'),
+          A.field('Name deines Auftritts', A.input('company_name', '', { autocomplete: 'organization', required: true, placeholder: 'z. B. Glanzwerk Wetterau' }), 'So sehen dich Kunden in Suche und Ranking')),
+        A.radios('provider_type', m.providerTypes, '', 'Du bist …', { einzelperson: 'Du arbeitest allein', team: 'Ihr seid ein kleines Team', unternehmen: 'Betrieb mit Angestellten' }),
+        el('h2', {}, 'Wo und was'),
+        el('div', { class: 'form-grid' },
+          A.field('PLZ', A.input('plz', '', { inputmode: 'numeric', maxlength: 5, autocomplete: 'postal-code', required: true })),
+          A.field('Ort', A.input('city', '', { autocomplete: 'address-level2', required: true }))),
+        el('fieldset', {}, el('legend', {}, 'Wo arbeitest du?'), el('div', { class: 'stack tight' }, A.checkbox('mobile', 'Mobil beim Kunden', true), radius, A.checkbox('workshop', 'In meiner Halle / Werkstatt', false))),
+        A.checks('services', m.services, [], 'Welche Leistungen bietest du an?', '(mehrere möglich)'),
+        el('h2', {}, 'Zugang'),
+        el('div', { class: 'form-grid' },
+          A.field('E-Mail', A.input('email', '', { type: 'email', autocomplete: 'email', required: true })),
+          A.field('Telefonnummer', A.input('phone', '', { type: 'tel', autocomplete: 'tel', required: true }), 'Nicht öffentlich. Nur Kunden, die dich beauftragen, bekommen sie.')),
+        A.field('Passwort', A.input('password', '', { type: 'password', autocomplete: 'new-password', minlength: 10, required: true }), 'Mindestens 10 Zeichen'),
+        el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'accept_terms' }), el('span', {}, 'Ich habe die ', el('a', { href: '#/rechtliches/vermittlungsbedingungen', target: '_blank' }, 'Vermittlungsbedingungen'), ' und die ', el('a', { href: '#/rechtliches/datenschutz', target: '_blank' }, 'Datenschutzinformationen'), ' gelesen.')),
+        el('p', { class: 'small muted' }, 'Kostenlos, keine Monatsgebühr. Nur bei vermittelten, ausgeführten und bezahlten Aufträgen fällt eine Provision an. ', el('a', { href: '#/wege' }, 'Doch als Kunde registrieren?')),
+        msg, el('button', { class: 'btn primary', type: 'submit' }, 'Als Dienstleister registrieren'));
+      const sync = () => { radius.hidden = !A.formData(form).mobile; };
+      form.addEventListener('change', sync); sync();
+      form.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const f = A.formData(form);
+        const need = [['name', 'Bitte deinen Namen angeben'], ['company_name', 'Bitte den Namen deines Auftritts angeben'], ['provider_type', 'Bitte wählen: Einzelperson, Team oder Unternehmen'], ['plz', 'Bitte die PLZ angeben'], ['city', 'Bitte den Ort angeben'], ['email', 'Bitte deine E-Mail angeben'], ['phone', 'Bitte deine Telefonnummer angeben'], ['password', 'Bitte ein Passwort wählen']].find(([k]) => !f[k]);
+        if (need) { msg.replaceChildren(A.alert('err', need[1])); return; }
+        if (!f.mobile && !f.workshop) { msg.replaceChildren(A.alert('err', 'Bitte angeben, ob du mobil, in der Halle oder beides arbeitest.')); return; }
+        if (!(f.services || []).length) { msg.replaceChildren(A.alert('err', 'Bitte mindestens eine Leistung auswählen.')); return; }
+        try { await A.post('/api/auth/register', { ...f, role: 'betrieb', provider_form: true }); await A.loadMe(); A.go('#/auftritt'); }
+        catch (e) { msg.replaceChildren(A.alert('err', e.message)); }
+      });
     } else {
       form = el('form', { class: 'stack', novalidate: true },
         A.field('Name', A.input('name', '', { autocomplete: 'name', required: true })),
@@ -95,7 +131,7 @@
       });
     }
     return A.page(el('div', { class: 'narrow stack' },
-      el('h1', {}, tab === 'anmelden' ? 'Willkommen zurück' : 'Konto anlegen'),
+      el('h1', {}, tab === 'anmelden' ? 'Willkommen zurück' : rolle === 'betrieb' ? 'Als Dienstleister anmelden' : 'Konto anlegen'),
       el('p', { class: 'muted' }, 'MHL-Agentur. – kostenlos für Kunden, ohne Monatsgebühr für Betriebe.'),
       el('div', { class: 'card pad-lg stack' }, tabs, form)));
   });
@@ -184,16 +220,21 @@
       : el('p', { class: 'small muted' }, 'Noch keine Nachweise durch die Agentur geprüft.'));
 
   A.route('/firma/:id', async ({ id }) => {
-    const { company: c } = await A.get('/api/companies/' + encodeURIComponent(id));
+    const [{ company: c }, { reviews }] = await Promise.all([A.get('/api/companies/' + encodeURIComponent(id)), A.get('/api/companies/' + encodeURIComponent(id) + '/reviews')]);
+    const own = A.me && A.company && A.company.id === c.id;
     return A.page(el('div', { class: 'stack narrow' },
-      el('h1', {}, c.name), el('p', { class: 'muted' }, `${c.city} (PLZ ${c.plz_area})`),
+      own ? A.alert('info', 'So sehen Kunden dein Portfolio. ', el('a', { href: '#/auftritt?seite=portfolio' }, 'Portfolio bearbeiten')) : null,
+      el('h1', { class: 'sr' }, c.name),
+      A.profileCard(c),
+      c.description ? el('div', { class: 'card' }, el('h2', {}, 'Über ' + c.name), el('p', { class: 'pre' }, c.description)) : null,
+      el('div', { class: 'card stack' }, el('h2', {}, 'Leistungen & Einsatzgebiet'), el('div', { class: 'chips' }, c.services.map((s) => el('span', { class: 'chip' }, A.label('services', s)))),
+        el('p', { class: 'small muted' }, [c.mobile ? `Mobil im Umkreis von ${c.mobile_radius_km || '?'} km um ${c.city} (PLZ ${c.plz_area})` : null, c.workshop ? 'Arbeiten in der eigenen Halle/Werkstatt' : null].filter(Boolean).join(' · '))),
+      ...A.portfolioBlocks(c),
+      el('section', { class: 'card stack' }, el('h2', {}, 'Kundenbewertungen'), A.ratingLine(c.rating, true), A.reviewList(reviews)),
       A.companyBadges(c),
-      el('div', { class: 'card stack' }, el('h3', {}, 'Leistungen'), el('div', { class: 'chips' }, c.services.map((s) => el('span', { class: 'chip' }, A.label('services', s))))),
-      c.description ? el('div', { class: 'card' }, el('h3', {}, 'Über den Betrieb'), el('p', {}, c.description)) : null,
       el('div', { class: 'card stack' }, el('h3', {}, 'Selbstauskunft des Betriebs'), el('p', { class: 'small muted' }, 'Diese Angaben wurden vom Betrieb selbst gemacht und von der Agentur nicht geprüft, sofern oben kein Prüfvermerk steht.'),
         el('p', {}, el('b', {}, 'Versicherung: '), c.self_declared.insurance || 'keine Angabe'),
         el('p', {}, el('b', {}, 'Gewerbliche Tätigkeit: '), c.self_declared.trade || 'keine Angabe')),
-      c.examples.length ? el('div', { class: 'card stack' }, el('h3', {}, 'Arbeitsbeispiele'), el('div', { class: 'photos' }, c.examples.map((f) => el('figure', {}, el('img', { src: '/api/files/' + f, alt: 'Arbeitsbeispiel von ' + c.name, loading: 'lazy' }))))) : null,
       el('div', {}, el('button', { class: 'link small', onclick: () => A.reportDialog('company', c.id) }, 'Profil melden'))));
   });
 

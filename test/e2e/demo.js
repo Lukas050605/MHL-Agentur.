@@ -74,6 +74,16 @@ const errors = [];
   await p.waitForSelector('text=Werkweg 2'); await shot('3-auftrag');
   await p.reload(); await p.waitForSelector('text=Werkweg 2'); // bleibt nach Neuladen erhalten
 
+  // Dienstleister über „Zwei Wege“ mit eigenem Anmeldeformular
+  await logout();
+  await p.goto(BASE + '/#/wege'); await p.reload(); await p.click('a.weg-card:has-text("Als Dienstleister starten")');
+  await p.waitForSelector('h1:has-text("Als Dienstleister anmelden")'); await shot('4-dienstleister-anmeldung');
+  await p.fill('#f_name', 'Dana Glanz'); await p.fill('#f_company_name', 'Glanzwerk Dana'); await p.click('label.choice:has-text("Einzelperson")');
+  await p.fill('#f_plz', '63694'); await p.fill('#f_city', 'Limeshain'); await p.click('label.choice:has-text("Politur und Lackaufbereitung")');
+  await p.fill('#f_email', 'dana@test.de'); await p.fill('#f_phone', '0170 3333333'); await p.fill('#f_password', 'testpasswort1');
+  await p.check('input[name=accept_terms]'); await p.click('button:has-text("Als Dienstleister registrieren")');
+  await p.waitForSelector('h1:has-text("Dein Auftritt auf MHL")'); await p.waitForSelector('.pcard:has-text("Noch keine Bewertungen")'); await shot('5-auftritt');
+
   // Testdaten löschen
   p.once('dialog', (d) => d.accept());
   await p.click('footer button:has-text("Testdaten löschen")'); await p.waitForSelector('.w-brand');

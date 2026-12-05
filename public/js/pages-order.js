@@ -85,6 +85,7 @@
           A.orderExtras(d),
           el('div', { class: 'card stack' }, el('h2', {}, 'Bestätigungen'), confirmState),
           actions.length ? el('div', { class: 'stack' }, ...actions) : null,
+          A.reviewBox ? A.reviewBox(d) : null,
           el('div', { class: 'card stack' }, el('h3', {}, 'Anfrage'), A.requestFacts(d.request), A.requestDetails(d.request))),
         el('aside', { class: 'stack' },
           el('div', { class: 'card stack' }, el('h3', {}, 'Ausführender Betrieb'),

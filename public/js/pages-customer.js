@@ -219,16 +219,9 @@
     if (plz) {
       const r = await A.get('/api/umkreis?' + new URLSearchParams({ plz, bereich, radius }));
       const newReq = '#/anfrage/neu?' + new URLSearchParams({ bereich, plz });
-      const card = (c, i) => el('article', { class: 'card stack hit' + (i === 0 ? ' best' : '') },
-        i === 0 ? el('span', { class: 'chip green' }, 'Bester Treffer') : null,
-        el('div', { class: 'row between' },
-          el('div', { class: 'hit-head' },
-            el('h3', {}, c.name),
-            el('p', { class: 'small muted' }, c.city + ' (PLZ ' + c.plz_area + ')' + (c.distance_km != null ? ' · ca. ' + c.distance_km.toLocaleString('de-DE') + ' km entfernt' : ''))),
-          el('div', { class: 'row' },
-            el('a', { class: 'btn ghost sm', href: '#/firma/' + c.id }, 'Profil ansehen'),
-            el('a', { class: 'btn primary sm', href: newReq }, 'Anfrage stellen'))),
-        A.companyBadges(c));
+      const card = (c, i) => A.profileCard(c, { distance_km: c.distance_km, best: i === 0, actions: [
+        el('a', { class: 'btn ghost sm', href: '#/firma/' + c.id }, 'Portfolio ansehen'),
+        el('a', { class: 'btn primary sm', href: newReq }, 'Anfrage stellen')] });
       results = el('section', { class: 'stack' },
         el('h2', {}, r.total === 1 ? '1 passender Betrieb' : r.total + ' passende Betriebe'),
         el('p', { class: 'small muted' }, `${m.areas[bereich]} · ${r.notices.length ? 'PLZ-Region ' + plz.slice(0, 2) : 'bis ' + radius + ' km um ' + plz + (r.origin.city ? ' ' + r.origin.city : '')}`),

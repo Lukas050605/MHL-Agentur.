@@ -264,6 +264,23 @@ function openDb(dataDir) {
   // mehrere Leistungen pro Anfrage (JSON-Liste); 'service' bleibt die erste/Hauptleistung
   addCol('requests', 'services', "TEXT NOT NULL DEFAULT '[]'");
   addCol('users', 'role_chosen', 'INTEGER NOT NULL DEFAULT 1');
+  // Auftritt auf MHL: Art des Anbieters, Logo, Videos; Bild-Arten (Galerie, Vorher/Nachher, Logo)
+  addCol('companies', 'provider_type', "TEXT NOT NULL DEFAULT 'unternehmen'");
+  addCol('companies', 'videos', "TEXT NOT NULL DEFAULT '[]'");
+  addCol('files', 'kind', "TEXT NOT NULL DEFAULT ''");
+  addCol('files', 'pair', "TEXT NOT NULL DEFAULT ''");
+  db.exec(`CREATE TABLE IF NOT EXISTS reviews (
+    id INTEGER PRIMARY KEY,
+    order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),
+    company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    customer_id INTEGER NOT NULL REFERENCES users(id),
+    stars INTEGER NOT NULL CHECK (stars BETWEEN 1 AND 5),
+    strengths TEXT NOT NULL DEFAULT '[]',
+    comment TEXT NOT NULL DEFAULT '',
+    hidden INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS reviews_company ON reviews(company_id)');
 
   db.tx = (fn) => {
     db.exec('BEGIN IMMEDIATE');
