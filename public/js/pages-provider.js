@@ -16,6 +16,116 @@
     catch (e) { A.toast(e.message); }
   };
 
+  // ---------- Aufträge finden: Kartenstapel zum Swipen (rechts = merken, links = weg) ----------
+  const reduceMotion = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function swipeDeck(jobs, deck) {
+    let idx = 0;
+    const history = [];
+    const live = el('p', { class: 'sr', 'aria-live': 'polite' });
+    const stack = el('div', { class: 'deck', 'aria-label': 'Anfragen zum Durchwischen' });
+    const counter = el('p', { class: 'small muted deck-count' });
+    const undoBtn = el('button', { type: 'button', class: 'sw-btn undo', 'aria-label': 'Rückgängig', title: 'Rückgängig' }, '↶');
+    const nopeBtn = el('button', { type: 'button', class: 'sw-btn nope', 'aria-label': 'Weg: Anfrage überspringen', title: 'Weg (Pfeil links)' }, '✕');
+    const infoLink = el('a', { class: 'sw-btn info', 'aria-label': 'Details ansehen', title: 'Details' }, 'i');
+    const likeBtn = el('button', { type: 'button', class: 'sw-btn like', 'aria-label': 'Merken: Anfrage interessiert mich', title: 'Merken (Pfeil rechts)' }, '♥');
+    const controls = el('div', { class: 'sw-controls' }, undoBtn, nopeBtn, infoLink, likeBtn);
+
+    const card = (j) => el('article', { class: 'scard', 'data-id': String(j.id) },
+      el('span', { class: 'stamp like', 'aria-hidden': 'true' }, 'MERKEN'),
+      el('span', { class: 'stamp nope', 'aria-hidden': 'true' }, 'WEG'),
+      el('div', { class: 'chips' }, A.locChip(j.location_pref), j.service === 'lack' ? el('span', { class: 'chip warn' }, 'Lackschaden') : null,
+        j.photo_count ? el('span', { class: 'chip' }, `${j.photo_count} Foto${j.photo_count === 1 ? '' : 's'}`) : null,
+        j.customer_type === 'flotte' ? el('span', { class: 'chip purple' }, 'Firmenflotte') : null),
+      el('h2', {}, A.serviceText(j)),
+      el('p', { class: 'sc-budget' }, j.budget_cents != null ? A.eur(j.budget_cents) : 'Kein Budget angegeben', el('span', { class: 'small muted' }, j.budget_cents != null ? ' Budget des Kunden' : '')),
+      A.requestFacts(j),
+      el('p', { class: 'sc-desc' }, j.description));
+
+    const render = () => {
+      const left = jobs.length - idx;
+      undoBtn.disabled = !history.length;
+      if (left <= 0) {
+        stack.replaceChildren(el('div', { class: 'card empty deck-end stack' },
+          el('h2', {}, 'Alles durchgeschaut'),
+          el('p', { class: 'muted' }, 'Für deine Filter gibt es gerade keine weiteren Anfragen. Neue Anfragen erscheinen hier automatisch.'),
+          el('div', { class: 'row' },
+            el('a', { class: 'btn primary', href: '#/gemerkt' }, 'Gemerkte ansehen'),
+            el('button', { class: 'btn ghost', type: 'button', onclick: async () => { try { const r = await A.api('DELETE', '/api/my/skips'); A.toast(r.restored ? `${r.restored} Anfrage${r.restored === 1 ? '' : 'n'} wieder im Stapel` : 'Keine übersprungenen Anfragen'); A.render(); } catch (e) { A.toast(e.message); } } }, 'Übersprungene wieder anzeigen'))));
+        counter.textContent = '';
+        nopeBtn.disabled = likeBtn.disabled = true; infoLink.removeAttribute('href'); infoLink.classList.add('off');
+        return;
+      }
+      nopeBtn.disabled = likeBtn.disabled = false; infoLink.classList.remove('off');
+      infoLink.href = '#/job/' + jobs[idx].id;
+      counter.textContent = `${idx + 1} von ${jobs.length}`;
+      const cards = jobs.slice(idx, idx + 3).map(card).reverse(); // oberste Karte zuletzt im DOM
+      cards.forEach((c, i) => c.classList.add('pos' + (cards.length - 1 - i)));
+      stack.replaceChildren(...cards);
+      drag(cards[cards.length - 1]);
+    };
+
+    let busy = false;
+    const decide = (dir, cardEl) => {
+      if (busy || idx >= jobs.length) return;
+      busy = true;
+      const j = jobs[idx];
+      const top = cardEl || stack.querySelector('.scard.pos0');
+      const done = () => { busy = false; idx++; render(); };
+      history.push({ j, dir });
+      A.api('POST', `/api/jobs/${j.id}/${dir === 'right' ? 'bookmark' : 'skip'}`)
+        .catch((e) => A.toast(e.message));
+      live.textContent = dir === 'right' ? 'Gemerkt' : 'Übersprungen';
+      if (dir === 'right') A.toast('Gemerkt. Unter „Gemerkt“ kannst du ein Angebot abgeben.');
+      if (!top || reduceMotion()) { done(); return; }
+      top.classList.add('fly', dir);
+      top.style.transform = `translate(${dir === 'right' ? 140 : -140}vw, -40px) rotate(${dir === 'right' ? 30 : -30}deg)`;
+      setTimeout(done, 280);
+    };
+    const undo = async () => {
+      const last = history.pop(); if (!last || busy) return;
+      try { await A.api('DELETE', `/api/jobs/${last.j.id}/${last.dir === 'right' ? 'bookmark' : 'skip'}`); } catch (e) { A.toast(e.message); }
+      idx = Math.max(0, idx - 1); live.textContent = 'Rückgängig gemacht'; render();
+    };
+
+    function drag(c) {
+      let sx = 0, sy = 0, dx = 0, dy = 0, on = false;
+      const like = c.querySelector('.stamp.like'), nope = c.querySelector('.stamp.nope');
+      c.addEventListener('pointerdown', (e) => {
+        if (e.button !== undefined && e.button !== 0) return;
+        on = true; sx = e.clientX; sy = e.clientY; dx = dy = 0; c.classList.add('dragging');
+        try { c.setPointerCapture(e.pointerId); } catch { /* egal */ }
+      });
+      c.addEventListener('pointermove', (e) => {
+        if (!on) return;
+        dx = e.clientX - sx; dy = e.clientY - sy;
+        c.style.transform = `translate(${dx}px, ${dy * 0.25}px) rotate(${dx / 18}deg)`;
+        like.style.opacity = String(Math.max(0, Math.min(1, dx / 100)));
+        nope.style.opacity = String(Math.max(0, Math.min(1, -dx / 100)));
+      });
+      const end = () => {
+        if (!on) return; on = false; c.classList.remove('dragging');
+        if (Math.abs(dx) > 110) { decide(dx > 0 ? 'right' : 'left', c); return; }
+        c.style.transform = ''; like.style.opacity = ''; nope.style.opacity = '';
+      };
+      c.addEventListener('pointerup', end); c.addEventListener('pointercancel', end);
+    }
+
+    nopeBtn.addEventListener('click', () => decide('left'));
+    likeBtn.addEventListener('click', () => decide('right'));
+    undoBtn.addEventListener('click', undo);
+    const onKey = (e) => {
+      if (e.target.closest && e.target.closest('input, select, textarea')) return;
+      if (e.key === 'ArrowLeft') { e.preventDefault(); decide('left'); }
+      if (e.key === 'ArrowRight') { e.preventDefault(); decide('right'); }
+    };
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('hashchange', () => document.removeEventListener('keydown', onKey), { once: true });
+    render();
+    return el('div', { class: 'swipe stack' }, counter, stack, controls, live,
+      el('p', { class: 'small muted sw-hint' }, 'Nach rechts wischen = merken, nach links = weg. Am Computer gehen auch die Pfeiltasten.'),
+      deck && (deck.skipped || deck.bookmarked) ? el('p', { class: 'small muted sw-hint' }, `${deck.bookmarked} gemerkt · ${deck.skipped} übersprungen`) : null);
+  }
+
   // ---------- Aufträge finden ----------
   A.route('/auftraege', async (_, q) => {
     const m = A.meta;
@@ -33,8 +143,10 @@
       el('button', { class: 'btn primary', type: 'submit' }, 'Filtern'),
       el('a', { href: '#/auftraege', class: 'small' }, 'Filter zurücksetzen'));
     const sort = A.select('sort', { new: 'Neueste zuerst', distance: 'Entfernung', budget: 'Budget (höchstes zuerst)' }, f.sort || 'new', { placeholder: 'Sortierung', 'aria-label': 'Sortierung' });
+    const isProvider = A.me && A.me.role === 'betrieb';
+    const swipe = isProvider && f.ansicht !== 'liste';
     const toQuery = () => {
-      const d = A.formData(form); d.sort = sort.value;
+      const d = A.formData(form); d.sort = sort.value; if (f.ansicht) d.ansicht = f.ansicht;
       const p = new URLSearchParams();
       for (const [k, v] of Object.entries(d)) { if (v === true) p.set(k, '1'); else if (v && v !== false) p.set(k, v); }
       return p.toString();
@@ -43,7 +155,25 @@
     sort.addEventListener('change', () => A.go('#/auftraege?' + toQuery()));
 
     const results = el('section', { class: 'main stack', 'aria-label': 'Ergebnisse', 'aria-live': 'polite' }, A.loading());
-    const apiQ = new URLSearchParams(f); if (!apiQ.get('sort')) apiQ.set('sort', 'new');
+    const apiQ = new URLSearchParams(f); if (!apiQ.get('sort')) apiQ.set('sort', 'new'); apiQ.delete('ansicht');
+    const viewLink = (ansicht) => { const p = new URLSearchParams(f); if (ansicht) p.set('ansicht', ansicht); else p.delete('ansicht'); return '#/auftraege' + (p.toString() ? '?' + p : ''); };
+    const viewSwitch = isProvider ? el('div', { class: 'seg light', role: 'group', 'aria-label': 'Ansicht' },
+      el('a', { href: viewLink(''), class: swipe ? 'on' : '', 'aria-current': swipe ? 'true' : null }, 'Swipen'),
+      el('a', { href: viewLink('liste'), class: swipe ? '' : 'on', 'aria-current': swipe ? null : 'true' }, 'Als Liste')) : null;
+
+    if (swipe) {
+      apiQ.set('stapel', '1');
+      const box = el('div', {}, A.loading());
+      A.get('/api/jobs?' + apiQ.toString()).then((r) => {
+        box.replaceChildren(swipeDeck(r.jobs, r.deck), ...r.notices.map((n) => el('p', { class: 'small muted sw-hint' }, n)));
+      }).catch((e) => box.replaceChildren(A.errorBox(e, () => A.render())));
+      const active = Object.keys(f).filter((k) => !['ansicht', 'sort'].includes(k)).length;
+      return A.page(el('div', { class: 'swipe-page stack' },
+        el('div', { class: 'row between' }, el('h1', {}, 'Aufträge finden'), viewSwitch),
+        A.company && !A.company.complete ? A.alert('warn', 'Vervollständige dein ', el('a', { href: '#/profil' }, 'Unternehmensprofil'), ', um Angebote abgeben zu können.') : null,
+        el('details', { class: 'card sw-filter', open: active ? true : null }, el('summary', {}, 'Filter' + (active ? ` (${active} aktiv)` : '')), form),
+        box));
+    }
     A.get('/api/jobs?' + apiQ.toString()).then((r) => {
       results.replaceChildren(
         el('p', { class: 'small muted' }, `${r.total} offene Anfrage${r.total === 1 ? '' : 'n'}${r.origin ? ` · Entfernung ab ${r.origin.plz || ''} ${r.origin.city || ''}` : ''}`),
@@ -55,7 +185,7 @@
     return A.page(el('div', { class: 'stack' },
       el('div', { class: 'row between' },
         el('div', {}, el('h1', {}, 'Aufträge finden'), el('p', { class: 'muted' }, 'Ansehen ist kostenlos. Kontaktdaten erhalten Betriebe erst nach einer verbindlichen Beauftragung.')),
-        el('label', { class: 'f' }, 'Sortierung', sort)),
+        el('div', { class: 'row' }, viewSwitch, el('label', { class: 'f' }, 'Sortierung', sort))),
       !A.me ? A.alert('info', 'Details und Fotos sehen angemeldete Betriebe. ', el('a', { href: '#/konto' }, 'Kostenlos registrieren')) : null,
       A.me && A.me.role === 'betrieb' && A.company && !A.company.complete ? A.alert('warn', 'Vervollständige dein ', el('a', { href: '#/profil' }, 'Unternehmensprofil'), ', um Angebote abgeben zu können.') : null,
       el('div', { class: 'layout' }, el('aside', { class: 'card' }, form), results)));

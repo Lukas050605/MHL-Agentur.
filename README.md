@@ -67,6 +67,7 @@ Wichtig:
 
 - **Konten:** Registrierung und Anmeldung für Kunden und Betriebe. Administratoren entstehen nur per Kommandozeile.
 - **Einstieg:** Begrüßungs-Animation → „Wie können wir dir helfen?“ (Ich bin Dienstleister / Ich suche eine Dienstleistung, animiert) → Registrierung mit vorausgewählter Rolle.
+- **Aufträge finden per Swipe (Dienstleister):** offene Anfragen als Kartenstapel. Nach rechts = merken (→ „Gemerkt“, von dort Angebot abgeben), nach links = weg (serverseitig gespeichert, geräteübergreifend). Rückgängig-Knopf, Pfeiltasten am Computer, Filter einklappbar, „Übersprungene wieder anzeigen“. Umschalter „Als Liste“ für die bisherige Ansicht.
 - **Dienstleister-Anmeldung:** eigenes Formular (Name des Auftritts, Einzelperson/Team/Unternehmen, PLZ/Ort, mobil/Halle, Leistungen).
 - **Dienstleisterbereich „Dein Auftritt auf MHL“** (`#/auftritt`): Übersicht, Portfolio (Bilder, Vorher-nachher, Video-Links, Leistungen, Einsatzgebiet), Bewertungen & Ranking, Profilkarte (Foto/Logo), Website & Inhalte (geplant: kleine Website, Videodrehs; Abo-Umfang offen).
 - **Bewertungen:** Kunden vergeben 1–5 Sterne und Stärken, erst wenn ein Auftrag von beiden Seiten bestätigt ist, je Auftrag einmal. Neben dem Durchschnitt steht immer die Anzahl; neue Anbieter zeigen „Noch keine Bewertungen“. Ranking je Art (Einzelperson/Team/Unternehmen), gewichtet nach Anzahl. Abo oder Zahlungen haben keinen Einfluss.
