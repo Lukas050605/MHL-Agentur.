@@ -1146,6 +1146,64 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     return { ok: true };
   }));
 
+  // ---------- Kalender-Abo: alle Termine als iCal-Link (Google, Apple, Outlook) ----------
+  // Zeiten sind in Europe/Berlin gespeichert; für iCal in UTC umrechnen (inkl. Sommer-/Winterzeit).
+  const berlinOffsetMin = (utcMs) => {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Berlin', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(utcMs)).map((x) => [x.type, x.value]));
+    return (Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute) - utcMs) / 60000;
+  };
+  const berlinToUtc = (local) => {
+    const [d, t] = String(local).replace(' ', 'T').split('T');
+    const [Y, M, D] = d.split('-').map(Number); const [h, m] = (t || '00:00').split(':').map(Number);
+    let guess = Date.UTC(Y, M - 1, D, h, m);
+    guess -= berlinOffsetMin(guess) * 60000; guess = Date.UTC(Y, M - 1, D, h, m) - berlinOffsetMin(guess) * 60000;
+    return new Date(guess);
+  };
+  const icsDate = (dt) => dt.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const icsText = (v) => String(v || '').replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/([,;])/g, '\\$1');
+  const icsFold = (line) => { const out = []; let x = line; while (x.length > 74) { out.push(x.slice(0, 74)); x = ' ' + x.slice(74); } out.push(x); return out.join('\r\n'); };
+  function icsCalendar(name, events) {
+    const now = icsDate(new Date());
+    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//MHL Agentur//Kalender//DE', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:' + icsText(name), 'X-WR-TIMEZONE:Europe/Berlin', 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H'];
+    for (const e of events) {
+      lines.push('BEGIN:VEVENT', 'UID:' + e.uid, 'DTSTAMP:' + now, 'DTSTART:' + icsDate(berlinToUtc(e.start)), 'DTEND:' + icsDate(berlinToUtc(e.end)), 'SUMMARY:' + icsText(e.title));
+      if (e.description) lines.push('DESCRIPTION:' + icsText(e.description));
+      if (e.location) lines.push('LOCATION:' + icsText(e.location));
+      lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsText(e.title), 'TRIGGER:-PT60M', 'END:VALARM', 'END:VEVENT');
+    }
+    lines.push('END:VCALENDAR');
+    return lines.map(icsFold).join('\r\n') + '\r\n';
+  }
+  app.get('/api/my/ical', need('betrieb'), h((req) => { const c = requireCompany(req); return { token: c.ical_token || null }; }));
+  app.post('/api/my/ical', need('betrieb'), h((req) => {
+    const c = requireCompany(req);
+    const token = crypto.randomBytes(18).toString('hex');
+    db.prepare('UPDATE companies SET ical_token = ? WHERE id = ?').run(token, c.id);
+    audit(req.user.id, c.ical_token ? 'ical_rotate' : 'ical_create', 'company', c.id);
+    return { token };
+  }));
+  app.delete('/api/my/ical', need('betrieb'), h((req) => { const c = requireCompany(req); db.prepare('UPDATE companies SET ical_token = NULL WHERE id = ?').run(c.id); return { ok: true }; }));
+  app.get('/api/ical/:token', (req, res, next) => {
+    try {
+      const token = String(req.params.token || '').replace(/\.ics$/, '');
+      if (!/^[a-f0-9]{36}$/.test(token)) throw notFound();
+      const c = db.prepare('SELECT * FROM companies WHERE ical_token = ?').get(token);
+      if (!c) throw notFound();
+      const from = new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10), to = new Date(Date.now() + 400 * 864e5).toISOString().slice(0, 10);
+      const orders = db.prepare(`SELECT o.id, o.scheduled_start, o.scheduled_end, r.service, r.services, r.city, r.plz, r.vehicle_make, r.vehicle_model, of.location
+        FROM orders o JOIN requests r ON r.id = o.request_id JOIN offers of ON of.id = o.offer_id
+        WHERE o.company_id = ? AND o.status NOT IN ('storniert') AND o.scheduled_start IS NOT NULL AND substr(o.scheduled_start,1,10) BETWEEN ? AND ?`).all(c.id, from, to);
+      const entries = db.prepare('SELECT * FROM calendar_entries WHERE company_id = ? AND substr(starts_at,1,10) BETWEEN ? AND ?').all(c.id, from, to);
+      const svc = (o) => servicesOf(o).map((x) => C.SERVICES[x] || x).join(' + ');
+      const events = [
+        ...orders.map((o) => ({ uid: `auftrag-${o.id}@mhl-agentur`, start: o.scheduled_start, end: o.scheduled_end, title: `MHL Auftrag #${o.id}: ${svc(o)}`, location: `${o.plz} ${o.city}`, description: `${o.vehicle_make} ${o.vehicle_model} · ${o.location === 'mobil' ? 'Mobil beim Kunden' : 'Halle / Werkstatt'}. Details und Kontakt im Auftrag auf MHL.` })),
+        ...entries.map((e) => ({ uid: `eintrag-${e.id}@mhl-agentur`, start: e.starts_at, end: e.ends_at, title: e.title, description: e.note })),
+      ];
+      res.set({ 'Content-Type': 'text/calendar; charset=utf-8', 'Content-Disposition': 'inline; filename="mhl-kalender.ics"', 'Cache-Control': 'private, max-age=300' });
+      res.send(icsCalendar(`MHL – ${c.name || 'Termine'}`, events));
+    } catch (e) { next(e); }
+  });
+
   // ================= Kundenprofil & Fahrzeuge =================
   app.get('/api/my/profile', need(), h((req) => {
     const u = req.user;

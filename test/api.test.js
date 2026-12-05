@@ -665,3 +665,31 @@ test('Abo-Modell: Provision aus, drei Abos, Abo-Anfrage durch Dienstleister', as
     assert.equal((await client().get('/api/meta')).body.commissionEnabled, true);
   } finally { db.prepare("UPDATE settings SET value = '1' WHERE key = 'commission_enabled'").run(); }
 });
+
+test('Kalender-Abo (iCal): geheimer Link, Termine in UTC mit Erinnerung, Link erneuerbar', async () => {
+  const b = await provider();
+  assert.equal((await client().post('/api/my/ical')).status, 401);
+  assert.equal((await b.get('/api/my/ical')).body.token, null);
+  const { token } = (await b.post('/api/my/ical')).body;
+  assert.match(token, /^[a-f0-9]{36}$/);
+  const y = new Date().getFullYear() + 1;
+  await b.post('/api/my/calendar', { title: 'Urlaub; Sommer', start: `${y}-07-01T10:00`, end: `${y}-07-01T12:30`, note: 'Zeile1\nZeile2' });
+  await b.post('/api/my/calendar', { title: 'Werkstatt belegt', start: `${y}-01-15T08:00`, end: `${y}-01-15T09:00` });
+  const res = await fetch(`${base}/api/ical/${token}.ics`);
+  assert.equal(res.status, 200); assert.match(res.headers.get('content-type'), /text\/calendar/);
+  const ics = await res.text();
+  assert.ok(ics.startsWith('BEGIN:VCALENDAR')); assert.ok(ics.includes('\r\n'));
+  assert.ok(ics.includes(`DTSTART:${y}0701T080000Z`), 'Sommerzeit: 10:00 Berlin = 08:00 UTC');
+  assert.ok(ics.includes(`DTEND:${y}0701T103000Z`));
+  assert.ok(ics.includes(`DTSTART:${y}0115T070000Z`), 'Winterzeit: 08:00 Berlin = 07:00 UTC');
+  assert.ok(ics.includes('SUMMARY:Urlaub\\; Sommer')); assert.ok(ics.includes('Zeile1\\nZeile2'));
+  assert.ok(ics.includes('TRIGGER:-PT60M'));
+  // falscher oder erneuerter Link: kein Zugriff
+  assert.equal((await fetch(`${base}/api/ical/${'0'.repeat(36)}.ics`)).status, 404);
+  const neu = (await b.post('/api/my/ical')).body.token;
+  assert.notEqual(neu, token);
+  assert.equal((await fetch(`${base}/api/ical/${token}.ics`)).status, 404);
+  assert.equal((await fetch(`${base}/api/ical/${neu}.ics`)).status, 200);
+  await b.del('/api/my/ical');
+  assert.equal((await fetch(`${base}/api/ical/${neu}.ics`)).status, 404);
+});

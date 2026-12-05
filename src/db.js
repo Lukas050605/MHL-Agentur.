@@ -344,6 +344,8 @@ function openDb(dataDir) {
     status TEXT NOT NULL DEFAULT 'neu' CHECK (status IN ('neu','aktiv','abgelehnt','beendet')),
     paid_at TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`);
+  // Kalender-Abo (iCal-Link) je Betrieb; geheimer, erneuerbarer Schlüssel
+  addCol('companies', 'ical_token', 'TEXT');
   // Provision vorerst aus: Betriebe zahlen stattdessen ein Abo (in der Verwaltung wieder einschaltbar)
   ins.run('commission_enabled', '0');
   db.exec(`CREATE TABLE IF NOT EXISTS subscriptions (
