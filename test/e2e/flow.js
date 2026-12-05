@@ -96,6 +96,19 @@ const errors = [];
   await k.goto(orderUrl); await k.reload(); await k.waitForSelector('text=Durchführung und Bezahlung bestätigen');
   await k.check('label.check:has-text("durchgeführt") input'); await k.click('button:has-text("Bestätigen")');
   await k.waitForSelector('.chip:has-text("Durchführung und Bezahlung bestätigt")'); await shot(k, '11-auftrag-bestaetigt');
+  // Kunde bewertet
+  await k.waitForSelector('text=Wie zufrieden warst du');
+  await k.click('label[for=star5]'); await k.click('label.choice:has-text("Gründlichkeit")'); await k.fill('textarea[name=comment]', 'Hundehaare restlos weg.');
+  await k.click('button:has-text("Bewertung abgeben")'); await k.waitForSelector('h3:has-text("Deine Bewertung")'); await shot(k, '11b-bewertung');
+  // Betrieb: Auftritt mit Sternen, Ranking und Profilkarte
+  await b.goto(BASE + '/#/auftritt'); await b.reload(); await b.waitForSelector('h1:has-text("Dein Auftritt auf MHL")');
+  if (!/5\s\/\s5/.test(await b.textContent('main'))) errors.push('Auftritt zeigt die Bewertung nicht');
+  await noHScroll(b, 'auftritt'); await shot(b, '13a-auftritt');
+  await b.goto(BASE + '/#/auftritt?seite=bewertungen'); await b.waitForSelector('.rank-list li.me'); await noHScroll(b, 'bewertungen'); await shot(b, '13b-bewertungen');
+  await b.goto(BASE + '/#/auftritt?seite=portfolio'); await b.waitForSelector('h2:has-text("Vorher")'); await noHScroll(b, 'portfolio'); await shot(b, '13c-portfolio');
+  await b.goto(BASE + '/#/auftritt?seite=profilkarte'); await b.waitForSelector('.pcard'); await noHScroll(b, 'profilkarte'); await shot(b, '13d-profilkarte');
+  await k.goto(BASE + '/#/start?adresse=61130&bereich=mobil&radius=25'); await k.waitForSelector('.pcard:has-text("Glanzwerk Beispiel")'); await shot(k, '13e-suche-profilkarte');
+  await k.click('.pcard a:has-text("Portfolio ansehen")'); await k.waitForSelector('h2:has-text("Kundenbewertungen")'); await noHScroll(k, 'firma'); await shot(k, '13f-portfolio-oeffentlich');
   await k.goto(BASE + '/#/mein-profil'); await k.waitForSelector('text=über die Plattform bestätigt'); await shot(k, '12-kundenprofil');
 
   // Verwaltung

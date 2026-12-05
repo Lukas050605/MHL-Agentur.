@@ -129,10 +129,28 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     if (!/^\+?[0-9 ()/-]{6,}$/.test(phone) || phone.replace(/\D/g, '').length < 6) throw bad('Telefonnummer: bitte eine gültige Nummer angeben, z. B. 0170 1234567');
     if (!truthy(b.accept_terms)) throw bad('Bitte bestätige die Vermittlungsbedingungen und die Datenschutzinformationen');
     if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw new HttpError(409, 'Für diese E-Mail-Adresse besteht bereits ein Konto');
+    // Dienstleister-Anmeldeformular: Angaben für Auftritt und Suche gleich mit speichern
+    let pc = null;
+    if (chosen && role === 'betrieb' && truthy(b.provider_form)) {
+      const services = Array.isArray(b.services) ? [...new Set(b.services)] : [];
+      services.forEach((x) => oneOf(x, C.SERVICES, 'Leistung'));
+      if (!services.length) throw bad('Bitte mindestens eine Leistung auswählen');
+      const mobile = truthy(b.mobile), workshop = truthy(b.workshop);
+      if (!mobile && !workshop) throw bad('Bitte angeben: mobil, mit Halle/Werkstatt oder beides');
+      const plz = plzOf(b.plz); const g = geo(plz);
+      pc = {
+        name: str(b.company_name, 'Name deines Auftritts', { max: 120 }), provider_type: oneOf(b.provider_type, C.PROVIDER_TYPES, 'Art des Anbieters'),
+        plz, city: str(b.city, 'Ort', { max: 80 }), services: JSON.stringify(services), mobile: mobile ? 1 : 0, workshop: workshop ? 1 : 0,
+        mobile_radius_km: mobile ? intIn(b.mobile_radius_km, 'Mobiles Einsatzgebiet (km)', 1, 300) : null, lat: g ? g.lat : null, lng: g ? g.lng : null,
+      };
+    }
     const id = db.tx(() => {
       const r = db.prepare('INSERT INTO users (email, pw_hash, name, phone, role, role_chosen) VALUES (?,?,?,?,?,?)').run(email, auth.hashPassword(password), name, phone, role, chosen ? 1 : 0);
       const uid = Number(r.lastInsertRowid);
-      if (chosen && role === 'betrieb') db.prepare('INSERT INTO companies (user_id, contact_person, email, phone) VALUES (?,?,?,?)').run(uid, name, email, phone);
+      if (chosen && role === 'betrieb') {
+        const cid = Number(db.prepare('INSERT INTO companies (user_id, contact_person, email, phone) VALUES (?,?,?,?)').run(uid, name, email, phone).lastInsertRowid);
+        if (pc) { const k = Object.keys(pc); db.prepare(`UPDATE companies SET ${k.map((x) => x + ' = ?').join(', ')} WHERE id = ?`).run(...k.map((x) => pc[x]), cid); }
+      }
       return uid;
     });
     audit(id, 'register', 'user', id, role);
@@ -179,6 +197,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     areas: C.AREAS, services: C.SERVICES, locations: C.LOCATIONS, vehicleTypes: C.VEHICLE_TYPES, timeframes: C.TIMEFRAMES,
     damageTypes: C.DAMAGE_TYPES, damageSizes: C.DAMAGE_SIZES, parts: C.PARTS, tristate: C.TRISTATE,
     requestStatus: C.REQUEST_STATUS, commissionStatus: C.COMMISSION_STATUS,
+    providerTypes: C.PROVIDER_TYPES, strengths: C.STRENGTHS,
     commissionBp: Number(db.setting('commission_bp')), agencyVatBp: Number(db.setting('agency_vat_bp')),
     geoAvailable: geoAvailable(),
     demo: process.env.DEMO_MODE === '1',
@@ -321,10 +340,44 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     return o;
   }
 
+  // ---------- Bewertungen: nur aus bestätigten Aufträgen, unabhängig von Abo oder Bezahlung ----------
+  function ratingOf(companyId) {
+    const rows = db.prepare('SELECT stars, strengths FROM reviews WHERE company_id = ? AND hidden = 0').all(companyId);
+    const count = rows.length;
+    const sum = rows.reduce((a, r) => a + r.stars, 0);
+    const tally = {};
+    for (const r of rows) for (const k of JSON.parse(r.strengths)) tally[k] = (tally[k] || 0) + 1;
+    const strengths = Object.entries(tally).filter(([k]) => C.STRENGTHS[k]).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 3).map(([k, n]) => ({ key: k, count: n }));
+    return { count, avg: count ? Math.round((sum / count) * 10) / 10 : null, sum, strengths };
+  }
+  // Rangfolge je Anbieter-Art: gewichteter Durchschnitt, damit wenige Bewertungen nicht sofort ganz oben landen.
+  // Grundlage sind ausschließlich Kundenbewertungen – kein Abo, keine Provision, kein Bezahlplatz.
+  const RANK_PRIOR = { n: 3, avg: 4 };
+  function rankingFor(type) {
+    const list = db.prepare("SELECT c.id, c.name, c.city, c.plz FROM companies c JOIN users u ON u.id = c.user_id WHERE u.locked = 0 AND c.name <> '' AND c.provider_type = ?").all(type)
+      .map((c) => ({ c, r: ratingOf(c.id) })).filter((x) => x.r.count > 0)
+      .map((x) => ({ ...x, score: (RANK_PRIOR.n * RANK_PRIOR.avg + x.r.sum) / (RANK_PRIOR.n + x.r.count) }))
+      .sort((a, b) => b.score - a.score || b.r.count - a.r.count || a.c.name.localeCompare(b.c.name, 'de'));
+    return list.map((x, i) => ({ rank: i + 1, id: x.c.id, name: x.c.name, city: x.c.city, avg: x.r.avg, count: x.r.count }));
+  }
+  const safeVideos = (c) => { try { return JSON.parse(c.videos || '[]').filter((v) => typeof v.url === 'string' && /^https:\/\//.test(v.url)); } catch { return []; } };
+  function portfolioFiles(companyId) {
+    const rows = db.prepare("SELECT id, kind, pair, label FROM files WHERE company_id = ? AND purpose = 'work_example' ORDER BY created_at, rowid").all(companyId);
+    const pairs = {};
+    for (const f of rows.filter((x) => x.kind === 'vorher' || x.kind === 'nachher')) (pairs[f.pair] ||= { pair: f.pair, label: f.label })[f.kind] = f.id;
+    return {
+      gallery: rows.filter((f) => f.kind === '' || f.kind === 'bild').map((f) => ({ id: f.id, label: f.label })),
+      before_after: Object.values(pairs).filter((p) => p.vorher && p.nachher),
+      logo: rows.find((f) => f.kind === 'logo')?.id || null,
+    };
+  }
+
   function publicCompany(c) {
     const ver = db.prepare('SELECT kind, checked_at, valid_until FROM verifications WHERE company_id = ? AND revoked_at IS NULL ORDER BY checked_at').all(c.id);
-    const examples = db.prepare("SELECT id FROM files WHERE company_id = ? AND purpose = 'work_example' ORDER BY created_at").all(c.id).map((f) => f.id);
+    const pf = portfolioFiles(c.id);
+    const examples = pf.gallery.map((f) => f.id);
     return {
+      provider_type: c.provider_type, logo: pf.logo, gallery: pf.gallery, before_after: pf.before_after, videos: safeVideos(c), rating: ratingOf(c.id),
       id: c.id, name: c.name, city: c.city, plz_area: c.plz ? c.plz.slice(0, 3) + 'xx' : '', services: JSON.parse(c.services),
       mobile: !!c.mobile, mobile_radius_km: c.mobile_radius_km, workshop: !!c.workshop, description: c.description,
       vat_mode: c.vat_mode,
@@ -519,16 +572,27 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
   app.post('/api/my/company/files', need('betrieb'), upload.array('files', 8), h((req) => {
     const c = requireCompany(req);
     const purpose = oneOf(req.body.purpose, { work_example: 1, proof: 1 }, 'Dateiart');
+    // Arten im Portfolio: bild (Galerie), vorher_nachher (genau 2 Bilder: vorher, nachher), logo (1 Bild, ersetzt das alte)
+    const kind = purpose === 'proof' ? '' : oneOf(req.body.kind || 'bild', { bild: 1, vorher_nachher: 1, logo: 1 }, 'Bildart');
     const files = req.files || [];
     if (!files.length) throw bad('Keine Datei ausgewählt');
-    const have = db.prepare('SELECT COUNT(*) AS n FROM files WHERE company_id = ? AND purpose = ?').get(c.id, purpose).n;
-    if (have + files.length > 12) throw bad('Höchstens 12 Dateien dieser Art');
-    const label = purpose === 'proof' ? str(req.body.label, 'Bezeichnung des Nachweises', { max: 80 }) : '';
-    return { ids: files.map((f) => {
-      let s; try { s = storeUpload(uploadDir, f.buffer, { allowPdf: purpose === 'proof' }); } catch (e) { throw bad(`${f.originalname}: ${e.message}`); }
-      db.prepare('INSERT INTO files (id, owner_user_id, purpose, label, company_id, mime, size) VALUES (?,?,?,?,?,?,?)').run(s.id, req.user.id, purpose, label, c.id, s.mime, s.size);
-      return s.id;
-    }) };
+    if (kind === 'vorher_nachher' && files.length !== 2) throw bad('Bitte genau zwei Bilder wählen: zuerst Vorher, dann Nachher');
+    if (kind === 'logo' && files.length !== 1) throw bad('Bitte genau ein Bild als Foto oder Logo wählen');
+    const countOf = (where, ...a) => db.prepare(`SELECT COUNT(*) AS n FROM files WHERE company_id = ? AND ${where}`).get(c.id, ...a).n;
+    if (purpose === 'proof' && countOf("purpose = 'proof'") + files.length > 12) throw bad('Höchstens 12 Nachweise');
+    if (kind === 'bild' && countOf("purpose = 'work_example' AND kind IN ('', 'bild')") + files.length > 12) throw bad('Höchstens 12 Bilder in der Galerie');
+    if (kind === 'vorher_nachher' && countOf("purpose = 'work_example' AND kind = 'vorher'") >= 6) throw bad('Höchstens 6 Vorher-nachher-Vergleiche');
+    const label = purpose === 'proof' ? str(req.body.label, 'Bezeichnung des Nachweises', { max: 80 }) : str(req.body.label, 'Bildunterschrift', { max: 80, required: false });
+    const stored = files.map((f) => { try { return storeUpload(uploadDir, f.buffer, { allowPdf: purpose === 'proof' }); } catch (e) { throw bad(`${f.originalname}: ${e.message}`); } });
+    const pair = kind === 'vorher_nachher' ? stored[0].id.slice(0, 16) : '';
+    const old = kind === 'logo' ? db.prepare("SELECT id FROM files WHERE company_id = ? AND purpose = 'work_example' AND kind = 'logo'").all(c.id) : [];
+    db.tx(() => {
+      stored.forEach((s, i) => db.prepare('INSERT INTO files (id, owner_user_id, purpose, label, company_id, mime, size, kind, pair) VALUES (?,?,?,?,?,?,?,?,?)')
+        .run(s.id, req.user.id, purpose, label, c.id, s.mime, s.size, kind === 'vorher_nachher' ? (i === 0 ? 'vorher' : 'nachher') : kind === 'logo' ? 'logo' : '', pair));
+      for (const o of old) db.prepare('DELETE FROM files WHERE id = ?').run(o.id);
+    });
+    for (const o of old) { const p = filePath(uploadDir, o.id); if (p) fs.rmSync(p, { force: true }); }
+    return { ids: stored.map((s) => s.id) };
   }));
 
   // ================= Dateien: Zugriff serverseitig geprüft =================
@@ -559,8 +623,60 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     if (!f || f.owner_user_id !== req.user.id) throw notFound();
     if (f.purpose === 'request_photo' && getRequest(f.request_id)?.status !== 'offen') throw new HttpError(409, 'Fotos vergebener Aufträge bleiben zur Nachvollziehbarkeit erhalten');
     if (f.purpose === 'proof' && db.prepare('SELECT 1 FROM verifications WHERE file_id = ?').get(f.id)) throw new HttpError(409, 'Dieser Nachweis wurde bereits geprüft und bleibt gespeichert');
-    db.prepare('DELETE FROM files WHERE id = ?').run(f.id);
-    const p = filePath(uploadDir, f.id); if (p) fs.rmSync(p, { force: true });
+    const gone = f.pair ? db.prepare('SELECT id FROM files WHERE company_id = ? AND pair = ?').all(f.company_id, f.pair) : [f];
+    for (const g of gone) { db.prepare('DELETE FROM files WHERE id = ?').run(g.id); const p = filePath(uploadDir, g.id); if (p) fs.rmSync(p, { force: true }); }
+    return { ok: true };
+  }));
+
+  // ================= Auftritt auf MHL (Dienstleister) =================
+  app.get('/api/my/auftritt', need('betrieb'), h((req) => {
+    const c = requireCompany(req);
+    const reviews = db.prepare('SELECT stars, strengths, comment, created_at FROM reviews WHERE company_id = ? AND hidden = 0 ORDER BY id DESC LIMIT 50').all(c.id)
+      .map((r) => ({ ...r, strengths: JSON.parse(r.strengths) }));
+    const ranking = rankingFor(c.provider_type);
+    return {
+      card: publicCompany(c), complete: profileComplete(c), reviews,
+      ranking: { type: c.provider_type, position: ranking.find((x) => x.id === c.id)?.rank ?? null, total: ranking.length },
+      area: { mobile: !!c.mobile, mobile_radius_km: c.mobile_radius_km, workshop: !!c.workshop, plz: c.plz, city: c.city },
+    };
+  }));
+  app.put('/api/my/auftritt', need('betrieb'), h((req) => {
+    const c = requireCompany(req);
+    const b = req.body || {};
+    const raw = Array.isArray(b.videos) ? b.videos : [];
+    if (raw.length > 6) throw bad('Höchstens 6 Videos');
+    const videos = raw.map((v, i) => {
+      const url = str(v && v.url, `Video ${i + 1}: Link`, { max: 300 });
+      let u; try { u = new URL(url); } catch { throw bad(`Video ${i + 1}: Link ist ungültig`); }
+      if (u.protocol !== 'https:') throw bad(`Video ${i + 1}: Link muss mit https:// beginnen`);
+      return { url: u.href, title: str(v.title, `Video ${i + 1}: Titel`, { max: 80, required: false }) };
+    });
+    db.prepare("UPDATE companies SET name = ?, provider_type = ?, description = ?, videos = ?, updated_at = datetime('now') WHERE id = ?").run(
+      str(b.name, 'Name deines Auftritts', { max: 120 }), oneOf(b.provider_type, C.PROVIDER_TYPES, 'Art des Anbieters'),
+      str(b.description, 'Beschreibung', { max: 3000, required: false }), JSON.stringify(videos), c.id);
+    audit(req.user.id, 'update', 'auftritt', c.id);
+    return { ok: true };
+  }));
+  app.get('/api/ranking', h((req) => {
+    const type = oneOf(String((req.query || {}).typ || 'einzelperson'), C.PROVIDER_TYPES, 'Art des Anbieters');
+    return { type, ranking: rankingFor(type).slice(0, 50), prior: RANK_PRIOR };
+  }));
+  app.get('/api/companies/:id/reviews', h((req) => {
+    const c = db.prepare('SELECT c.id FROM companies c JOIN users u ON u.id = c.user_id WHERE c.id = ? AND u.locked = 0').get(Number(req.params.id));
+    if (!c) throw notFound();
+    return { reviews: db.prepare('SELECT stars, strengths, comment, created_at FROM reviews WHERE company_id = ? AND hidden = 0 ORDER BY id DESC LIMIT 50').all(c.id).map((r) => ({ ...r, strengths: JSON.parse(r.strengths) })) };
+  }));
+  // Kunde bewertet die ausgeführte Arbeit – erst wenn Durchführung und Zahlung von beiden Seiten bestätigt sind, je Auftrag einmal
+  app.post('/api/orders/:id/review', need('kunde'), h((req) => {
+    const { o } = loadOrder(req);
+    if (!['bestaetigt', 'abgeschlossen'].includes(o.status)) throw new HttpError(409, 'Bewerten kannst du, sobald Durchführung und Bezahlung bestätigt sind');
+    if (db.prepare('SELECT 1 FROM reviews WHERE order_id = ?').get(o.id)) throw new HttpError(409, 'Du hast diesen Auftrag bereits bewertet');
+    const b = req.body || {};
+    const stars = intIn(b.stars, 'Sterne', 1, 5);
+    const strengths = Array.isArray(b.strengths) ? [...new Set(b.strengths)] : [];
+    strengths.forEach((x) => oneOf(x, C.STRENGTHS, 'Stärke'));
+    db.prepare('INSERT INTO reviews (order_id, company_id, customer_id, stars, strengths, comment) VALUES (?,?,?,?,?,?)').run(o.id, o.company_id, req.user.id, stars, JSON.stringify(strengths), str(b.comment, 'Kommentar', { max: 1000, required: false }));
+    audit(req.user.id, 'review', 'order', o.id, String(stars));
     return { ok: true };
   }));
 
@@ -717,6 +833,9 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
       customer_contact: role === 'kunde' ? null : { name: cust.name, email: cust.email, phone: cust.phone, address: r.address_private, plz: r.plz, city: r.city },
     };
     if (role !== 'kunde') out.commission = commissionOf(o.id);
+    const rv = db.prepare('SELECT stars, strengths, comment, created_at FROM reviews WHERE order_id = ?').get(o.id);
+    out.review = rv ? { ...rv, strengths: JSON.parse(rv.strengths) } : null;
+    out.can_review = role === 'kunde' && !rv && ['bestaetigt', 'abgeschlossen'].includes(o.status);
     return out;
   }));
 

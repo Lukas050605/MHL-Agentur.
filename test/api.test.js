@@ -453,3 +453,66 @@ test('Umkreissuche: nur Kunden, passende Betriebe nach Entfernung, ohne Geodaten
   assert.ok(ohne.companies.every((c) => c.distance_km === null));
   assert.ok(ohne.companies.some((c) => c.name === 'Nah Mobil'));
 });
+
+test('Dienstleister-Anmeldung, Portfolio, Bewertungen und Ranking', async () => {
+  // Anmeldeformular für Dienstleister legt den Auftritt gleich mit an
+  const bad = await client().post('/api/auth/register', { role: 'betrieb', provider_form: true, email: 'dl0@test.de', password: 'sicheres-passwort', name: 'Dana', phone: '0170 1234567', accept_terms: true, company_name: 'Glanzwerk', provider_type: 'einzelperson', plz: '61130', city: 'Nidderau', services: [], mobile: true, mobile_radius_km: 20 });
+  assert.equal(bad.status, 400);
+  const dl = client();
+  const reg = await dl.post('/api/auth/register', { role: 'betrieb', provider_form: true, email: 'dl1@test.de', password: 'sicheres-passwort', name: 'Dana Glanz', phone: '0170 1234567', accept_terms: true, company_name: 'Glanzwerk Dana', provider_type: 'einzelperson', plz: '61130', city: 'Nidderau', services: ['innen', 'politur'], mobile: true, mobile_radius_km: 20 });
+  assert.equal(reg.status, 200, JSON.stringify(reg.body));
+  let a = (await dl.get('/api/my/auftritt')).body;
+  assert.equal(a.card.name, 'Glanzwerk Dana'); assert.equal(a.card.provider_type, 'einzelperson');
+  assert.deepEqual(a.card.services, ['innen', 'politur']); assert.equal(a.card.rating.count, 0); assert.equal(a.card.rating.avg, null);
+  assert.equal(a.ranking.position, null);
+  const k0 = await register('kunde');
+  assert.equal((await k0.get('/api/my/auftritt')).status, 403);
+
+  // Auftritt bearbeiten: nur https-Videos
+  assert.equal((await dl.put('/api/my/auftritt', { name: 'Glanzwerk Dana', provider_type: 'team', videos: [{ url: 'javascript:alert(1)' }] })).status, 400);
+  assert.equal((await dl.put('/api/my/auftritt', { name: 'Glanzwerk Dana', provider_type: 'einzelperson', description: 'Seit 2015', videos: [{ url: 'https://example.com/v/1', title: 'Politur' }] })).status, 200);
+
+  // Uploads: Galerie, Vorher/Nachher (genau 2), Logo (ersetzt)
+  const png = () => new Blob([pngWithText()], { type: 'image/png' });
+  const up = async (kind, n) => { const f = new FormData(); f.append('purpose', 'work_example'); f.append('kind', kind); for (let i = 0; i < n; i++) f.append('files', png(), i + '.png'); return dl.form('/api/my/company/files', f); };
+  assert.equal((await up('bild', 2)).status, 200);
+  assert.equal((await up('vorher_nachher', 1)).status, 400);
+  assert.equal((await up('vorher_nachher', 2)).status, 200);
+  assert.equal((await up('logo', 1)).status, 200);
+  assert.equal((await up('logo', 1)).status, 200);
+  a = (await dl.get('/api/my/auftritt')).body;
+  assert.equal(a.card.gallery.length, 2); assert.equal(a.card.before_after.length, 1); assert.ok(a.card.logo);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM files WHERE company_id = ? AND kind = 'logo'").get(a.card.id).n, 1);
+  assert.equal(a.card.videos[0].url, 'https://example.com/v/1');
+  // Paar wird gemeinsam gelöscht
+  assert.equal((await dl.del('/api/files/' + a.card.before_after[0].vorher)).status, 200);
+  assert.equal((await dl.get('/api/my/auftritt')).body.card.before_after.length, 0);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM files WHERE company_id = ? AND kind IN ('vorher','nachher')").get(a.card.id).n, 0);
+
+  // Bewertung erst nach bestätigtem Auftrag, je Auftrag einmal, nur vom eigenen Kunden
+  await dl.put('/api/my/company', { name: 'Glanzwerk Dana', contact_person: 'Dana Glanz', street: 'Weg 1', plz: '61130', city: 'Nidderau', email: 'dl1@test.de', phone: '0170 1234567', services: ['innen_intensiv', 'politur'], mobile: true, mobile_radius_km: 20, vat_mode: 'regel' });
+  const kunde = await register('kunde'), fremd = await register('kunde');
+  const rid = (await kunde.post('/api/requests', REQ)).body.id;
+  const off = await dl.post(`/api/requests/${rid}/offers`, OFFER);
+  const oid = (await kunde.post(`/api/offers/${off.body.id}/accept`, { accept_terms: true, acknowledge_intermediary: true })).body.order_id;
+  assert.equal((await kunde.post(`/api/orders/${oid}/review`, { stars: 5 })).status, 409);
+  await dl.post(`/api/orders/${oid}/report-done`, { payment_received: true, amount: '119' });
+  await kunde.post(`/api/orders/${oid}/customer-confirm`, { work_done: true, amount: '119' });
+  assert.equal((await kunde.get('/api/orders/' + oid)).body.can_review, true);
+  assert.equal((await fremd.post(`/api/orders/${oid}/review`, { stars: 5 })).status, 404);
+  assert.equal((await dl.post(`/api/orders/${oid}/review`, { stars: 5 })).status, 403);
+  assert.equal((await kunde.post(`/api/orders/${oid}/review`, { stars: 6 })).status, 400);
+  assert.equal((await kunde.post(`/api/orders/${oid}/review`, { stars: 4, strengths: ['gruendlich', 'zuverlaessig'], comment: 'Top' })).status, 200);
+  assert.equal((await kunde.post(`/api/orders/${oid}/review`, { stars: 5 })).status, 409);
+
+  a = (await dl.get('/api/my/auftritt')).body;
+  assert.equal(a.card.rating.count, 1); assert.equal(a.card.rating.avg, 4);
+  assert.deepEqual(a.card.rating.strengths.map((s) => s.key).sort(), ['gruendlich', 'zuverlaessig']);
+  assert.equal(a.ranking.position, 1);
+  const rk = (await client().get('/api/ranking?typ=einzelperson')).body.ranking;
+  assert.ok(rk.some((x) => x.name === 'Glanzwerk Dana' && x.count === 1));
+  assert.ok(!(await client().get('/api/ranking?typ=team')).body.ranking.some((x) => x.name === 'Glanzwerk Dana'));
+  // Öffentliche Bewertungen ohne Kundennamen
+  const pub = await client().get(`/api/companies/${a.card.id}/reviews`);
+  assert.equal(pub.body.reviews.length, 1); assert.ok(!JSON.stringify(pub.body).includes('Person'));
+});

@@ -43,6 +43,11 @@ const PARTS = {
 };
 const TRISTATE = { ja: 'Ja', nein: 'Nein', unsicher: 'Weiß nicht' };
 
+// Art des Anbieters (Bewertungen und Ranking werden je Art geführt)
+const PROVIDER_TYPES = { einzelperson: 'Einzelperson', team: 'Team', unternehmen: 'Unternehmen' };
+// Stärken, die Kunden in ihrer Bewertung ankreuzen können
+const STRENGTHS = { gruendlich: 'Gründlichkeit', zuverlaessig: 'Zuverlässigkeit', kommunikation: 'Kommunikation', puenktlich: 'Pünktlichkeit', freundlich: 'Freundlichkeit', preis: 'Preis-Leistung' };
+
 const REQUEST_STATUS = {
   offen: 'Anfrage offen',
   angebote: 'Angebote erhalten',
@@ -65,4 +70,4 @@ const COMMISSION_STATUS = {
   storniert: 'Storniert (keine Provision)',
 };
 
-module.exports = { AREAS, SERVICES, LOCATIONS, VEHICLE_TYPES, TIMEFRAMES, DAMAGE_TYPES, DAMAGE_SIZES, PARTS, TRISTATE, REQUEST_STATUS, COMMISSION_STATUS };
+module.exports = { PROVIDER_TYPES, STRENGTHS, AREAS, SERVICES, LOCATIONS, VEHICLE_TYPES, TIMEFRAMES, DAMAGE_TYPES, DAMAGE_SIZES, PARTS, TRISTATE, REQUEST_STATUS, COMMISSION_STATUS };
