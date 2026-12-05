@@ -544,3 +544,76 @@ test('Aufträge finden per Swipe: Stapel ohne Gemerkte, Übersprungene und eigen
   assert.ok(r.body.restored >= 1);
   assert.ok((await deck()).jobs.some((j) => j.id === ids[0]));
 });
+
+test('B2B: Texterkennung und Matching für Firmenkunden', async () => {
+  const { parseNeed } = require('../src/match');
+  const a = parseNeed('Autohaus in 61169: 20 Gebrauchtwagen pro Monat verkaufsfertig aufbereiten, gern bei uns vor Ort.');
+  assert.deepEqual(a.services, ['komplett']); assert.equal(a.plz, '61169'); assert.equal(a.volume, 20); assert.equal(a.period, 'monat'); assert.equal(a.location, 'mobil');
+  const b = parseNeed('Leasingrückläufer: 8 Fahrzeuge pro Woche, Kratzer und Dellen per Smart Repair, Umkreis 50 km');
+  assert.deepEqual(b.services.sort(), ['lack', 'leasing']); assert.equal(b.radius, 50); assert.equal(b.volume, 8); assert.equal(b.period, 'woche');
+  const c = parseNeed('Fuhrpark mit 40 Transportern, monatliche Innenreinigung und Außenwäsche in der Halle');
+  assert.deepEqual(c.services.sort(), ['aussen', 'innen']); assert.equal(c.volume, 40); assert.equal(c.location, 'betrieb');
+  // Ort per Name, wenn Geodaten da sind
+  db.prepare("INSERT OR REPLACE INTO postcodes VALUES ('63694','Limeshain',50.2700,8.9800),('61130','Nidderau',50.2380,8.8667),('60311','Frankfurt',50.1109,8.6821)").run();
+  const team = client();
+  assert.equal((await team.post('/api/auth/register', { role: 'betrieb', provider_form: true, email: 'b2b-team@test.de', password: 'sicheres-passwort', name: 'Tom', phone: '0170 1234567', accept_terms: true, company_name: 'Flottenpflege Team', provider_type: 'team', plz: '61130', city: 'Nidderau', services: ['komplett', 'innen', 'aussen'], mobile: true, mobile_radius_km: 40 })).status, 200);
+  await team.put('/api/my/company', { name: 'Flottenpflege Team', contact_person: 'Tom', street: 'Weg 2', plz: '61130', city: 'Nidderau', email: 'b2b-team@test.de', phone: '0170 1234567', services: ['komplett', 'innen', 'aussen'], mobile: true, mobile_radius_km: 40, vat_mode: 'regel' });
+  const nur = client();
+  await nur.post('/api/auth/register', { role: 'betrieb', provider_form: true, email: 'b2b-lack@test.de', password: 'sicheres-passwort', name: 'Lia', phone: '0170 1234567', accept_terms: true, company_name: 'Nur Lack Lia', provider_type: 'einzelperson', plz: '60311', city: 'Frankfurt', services: ['lack'], workshop: true });
+  await nur.put('/api/my/company', { name: 'Nur Lack Lia', contact_person: 'Lia', street: 'Weg 3', plz: '60311', city: 'Frankfurt', email: 'b2b-lack@test.de', phone: '0170 1234567', services: ['lack'], workshop: true, vat_mode: 'klein' });
+  const r = (await client().get('/api/b2b/match?text=' + encodeURIComponent('Autohaus in Limeshain, 20 Gebrauchtwagen pro Monat komplett aufbereiten, bei uns vor Ort'))).body;
+  assert.equal(r.need.plz, '63694');
+  const top = r.companies.find((x) => x.name === 'Flottenpflege Team');
+  assert.ok(top, JSON.stringify(r.companies.map((x) => x.name)));
+  assert.ok(top.match.percent > 50 && top.match.reasons.some((x) => /Komplettaufbereitung/.test(x)) && top.distance_km > 5);
+  assert.ok(!r.companies.some((x) => x.name === 'Nur Lack Lia')); // bietet die Leistung nicht
+  assert.equal(top.email, undefined); assert.equal(top.phone, undefined);
+  const lack = (await client().get('/api/b2b/match?text=' + encodeURIComponent('Kratzer und Dellen an Leasingfahrzeugen in 60311, Umkreis 30 km'))).body;
+  assert.ok(lack.companies.some((x) => x.name === 'Nur Lack Lia'));
+  assert.equal((await client().get('/api/b2b/match?text=a')).status, 400);
+});
+
+test('Partnerprogramm: Werbe-Link, Zuordnung, Zählung erst nach Zahlung, Rabattstaffel', async () => {
+  const reg = async (body) => { const c = client(); const r = await c.post('/api/auth/register', { password: 'sicheres-passwort', phone: '0170 1234567', accept_terms: true, ...body }); return { c, r }; };
+  // Vertriebspartner nur mit Gewerbe
+  assert.equal((await reg({ role: 'partner', email: 'vp0@test.de', name: 'Vera P', company_name: 'VP Vertrieb' })).r.status, 400);
+  const { c: vp, r: vr } = await reg({ role: 'partner', email: 'vp1@test.de', name: 'Vera Partner', company_name: 'VP Vertrieb', trade_confirmed: true });
+  assert.equal(vr.status, 200, JSON.stringify(vr.body));
+  assert.equal((await vp.get('/api/me')).body.user.role, 'partner');
+  const p0 = (await vp.get('/api/my/partner')).body;
+  assert.match(p0.code, /^MHL[A-Z2-9]{5}$/); assert.equal(p0.pct, 0); assert.equal(p0.counting, 0);
+  assert.equal((await vp.get('/api/my/partner')).body.code, p0.code); // bleibt gleich
+  assert.equal((await client().get('/api/partner/check?code=' + p0.code)).body.name, 'VP Vertrieb');
+  assert.equal((await (await register('kunde')).get('/api/my/partner')).status, 403);
+
+  // Drei Betriebe registrieren sich über den Link, einer ohne
+  const ids = [];
+  for (let i = 0; i < 3; i++) { const { c } = await reg({ role: 'betrieb', email: `geworben${i}@test.de`, name: 'Geworben ' + i, ref: p0.code.toLowerCase() }); ids.push((await c.get('/api/me')).body.user.id); }
+  await reg({ role: 'betrieb', email: 'ohne@test.de', name: 'Ohne Link', ref: 'FALSCH' });
+  let p = (await vp.get('/api/my/partner')).body;
+  assert.equal(p.referrals.length, 3); assert.ok(p.referrals.every((x) => x.status === 'registriert')); assert.equal(p.pct, 0);
+
+  // Verwaltung: Abo ohne Zahlung zählt nicht, mit Zahlung schon, beendet nicht mehr
+  const adm = await admin();
+  assert.equal((await vp.post(`/api/admin/users/${ids[0]}/subscription`, { action: 'start', plan_key: 'abo1' })).status, 403);
+  assert.equal((await adm.post(`/api/admin/users/${ids[0]}/subscription`, { action: 'start', plan_key: 'abo1' })).status, 200);
+  assert.equal((await adm.post(`/api/admin/users/${ids[0]}/subscription`, { action: 'start', plan_key: 'abo2' })).status, 409);
+  p = (await vp.get('/api/my/partner')).body; assert.equal(p.counting, 0); assert.ok(p.referrals.some((x) => x.status === 'abo'));
+  await adm.post(`/api/admin/users/${ids[0]}/subscription`, { action: 'paid' });
+  p = (await vp.get('/api/my/partner')).body; assert.equal(p.counting, 1); assert.equal(p.pct, 10); assert.equal(p.next.pct, 25); assert.equal(p.next.missing, 2);
+  for (const id of ids.slice(1)) await adm.post(`/api/admin/users/${id}/subscription`, { action: 'start', plan_key: 'abo3', paid: true });
+  p = (await vp.get('/api/my/partner')).body; assert.equal(p.counting, 3); assert.equal(p.pct, 25);
+  await adm.post(`/api/admin/users/${ids[2]}/subscription`, { action: 'end' });
+  p = (await vp.get('/api/my/partner')).body; assert.equal(p.counting, 2); assert.equal(p.pct, 10); assert.ok(p.referrals.some((x) => x.status === 'beendet'));
+
+  // Staffel und Tarife einstellbar, mit Prüfung
+  assert.equal((await adm.put('/api/admin/partner/tiers', { tiers: [{ min: 1, pct: 30 }, { min: 2, pct: 20 }] })).status, 400);
+  assert.equal((await adm.put('/api/admin/partner/tiers', { tiers: [{ min: 2, pct: 20 }, { min: 1, pct: 5 }] })).status, 200);
+  assert.equal((await vp.get('/api/my/partner')).body.pct, 20);
+  assert.equal((await adm.put('/api/admin/partner/plans', { plans: [{ key: 'abo1', name: 'Basis', price: '29,90', active: true }] })).status, 200);
+  const info = (await client().get('/api/partner/info')).body;
+  assert.equal(info.plans[0].name, 'Basis'); assert.equal(info.plans[0].price_cents, 2990);
+  // Dienstleister haben ebenfalls einen Werbe-Link
+  const b = await provider();
+  assert.equal((await b.get('/api/my/partner')).status, 200);
+});

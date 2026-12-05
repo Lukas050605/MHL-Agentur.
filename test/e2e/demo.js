@@ -84,6 +84,27 @@ const errors = [];
   await p.check('input[name=accept_terms]'); await p.click('button:has-text("Als Dienstleister registrieren")');
   await p.waitForSelector('h1:has-text("Dein Auftritt bei MHL")'); await p.waitForSelector('.au-card:has-text("Noch keine Bewertungen")'); await shot('5-auftritt');
 
+  // Partnerprogramm: Vertriebspartner wirbt einen Dienstleister
+  await logout();
+  await p.goto(BASE + '/#/partner'); await p.reload(); await p.waitForSelector('h1:has-text("Gut im Verkaufen")'); await shot('6-partner');
+  await p.click('a:has-text("Jetzt Vertriebspartner werden")'); await p.waitForSelector('h1:has-text("Vertriebspartner werden")');
+  await p.fill('#f_name', 'Vera Partner'); await p.fill('#f_company_name', 'VP Vertrieb'); await p.fill('#f_email', 'vera@test.de'); await p.fill('#f_phone', '0170 4444444'); await p.fill('#f_password', 'testpasswort1');
+  await p.click('button:has-text("Als Vertriebspartner registrieren")'); await p.waitForSelector('text=Vertriebspartner brauchen ein angemeldetes Gewerbe');
+  await p.check('input[name=trade_confirmed]'); await p.check('input[name=accept_terms]'); await p.click('button:has-text("Als Vertriebspartner registrieren")');
+  await p.waitForSelector('h2:has-text("Dein Werbe-Link")'); await shot('7-partnerbereich');
+  const code = (await p.textContent('.pp-code')).trim();
+  await logout();
+  await p.goto(BASE + '/#/wege?ref=' + code); await p.reload(); await p.click('a.weg-card:has-text("Als Dienstleister starten")');
+  await p.waitForSelector('text=zu MHL eingeladen');
+  await p.fill('#f_name', 'Gewo Ben'); await p.fill('#f_company_name', 'Geworbene Pflege'); await p.click('label.choice:has-text("Team")');
+  await p.fill('#f_plz', '63694'); await p.fill('#f_city', 'Limeshain'); await p.click('label.choice:has-text("Versiegelung")');
+  await p.fill('#f_email', 'geworben@test.de'); await p.fill('#f_phone', '0170 5555555'); await p.fill('#f_password', 'testpasswort1');
+  await p.check('input[name=accept_terms]'); await p.click('button:has-text("Als Dienstleister registrieren")'); await p.waitForSelector('h1:has-text("Dein Auftritt bei MHL")');
+  await p.goto(BASE + '/#/auftritt?seite=partner'); await p.waitForSelector('h2:has-text("Dein Werbe-Link")');
+  await logout();
+  await p.goto(BASE + '/#/konto?tab=anmelden'); await p.reload(); await p.fill('#f_email', 'vera@test.de'); await p.fill('#f_password', 'testpasswort1'); await p.click('form button[type=submit]');
+  await p.waitForSelector('.pp-refs li:has-text("Geworbene Pflege")'); await shot('8-partner-geworben');
+
   // Testdaten löschen
   p.once('dialog', (d) => d.accept());
   await p.click('footer button:has-text("Testdaten löschen")'); await p.waitForSelector('.w-logo');

@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS users (
   pw_hash TEXT NOT NULL,
   name TEXT NOT NULL,
   phone TEXT NOT NULL DEFAULT '',
-  role TEXT NOT NULL CHECK (role IN ('kunde','betrieb','admin')),
+  role TEXT NOT NULL CHECK (role IN ('kunde','betrieb','admin','partner')),
   locked INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -288,6 +288,48 @@ function openDb(dataDir) {
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (company_id, request_id)
   )`);
+
+  // Vertriebspartner: bestehende Datenbanken bekommen die Rolle 'partner' (Tabelle neu anlegen, Daten übernehmen)
+  const usersSql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'").get().sql;
+  if (!usersSql.includes("'partner'")) {
+    const newSql = usersSql.replace(/CREATE TABLE\s+(IF NOT EXISTS\s+)?"?users"?/i, 'CREATE TABLE users_neu').replace("('kunde','betrieb','admin')", "('kunde','betrieb','admin','partner')");
+    db.exec('PRAGMA foreign_keys = OFF');
+    db.exec('BEGIN');
+    try {
+      db.exec(newSql);
+      const cols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name).join(', ');
+      db.exec(`INSERT INTO users_neu (${cols}) SELECT ${cols} FROM users`);
+      db.exec('DROP TABLE users');
+      db.exec('ALTER TABLE users_neu RENAME TO users');
+      db.exec('COMMIT');
+    } catch (e) { db.exec('ROLLBACK'); throw e; } finally { db.exec('PRAGMA foreign_keys = ON'); }
+  }
+  // Partnerprogramm: Werbe-Code, Empfehlungen, Abo-Tarife (Platzhalter), Abos
+  addCol('users', 'ref_code', 'TEXT');
+  addCol('users', 'company_name', "TEXT NOT NULL DEFAULT ''");
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_ref_code ON users(ref_code) WHERE ref_code IS NOT NULL');
+  db.exec(`CREATE TABLE IF NOT EXISTS referrals (
+    id INTEGER PRIMARY KEY,
+    referrer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    referred_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS abo_plans (
+    key TEXT PRIMARY KEY, name TEXT NOT NULL, price_cents INTEGER, active INTEGER NOT NULL DEFAULT 0, sort INTEGER NOT NULL DEFAULT 0
+  )`);
+  const plan = db.prepare('INSERT OR IGNORE INTO abo_plans (key, name, sort) VALUES (?, ?, ?)');
+  plan.run('abo1', 'Abo 1 (Name folgt)', 1); plan.run('abo2', 'Abo 2 (Name folgt)', 2); plan.run('abo3', 'Abo 3 (Name folgt)', 3);
+  db.exec(`CREATE TABLE IF NOT EXISTS subscriptions (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    plan_key TEXT NOT NULL REFERENCES abo_plans(key),
+    status TEXT NOT NULL CHECK (status IN ('aktiv','beendet')),
+    started_at TEXT NOT NULL DEFAULT (datetime('now')),
+    first_paid_at TEXT,
+    ended_at TEXT
+  )`);
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS subscriptions_one_active ON subscriptions(user_id) WHERE status = 'aktiv'");
+  ins.run('partner_tiers', JSON.stringify([{ min: 1, pct: 10 }, { min: 3, pct: 25 }, { min: 5, pct: 50 }, { min: 10, pct: 100 }]));
 
   db.tx = (fn) => {
     db.exec('BEGIN IMMEDIATE');

@@ -117,6 +117,8 @@ window.App = (() => {
   A.render = async () => {
     const path = (location.hash.replace(/^#/, '') || '/').split('?')[0];
     const params = new URLSearchParams(location.hash.split('?')[1] || '');
+    // Werbe-Link (?ref=CODE) merken, bis sich jemand registriert
+    if (params.get('ref')) { try { sessionStorage.setItem('mhl_ref', params.get('ref').trim().toUpperCase().slice(0, 16)); } catch { /* egal */ } }
     const root = document.getElementById('app');
     document.body.classList.remove('fullscreen');
     // Nach der Registrierung zuerst auswählen: Profi suchen oder Profi sein
@@ -141,6 +143,7 @@ window.App = (() => {
     }
     root.replaceChildren(el('div', { class: 'wrap page' }, el('h1', {}, 'Seite nicht gefunden'), el('a', { href: '#/' }, 'Zur Startseite')));
   };
+  A.refCode = () => { try { return sessionStorage.getItem('mhl_ref') || ''; } catch { return ''; } };
   A.page = (...kids) => el('div', { class: 'wrap page' }, ...kids);
 
   A.loadMe = async () => {
@@ -149,14 +152,15 @@ window.App = (() => {
   };
   A.renderNav = (path) => {
     const nav = document.getElementById('nav');
-    const link = (href, text) => el('a', { href, class: ('#' + path).startsWith(href) && href !== '#/' ? 'active' : null }, text);
+    const isActive = (href) => { const h = href.split('?')[0], p = '#' + path; return h !== '#/' && (p === h || p.startsWith(h + '/')); };
+    const link = (href, text) => el('a', { href, class: isActive(href) ? 'active' : null, 'aria-current': isActive(href) ? 'page' : null }, text);
     const NAV_ICONS = { home: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/>', doc: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/>', user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>' };
     const iconLink = (href, text, ic) => { const a = link(href, text); const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('width', '18'); s.setAttribute('height', '18'); s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', '2'); s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = NAV_ICONS[ic]; a.prepend(s); a.classList.add('has-icon'); return a; }; // eigene Konstanten
     const items = [];
     const role = A.me && A.me.role;
-    if (!role) items.push(link('#/so-funktionierts', 'So funktioniert’s'), link('#/auftraege', 'Aufträge finden'), link('#/konto?tab=anmelden', 'Anmelden'), link('#/konto', 'Registrieren'));
+    if (!role) items.push(link('#/so-funktionierts', 'So funktioniert’s'), link('#/b2b', 'Für Firmen'), link('#/auftraege', 'Aufträge finden'), link('#/konto?tab=anmelden', 'Anmelden'), link('#/konto', 'Registrieren'));
     if (A.me && !A.me.role_chosen) items.length = 0;
-    if (role === 'kunde') items.push(link('#/start', 'Profi finden'), link('#/anfrage/neu', 'Neue Anfrage'), link('#/meine-anfragen', 'Meine Anfragen'), link('#/meine-auftraege', 'Meine Aufträge'), link('#/mein-profil', 'Mein Profil'));
+    if (role === 'kunde') items.push(link('#/start', 'Profi finden'), link('#/b2b', 'Für Firmen'), link('#/anfrage/neu', 'Neue Anfrage'), link('#/meine-anfragen', 'Meine Anfragen'), link('#/meine-auftraege', 'Meine Aufträge'), link('#/mein-profil', 'Mein Profil'));
     if (role === 'betrieb') {
       const more = [['#/gemerkt', 'Gemerkt'], ['#/meine-angebote', 'Meine Angebote'], ['#/meine-auftraege', 'Meine Aufträge'], ['#/profil', 'Stammdaten']];
       const inMore = more.some(([h]) => ('#' + path).startsWith(h));
@@ -165,16 +169,17 @@ window.App = (() => {
           el('div', { class: 'nav-more-menu' }, more.map(([h, t]) => link(h, t)),
             el('button', { class: 'link', onclick: async () => { await A.post('/api/auth/logout'); await A.loadMe(); A.go('#/'); } }, 'Abmelden'))));
     }
+    if (role === 'partner') items.push(link('#/partnerbereich', 'Partnerbereich'), link('#/partner', 'So funktioniert’s'));
     if (role === 'admin') items.push(link('#/verwaltung', 'Verwaltung'), link('#/auftraege', 'Auftragsübersicht'));
     if (role && role !== 'betrieb') items.push(el('button', { class: 'link', onclick: async () => { await A.post('/api/auth/logout'); await A.loadMe(); A.go('#/'); } }, 'Abmelden'));
     nav.replaceChildren(...items);
     // Profil-Symbol oben rechts: führt immer zurück in den eigenen Bereich
     const chip = document.getElementById('userChip');
     if (chip) {
-      const dest = role === 'betrieb' ? ['#/auftritt', 'Dein Dienstleisterbereich'] : role === 'kunde' ? ['#/mein-profil', 'Mein Profil'] : role === 'admin' ? ['#/verwaltung', 'Verwaltung'] : null;
+      const dest = role === 'betrieb' ? ['#/auftritt', 'Dein Dienstleisterbereich'] : role === 'partner' ? ['#/partnerbereich', 'Dein Partnerbereich'] : role === 'kunde' ? ['#/mein-profil', 'Mein Profil'] : role === 'admin' ? ['#/verwaltung', 'Verwaltung'] : null;
       chip.hidden = !dest || (A.me && !A.me.role_chosen);
       if (dest && !chip.hidden) {
-        const name = (role === 'betrieb' && A.company && A.company.name) || A.me.name || '';
+        const name = (role === 'betrieb' && A.company && A.company.name) || (role === 'partner' && A.me.company_name) || A.me.name || '';
         chip.href = dest[0]; chip.title = dest[1]; chip.setAttribute('aria-label', dest[1] + (name ? ': ' + name : ''));
         chip.classList.toggle('active', ('#' + path).startsWith(dest[0]));
         chip.replaceChildren(el('span', { class: 'uc-avatar', 'aria-hidden': 'true' }, (name.trim()[0] || '?').toUpperCase()), el('span', { class: 'uc-name' }, name));
