@@ -120,7 +120,7 @@
           A.field('Telefonnummer', A.input('phone', '', { type: 'tel', autocomplete: 'tel', required: true }), 'Nicht öffentlich. Nur Kunden, die dich beauftragen, bekommen sie.')),
         A.field('Passwort', A.input('password', '', { type: 'password', autocomplete: 'new-password', minlength: 10, required: true }), 'Mindestens 10 Zeichen'),
         el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'accept_terms' }), el('span', {}, 'Ich habe die ', el('a', { href: '#/rechtliches/vermittlungsbedingungen', target: '_blank' }, 'Vermittlungsbedingungen'), ' und die ', el('a', { href: '#/rechtliches/datenschutz', target: '_blank' }, 'Datenschutzinformationen'), ' gelesen.')),
-        el('p', { class: 'small muted' }, 'Kostenlos, keine Monatsgebühr. Nur bei vermittelten, ausgeführten und bezahlten Aufträgen fällt eine Provision an. ', el('a', { href: '#/wege' }, 'Doch als Kunde registrieren?')),
+        el('p', { class: 'small muted' }, 'Keine Provision. Nach dem Start wählst du eines von drei Abos (Basis, Exklusiv, B2B) – in der Gründerphase kostenlos oder vergünstigt. ', el('a', { href: '#/abos', target: '_blank' }, 'Abos ansehen'), ' · ', el('a', { href: '#/wege' }, 'Doch als Kunde registrieren?')),
         msg, el('button', { class: 'btn primary', type: 'submit' }, 'Als Dienstleister registrieren'));
       const sync = () => { radius.hidden = !A.formData(form).mobile; };
       form.addEventListener('change', sync); sync();
@@ -160,7 +160,7 @@
     return A.page(el('div', { class: 'narrow stack' },
       el('h1', {}, tab === 'anmelden' ? 'Willkommen zurück' : rolle === 'betrieb' ? 'Als Dienstleister anmelden' : rolle === 'partner' ? 'Vertriebspartner werden' : 'Konto anlegen'),
       refBox,
-      el('p', { class: 'muted' }, 'MHL-Agentur. – kostenlos für Kunden, ohne Monatsgebühr für Betriebe.'),
+      el('p', { class: 'muted' }, 'MHL-Agentur. – kostenlos für Kunden, keine Provision für Betriebe.'),
       el('div', { class: 'card pad-lg stack' }, tabs, form)));
   });
   A.route('/anmelden', (_, q) => { A.go('#/konto?tab=anmelden' + (q.get('next') ? '&next=' + encodeURIComponent(q.get('next')) : '')); return el('div'); });
@@ -218,7 +218,7 @@
           step('2', 'Angebote vergleichen', 'Betriebe nennen Endpreis, Leistungsumfang, Ausführungsort und Termin. Deine Kontaktdaten bleiben verborgen.'),
           step('3', 'Betrieb beauftragen', 'Der Vertrag kommt zwischen dir und dem Betrieb zustande. Erst dann werden Kontaktdaten ausgetauscht.'),
           step('4', 'Abschluss bestätigen', 'Du bezahlst direkt beim Betrieb. Beide Seiten bestätigen Durchführung und Zahlung.')))),
-      el('section', { class: 'block' }, el('div', { class: 'wrap' }, el('div', { class: 'card pad-lg layout' },
+      A.meta.commissionEnabled ?       el('section', { class: 'block' }, el('div', { class: 'wrap' }, el('div', { class: 'card pad-lg layout' },
         el('div', { class: 'main stack' },
           el('h2', {}, 'Transparente Provision'),
           el('p', {}, el('b', {}, 'Für Kunden: '), 'Die Vermittlung ist kostenlos. Es gibt keine Vermittlungsgebühr. Du zahlst nur den vereinbarten Angebotspreis an den Betrieb.'),
@@ -230,10 +230,14 @@
           el('div', {}, el('span', {}, 'Netto-Auftragswert'), el('b', {}, '100,00 €')),
           el('div', {}, el('span', {}, 'Provision 15 %'), el('b', {}, '15,00 €')),
           el('div', { class: 'muted' }, el('span', {}, 'ggf. zzgl. 19 % USt. auf die Provision'), el('span', {}, '2,85 €')),
-          el('div', { class: 'sum' }, el('span', {}, 'Beim Betrieb verbleiben netto'), el('span', {}, '85,00 €')))))),
+          el('div', { class: 'sum' }, el('span', {}, 'Beim Betrieb verbleiben netto'), el('span', {}, '85,00 €')))))) : el('section', { class: 'block' }, el('div', { class: 'wrap stack' },
+        el('h2', {}, 'Fair für beide Seiten'),
+        el('p', {}, el('b', {}, 'Für Kunden: '), 'Die Vermittlung ist kostenlos. Du zahlst nur den vereinbarten Angebotspreis an den Betrieb.'),
+        el('p', {}, el('b', {}, 'Für Betriebe: '), 'Keine Provision. Ein festes Monats-Abo – Basis, Exklusiv mit Gebietsschutz oder B2B für Firmenaufträge. Dein ganzer Auftragswert bleibt bei dir.'),
+        el('div', {}, el('a', { class: 'btn primary', href: '#/abos' }, 'Abos für Betriebe ansehen')))),
       el('section', { class: 'band' }, el('div', { class: 'wrap block row between' },
         el('div', { class: 'narrow' }, el('h2', {}, 'Du bist Aufbereiter oder Lackierer?'),
-          el('p', {}, 'Kostenloses Unternehmensprofil anlegen, mobil, stationär oder beides angeben und passende Anfragen ansehen.')),
+          el('p', {}, 'Unternehmensprofil anlegen, mobil, stationär oder beides angeben und passende Anfragen ansehen. Keine Provision, festes Abo.')),
         el('a', { class: 'btn dark', href: A.me ? '#/auftraege' : '#/konto' }, A.me ? 'Aufträge finden' : 'Kostenlos registrieren'))));
   });
 
@@ -301,7 +305,9 @@
     vermittlungsbedingungen: () => [el('h1', {}, 'Vermittlungsbedingungen'), draft(),
       el('h2', {}, '1. Rolle der Agentur'), el('p', {}, 'Die MHL Agentur betreibt eine Plattform, über die Kundinnen und Kunden Anfragen einstellen und Betriebe Angebote abgeben können. Die Agentur ist ausschließlich Vermittlerin. Verträge über Fahrzeugaufbereitung oder Reparatur kommen direkt zwischen dem Kunden und dem ausführenden Betrieb zustande. Die Agentur wird nicht Vertragspartei dieser Verträge und schuldet weder die Durchführung noch einen bestimmten Erfolg.'),
       el('h2', {}, '2. Kosten für Kunden'), el('p', {}, 'Die Nutzung der Plattform und die Vermittlung sind für Kunden kostenlos. Für die Leistung selbst zahlt der Kunde den im angenommenen Angebot genannten Endpreis direkt an den Betrieb.'),
-      el('h2', {}, '3. Kosten für Betriebe'), el('p', {}, 'Profil, Ansehen von Anfragen und Abgabe von Angeboten sind kostenlos; es gibt keine Monatsgebühr. Für jeden über die Plattform vermittelten, ausgeführten und bezahlten Auftrag schuldet der Betrieb der Agentur eine Provision auf den Netto-Auftragswert. Maßgeblich ist der bei Angebotsabgabe angezeigte und gespeicherte Provisionssatz, zuzüglich gesetzlicher Umsatzsteuer, soweit diese anfällt. Für abgelehnte, stornierte oder vollständig erstattete Aufträge fällt keine Provision an. Folgeaufträge sind nur provisionspflichtig, wenn sie erneut über die Plattform vermittelt werden. ', M('Zahlungsziel, Rechnungsstellung, Umgang mit Teilerstattungen prüfen')),
+      el('h2', {}, '3. Kosten für Betriebe'), A.meta.commissionEnabled
+        ? el('p', {}, 'Profil, Ansehen von Anfragen und Abgabe von Angeboten sind kostenlos; es gibt keine Monatsgebühr. Für jeden über die Plattform vermittelten, ausgeführten und bezahlten Auftrag schuldet der Betrieb der Agentur eine Provision auf den Netto-Auftragswert. Maßgeblich ist der bei Angebotsabgabe angezeigte und gespeicherte Provisionssatz, zuzüglich gesetzlicher Umsatzsteuer, soweit diese anfällt. Für abgelehnte, stornierte oder vollständig erstattete Aufträge fällt keine Provision an. ', M('Zahlungsziel, Rechnungsstellung, Umgang mit Teilerstattungen prüfen'))
+        : el('p', {}, 'Betriebe zahlen keine Provision auf vermittelte Aufträge. Die Nutzung der Plattform für Betriebe erfolgt über ein Abo (Basis, Exklusiv oder B2B) zum jeweils vereinbarten monatlichen Preis. Leistungsumfang, Preis und Mindestlaufzeit ergeben sich aus der Abo-Übersicht zum Zeitpunkt des Abschlusses. ', M('Abo-Bedingungen: Preise, Mindestlaufzeit, Kündigungsfrist, Zahlungsweise, Gebietsschutz-Regeln bei Exklusiv, Gründerphase')),
       el('h2', {}, '4. Angebote'), el('p', {}, 'Angebote müssen den Leistungsumfang, den Ausführungsort, Termin oder Zeitfenster, den Endpreis für den Kunden einschließlich anfallender Steuern und enthaltener Anfahrtskosten sowie die geschätzte Dauer enthalten. Zusatzleistungen sind nur geschuldet, wenn sie ausdrücklich benannt und vereinbart sind. Fotos ersetzen keine Begutachtung. Eine mobile Lackreparatur gilt erst als möglich, wenn der Fachbetrieb dies im Angebot bestätigt.'),
       el('h2', {}, '5. Bestätigung und Klärung'), el('p', {}, 'Nach Abschluss bestätigen Betrieb und Kunde getrennt die Durchführung und den gezahlten Betrag. Bei abweichenden Angaben prüft die Agentur den Vorgang manuell.'),
       el('h2', {}, '6. Haftung, Laufzeit, Kündigung, Gerichtsstand'), el('p', {}, M('durch Rechtsberatung zu ergänzen'))],

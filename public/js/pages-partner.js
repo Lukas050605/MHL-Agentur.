@@ -1,7 +1,7 @@
 'use strict';
-// Partnerprogramm: Dienstleister und Vertriebspartner (mit Gewerbe) werben Abo-Kunden für MHL
-// und bekommen dafür Rabatt auf ihre eigenen MHL-Abos (Staffel). Ein Kunde zählt erst nach der
-// ersten bezahlten Abo-Zahlung und nur, solange sein Abo aktiv ist.
+// Partnerprogramm: Dienstleister und Vertriebspartner (mit Gewerbe) verkaufen das CAR CARE VALU
+// Pflege-Abo und bekommen dafür Rabatt auf die drei MHL-Abos (Staffel). Ein Valu-Kunde zählt erst,
+// wenn sein Abo abgeschlossen und die erste Zahlung eingegangen ist – und nur, solange es läuft.
 (() => {
   const A = window.App, el = A.el;
   const ico = (path, size = 22) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('width', size); s.setAttribute('height', size); s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', '2'); s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = path; return s; }; // eigene Konstanten
@@ -15,9 +15,8 @@
     brief: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/>',
     brush: '<path d="M4 20l6-6"/><path d="M14 4l6 6-8 8-6-6z"/>',
   };
-  const roleLabel = { betrieb: 'Dienstleister', partner: 'Vertriebspartner', kunde: 'Kunde' };
   const statusChip = { zaehlt: 'green', abo: 'blue', registriert: '', beendet: 'err' };
-  const linkFor = (code) => `${location.origin}/#/wege?ref=${encodeURIComponent(code)}`;
+  const linkFor = (code) => `${location.origin}/#/valu?ref=${encodeURIComponent(code)}`;
   const priceText = (p) => (p.price_cents != null ? A.eur(p.price_cents) + ' / Monat' : 'Preis folgt');
 
   const tierCards = (tiers, pct) => el('ol', { class: 'pp-tiers' }, tiers.map((t) => el('li', { class: pct >= t.pct ? 'on' : '' },
@@ -31,33 +30,33 @@
       try { await navigator.clipboard.writeText(link); A.toast('Link kopiert'); }
       catch { linkInput.select(); A.toast('Link markiert – jetzt mit Strg + C kopieren'); }
     };
-    const shareText = `Hol dir passende Aufträge über MHL – Aufbereitung mobil, in der Halle & Lackschäden. Registrier dich über meinen Link: ${link}`;
+    const shareText = `Dein Auto einfach regelmäßig sauber – mit dem CAR CARE VALU Pflege-Abo. Mobil bei dir vor Ort in Limeshain und der Wetterau. Hier unverbindlich anfragen: ${link}`;
     const share = async () => { if (navigator.share) { try { await navigator.share({ title: 'MHL Agentur', text: shareText }); } catch { /* abgebrochen */ } } else copy(); };
     return [
       el('div', { class: 'pp-hero' },
         el('div', { class: 'pp-pct' }, el('span', {}, 'Dein Rabatt auf MHL-Abos'), el('b', {}, d.pct + ' %'),
-          el('span', {}, d.counting === 1 ? '1 aktiver Abo-Kunde' : `${d.counting} aktive Abo-Kunden`)),
+          el('span', {}, d.counting === 1 ? '1 aktiver Valu-Abo-Kunde' : `${d.counting} aktive Valu-Abo-Kunden`)),
         el('div', { class: 'pp-next' },
           d.next ? [el('p', {}, el('b', {}, `Noch ${d.next.missing} bis ${d.next.pct} %`)),
             el('progress', { max: String(d.next.min), value: String(d.counting), 'aria-label': `Fortschritt bis ${d.next.pct} Prozent` })]
             : el('p', {}, el('b', {}, 'Höchste Stufe erreicht. Stark!')),
-          el('p', { class: 'small muted' }, 'Ein geworbener Kunde zählt, sobald sein Abo aktiv ist und die erste Zahlung eingegangen ist – und so lange er sein Abo behält.'))),
+          el('p', { class: 'small muted' }, 'Ein Valu-Kunde zählt, sobald sein CAR CARE VALU Pflege-Abo abgeschlossen und die erste Zahlung eingegangen ist – und so lange er es behält.'))),
       el('section', { class: 'card stack' },
         el('h2', {}, 'Dein Werbe-Link'),
-        el('p', { class: 'muted' }, 'Wer sich über diesen Link registriert, wird dir zugeordnet – egal ob Dienstleister oder Firmenkunde.'),
+        el('p', { class: 'muted' }, 'Der Link führt auf die Seite des CAR CARE VALU Pflege-Abos. Wer darüber anfragt, wird dir zugeordnet – Privatkunden genauso wie Firmen mit Fahrzeugflotte.'),
         el('div', { class: 'pp-link' }, linkInput,
           el('button', { type: 'button', class: 'btn primary', onclick: copy }, ico(I.copy, 18), 'Kopieren'),
           el('button', { type: 'button', class: 'btn ghost', onclick: share }, ico(I.share, 18), 'Teilen'),
           el('a', { class: 'btn ghost', href: 'https://wa.me/?text=' + encodeURIComponent(shareText), target: '_blank', rel: 'noopener noreferrer' }, 'WhatsApp')),
-        el('p', { class: 'small muted' }, 'Dein Code: ', el('b', { class: 'pp-code' }, d.code), ' – den kann man auch bei der Registrierung angeben lassen.')),
+        el('p', { class: 'small muted' }, 'Dein Code: ', el('b', { class: 'pp-code' }, d.code), ' – den können Kunden auch im Anfrageformular selbst eintragen.')),
       el('section', { class: 'card stack' }, el('h2', {}, 'Rabattstaffel'), tierCards(d.tiers, d.pct),
-        el('p', { class: 'small muted' }, 'Der Rabatt gilt auf deine eigenen MHL-Abos. Abos: ', d.plans.map((p) => `${p.name} – ${priceText(p)}`).join(' · '), '.')),
-      el('section', { class: 'card stack' }, el('h2', {}, `Deine Geworbenen (${d.referrals.length})`),
-        d.referrals.length
-          ? el('ul', { class: 'pp-refs' }, d.referrals.map((r) => el('li', {},
-            el('span', { class: 'pp-ref-name' }, el('b', {}, r.name), el('span', { class: 'small muted' }, `${roleLabel[r.role] || r.role} · seit ${A.date(r.created_at)}${r.plan ? ' · ' + r.plan : ''}`)),
+        el('p', { class: 'small muted' }, 'Der Rabatt gilt auf dein MHL-Abo: ', d.plans.map((p) => `${p.name} – ${priceText(p)}`).join(' · '), '. ', el('a', { href: '#/abos' }, 'Abos ansehen'))),
+      el('section', { class: 'card stack' }, el('h2', {}, `Deine Valu-Kunden (${d.valu.length})`),
+        d.valu.length
+          ? el('ul', { class: 'pp-refs' }, d.valu.map((r) => el('li', {},
+            el('span', { class: 'pp-ref-name' }, el('b', {}, r.name), el('span', { class: 'small muted' }, `${r.abo} · ${r.vehicles} Fahrzeug${r.vehicles === 1 ? '' : 'e'} · angefragt ${A.date(r.created_at)}`)),
             el('span', { class: 'chip ' + (statusChip[r.status] || '') }, r.label))))
-          : el('p', { class: 'muted' }, 'Noch niemand über deinen Link registriert. Teil ihn mit Betrieben, die du kennst!')),
+          : el('p', { class: 'muted' }, 'Noch keine Anfrage über deinen Link. Teil ihn mit Leuten und Firmen, deren Autos regelmäßig sauber sein sollen!')),
     ];
   };
 
@@ -73,25 +72,28 @@
         el('div', { class: 'wrap pp-top-grid' },
           el('div', {},
             el('p', { class: 'b2b-kicker' }, 'MHL Partnerprogramm'),
-            el('h1', {}, el('span', { class: 'b2b-l1' }, 'Gut im Verkaufen?'), el('span', { class: 'b2b-l2' }, 'Bring Abo-Kunden – zahl selbst weniger.')),
-            el('p', { class: 'b2b-lead' }, 'Dienstleister und Vertriebspartner mit Gewerbe empfehlen MHL weiter. Für jeden aktiven Abo-Kunden, den du bringst, steigt dein Rabatt auf deine eigenen MHL-Abos – bis zu ', el('b', {}, (info.tiers.length ? info.tiers[info.tiers.length - 1].pct : 100) + ' %'), '.'),
+            el('h1', {}, el('span', { class: 'b2b-l1' }, 'Gut im Verkaufen?'), el('span', { class: 'b2b-l2' }, 'Verkauf Valu-Abos – zahl bei MHL weniger.')),
+            el('p', { class: 'b2b-lead' }, 'Empfiehl das ', el('b', {}, 'CAR CARE VALU Pflege-Abo'), ' – regelmäßige mobile Fahrzeugpflege für Privatkunden und Firmen. Für jeden aktiven Valu-Abo-Kunden, den du bringst, steigt dein Rabatt auf dein MHL-Abo – bis zu ', el('b', {}, (info.tiers.length ? info.tiers[info.tiers.length - 1].pct : 100) + ' %'), '.'),
             el('div', { class: 'row' }, cta)),
-          el('div', { class: 'pp-stack', 'aria-hidden': 'true' }, info.tiers.slice().reverse().map((t, i) => el('div', { class: 'pp-stack-row d' + i }, el('b', {}, t.pct + ' %'), el('span', {}, `ab ${t.min} Abo-Kunde${t.min === 1 ? '' : 'n'}`)))))),
+          el('div', { class: 'pp-stack', 'aria-hidden': 'true' }, info.tiers.slice().reverse().map((t, i) => el('div', { class: 'pp-stack-row d' + i }, el('b', {}, t.pct + ' %'), el('span', {}, `ab ${t.min} Valu-Kunde${t.min === 1 ? '' : 'n'}`)))))),
       el('section', { class: 'wrap pp-body stack' },
         el('p', { class: 'au-eyebrow' }, 'So funktioniert’s'),
         el('ol', { class: 'b2b-steps' },
-          [['Link holen', 'Nach der Registrierung bekommst du deinen persönlichen Werbe-Link und Code.'], ['Betriebe überzeugen', 'Teil den Link mit Aufbereitern, Lackierern oder Firmen. Wer sich darüber registriert, gehört zu dir.'], ['Rabatt sichern', 'Sobald dein Geworbener ein Abo abschließt und bezahlt, zählt er für deine Rabattstufe.']]
+          [['Link holen', 'Nach der Registrierung bekommst du deinen persönlichen Werbe-Link und Code.'], ['Valu-Abo empfehlen', 'Teil den Link mit Bekannten, Kunden und Firmen. Wer darüber das CAR CARE VALU Pflege-Abo anfragt, gehört zu dir.'], ['Rabatt sichern', 'Sobald dein Kunde sein Valu-Abo abschließt und die erste Zahlung da ist, zählt er für deine Rabattstufe bei MHL.']]
             .map(([t, d], i) => el('li', {}, el('span', { class: 'b2b-step-no' }, String(i + 1)), el('b', {}, t), el('span', {}, d)))),
         el('p', { class: 'au-eyebrow' }, 'Wer mitmachen kann'),
         el('div', { class: 'b2b-uc' },
           el('div', { class: 'b2b-uc-card' }, el('span', { class: 'b2b-uc-ico' }, ico(I.brush, 26)), el('b', {}, 'Dienstleister bei MHL'), el('span', {}, 'Du findest deinen Werbe-Link direkt in deinem Dienstleisterbereich unter „Partnerprogramm“.')),
           el('div', { class: 'b2b-uc-card' }, el('span', { class: 'b2b-uc-ico' }, ico(I.brief, 26)), el('b', {}, 'Vertriebspartner mit Gewerbe'), el('span', {}, 'Du machst selbst keine Aufbereitung, kennst aber viele Betriebe? Melde dich als Vertriebspartner an.'))),
-        el('p', { class: 'au-eyebrow' }, 'Die Abos'),
-        el('div', { class: 'b2b-uc' }, info.plans.map((p) => el('div', { class: 'b2b-uc-card' }, el('span', { class: 'b2b-uc-ico' }, ico(I.tag, 26)), el('b', {}, p.name), el('span', {}, p.active ? priceText(p) : 'Startet bald')))),
+        el('p', { class: 'au-eyebrow' }, 'Dein Rabatt gilt auf diese MHL-Abos'),
+        el('div', { class: 'b2b-uc' }, info.plans.map((p) => el('a', { class: 'b2b-uc-card', href: '#/abos' }, el('span', { class: 'b2b-uc-ico' }, ico(I.tag, 26)), el('b', {}, p.name), el('span', {}, p.tagline || ''), el('span', { class: 'b2b-uc-try' }, p.active ? priceText(p) : 'Startet bald')))),
+        el('div', { class: 'pp-valu card' }, el('div', {}, el('b', {}, 'Was du verkaufst: das CAR CARE VALU Pflege-Abo'), el('p', { class: 'muted' }, 'Alltagspflege statt teurer Einmal-Aufbereitung: Innenreinigung oder Innen + Außen im festen Rhythmus, mobil vor Ort in Limeshain und der Wetterau – für Privatkunden und Firmenflotten.')),
+          el('a', { class: 'btn ghost', href: '#/valu' }, 'Valu-Seite ansehen')),
         el('p', { class: 'au-eyebrow' }, 'Gut zu wissen'),
         el('div', { class: 'pp-faq' },
-          [['Wann zählt ein geworbener Kunde?', 'Sobald sein Abo aktiv ist und die erste Zahlung bei MHL eingegangen ist. Kündigt er, zählt er ab dann nicht mehr.'],
-            ['Bekomme ich Geld ausgezahlt?', 'Nein. Du bekommst Rabatt auf deine eigenen MHL-Abos, gestaffelt nach der Anzahl aktiver Abo-Kunden, die du geworben hast.'],
+          [['Wann zählt ein Kunde?', 'Sobald sein CAR CARE VALU Pflege-Abo abgeschlossen und die erste Zahlung eingegangen ist. Kündigt er, zählt er ab dann nicht mehr.'],
+            ['Bekomme ich Geld ausgezahlt?', 'Nein. Du bekommst Rabatt auf dein MHL-Abo (Basis, Exklusiv oder B2B), gestaffelt nach der Anzahl aktiver Valu-Kunden, die du gebracht hast.'],
+            ['Sehe ich die Daten meiner Kunden?', 'Du siehst Namen bzw. Firma, das gewählte Abo und den Stand. Kontaktdaten bleiben bei CAR CARE VALU.'],
             ['Brauche ich ein Gewerbe?', 'Als Vertriebspartner ja. Dienstleister bei MHL sind automatisch dabei.'],
             ['Wo sehe ich meinen Stand?', 'In deinem Partnerbereich: Werbe-Link, Rabattstufe und alle, die du geworben hast.']]
             .map(([q2, a]) => el('details', { class: 'card' }, el('summary', {}, q2), el('p', {}, a))))));
@@ -106,7 +108,7 @@
       el('header', { class: 'au-head' }, el('div', {},
         el('p', { class: 'au-eyebrow' }, 'Dein Partnerbereich'),
         el('h1', {}, 'Hallo ' + (A.me.name || '').split(' ')[0] + '!'),
-        el('p', { class: 'au-sub' }, 'Bring Abo-Kunden zu MHL und spare bei deinen eigenen Abos.'))),
+        el('p', { class: 'au-sub' }, 'Verkauf das CAR CARE VALU Pflege-Abo und spare bei deinem MHL-Abo.'))),
       ...A.partnerPanel(d)));
   });
 })();

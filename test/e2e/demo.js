@@ -93,17 +93,18 @@ const errors = [];
   await p.check('input[name=trade_confirmed]'); await p.check('input[name=accept_terms]'); await p.click('button:has-text("Als Vertriebspartner registrieren")');
   await p.waitForSelector('h2:has-text("Dein Werbe-Link")'); await shot('7-partnerbereich');
   const code = (await p.textContent('.pp-code')).trim();
+  if (!(await p.inputValue('.pp-link-input')).includes('#/valu?ref=' + code)) errors.push('Werbe-Link führt nicht zur Valu-Seite');
   await logout();
-  await p.goto(BASE + '/#/wege?ref=' + code); await p.reload(); await p.click('a.weg-card:has-text("Als Dienstleister starten")');
-  await p.waitForSelector('text=zu MHL eingeladen');
-  await p.fill('#f_name', 'Gewo Ben'); await p.fill('#f_company_name', 'Geworbene Pflege'); await p.click('label.choice:has-text("Team")');
-  await p.fill('#f_plz', '63694'); await p.fill('#f_city', 'Limeshain'); await p.click('label.choice:has-text("Versiegelung")');
-  await p.fill('#f_email', 'geworben@test.de'); await p.fill('#f_phone', '0170 5555555'); await p.fill('#f_password', 'testpasswort1');
-  await p.check('input[name=accept_terms]'); await p.click('button:has-text("Als Dienstleister registrieren")'); await p.waitForSelector('h1:has-text("Dein Auftritt bei MHL")');
-  await p.goto(BASE + '/#/auftritt?seite=partner'); await p.waitForSelector('h2:has-text("Dein Werbe-Link")');
-  await logout();
+  // Kunde fragt über den Partner-Link das CAR CARE VALU Pflege-Abo an
+  await p.goto(BASE + '/#/valu?ref=' + code); await p.reload(); await p.waitForSelector('text=Empfohlen von'); await shot('8-valu');
+  if ((await p.inputValue('#f_ref')) !== code) errors.push('Partner-Code nicht vorausgefüllt');
+  await p.fill('#f_name', 'Clara Kunde'); await p.fill('#f_email', 'clara@test.de'); await p.fill('#f_phone', '0170 6666666'); await p.fill('#f_plz', '63694'); await p.fill('#f_city', 'Limeshain');
+  await p.click('button:has-text("Abo unverbindlich anfragen")'); await p.waitForSelector('text=Bitte stimme der Weitergabe');
+  await p.check('input[name=consent]'); await p.click('button:has-text("Abo unverbindlich anfragen")'); await p.waitForSelector('text=Danke, deine Anfrage ist da');
+  // Abo-Seite für Betriebe
+  await p.goto(BASE + '/#/abos'); await p.waitForSelector('.ab-card h3:has-text("Exklusiv")'); await shot('9-abos');
   await p.goto(BASE + '/#/konto?tab=anmelden'); await p.reload(); await p.fill('#f_email', 'vera@test.de'); await p.fill('#f_password', 'testpasswort1'); await p.click('form button[type=submit]');
-  await p.waitForSelector('.pp-refs li:has-text("Geworbene Pflege")'); await shot('8-partner-geworben');
+  await p.waitForSelector('.pp-refs li:has-text("Clara K.")'); await shot('10-partner-valu-kunde');
 
   // Testdaten löschen
   p.once('dialog', (d) => d.accept());

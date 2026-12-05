@@ -319,6 +319,33 @@ function openDb(dataDir) {
   )`);
   const plan = db.prepare('INSERT OR IGNORE INTO abo_plans (key, name, sort) VALUES (?, ?, ?)');
   plan.run('abo1', 'Abo 1 (Name folgt)', 1); plan.run('abo2', 'Abo 2 (Name folgt)', 2); plan.run('abo3', 'Abo 3 (Name folgt)', 3);
+  // Drei Abo-Modelle: Beschreibung, Leistungen, Mindestlaufzeit (in der Verwaltung änderbar)
+  addCol('abo_plans', 'tagline', "TEXT NOT NULL DEFAULT ''");
+  addCol('abo_plans', 'features', "TEXT NOT NULL DEFAULT '[]'");
+  addCol('abo_plans', 'min_term_months', 'INTEGER');
+  db.prepare("UPDATE abo_plans SET name = ?, tagline = ?, features = ? WHERE key = ? AND name LIKE '%(Name folgt)%'").run("Basis", "Für den Start: Anfragen in deiner Region sehen und Angebote abgeben.", "[\"Anfragen aus deiner Region per Swipe und Liste\", \"Unbegrenzt Angebote abgeben\", \"Profil, Portfolio und Profilkarte\", \"Kundenbewertungen und Ranking\", \"Kalender und Auftragsverwaltung\"]", 'abo1');
+  db.prepare("UPDATE abo_plans SET name = ?, tagline = ?, features = ? WHERE key = ? AND name LIKE '%(Name folgt)%'").run("Exklusiv", "Gebietsschutz: In deinem Bereich und deiner Region bist du der feste Partner.", "[\"Alles aus Basis\", \"Gebietsschutz je Bereich (mobil, Halle, Lack) und Region\", \"Anfragen in deinem Gebiet zuerst bei dir\", \"Begrenzte Plätze je Gebiet\"]", 'abo2');
+  db.prepare("UPDATE abo_plans SET name = ?, tagline = ?, features = ? WHERE key = ? AND name LIKE '%(Name folgt)%'").run("B2B", "Für Teams und Unternehmen: Firmenaufträge von Autohäusern, Fuhrparks und Leasing.", "[\"Alles aus Basis\", \"Firmenaufträge über MHL als Auftragnehmer\", \"Regelmäßige Mengen, z. B. Gebrauchtwagen und Leasingrückläufer\", \"Abrechnung und Abstimmung über MHL\"]", 'abo3');
+  db.exec(`CREATE TABLE IF NOT EXISTS abo_requests (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    plan_key TEXT NOT NULL REFERENCES abo_plans(key),
+    status TEXT NOT NULL DEFAULT 'offen' CHECK (status IN ('offen','erledigt')),
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`);
+  // Partnerprogramm: Partner werben Kunden für das CAR CARE VALU Pflege-Abo (Anfrage über die Valu-Seite auf MHL)
+  db.exec(`CREATE TABLE IF NOT EXISTS valu_leads (
+    id INTEGER PRIMARY KEY,
+    ref_code TEXT NOT NULL DEFAULT '',
+    referrer_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    name TEXT NOT NULL, company TEXT NOT NULL DEFAULT '', email TEXT NOT NULL, phone TEXT NOT NULL,
+    plz TEXT NOT NULL, city TEXT NOT NULL, vehicles INTEGER NOT NULL DEFAULT 1,
+    abo_type TEXT NOT NULL, rhythm TEXT NOT NULL, message TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'neu' CHECK (status IN ('neu','aktiv','abgelehnt','beendet')),
+    paid_at TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`);
+  // Provision vorerst aus: Betriebe zahlen stattdessen ein Abo (in der Verwaltung wieder einschaltbar)
+  ins.run('commission_enabled', '0');
   db.exec(`CREATE TABLE IF NOT EXISTS subscriptions (
     id INTEGER PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

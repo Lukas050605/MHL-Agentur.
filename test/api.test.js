@@ -18,6 +18,8 @@ before(async () => {
   await new Promise((r) => { server = app.listen(0, r); });
   base = `http://127.0.0.1:${server.address().port}`;
   db.prepare("INSERT INTO users (email, pw_hash, name, role) VALUES ('admin@test.de', ?, 'Admin', 'admin')").run(hashPassword('admin-passwort-123'));
+  // Die bisherigen Tests prüfen die Provisionslogik; Standard ist „Provision aus“ (Abo-Modell)
+  db.prepare("UPDATE settings SET value = '1' WHERE key = 'commission_enabled'").run();
 });
 after(() => { server.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
 
@@ -586,25 +588,30 @@ test('Partnerprogramm: Werbe-Link, Zuordnung, Zählung erst nach Zahlung, Rabatt
   assert.equal((await client().get('/api/partner/check?code=' + p0.code)).body.name, 'VP Vertrieb');
   assert.equal((await (await register('kunde')).get('/api/my/partner')).status, 403);
 
-  // Drei Betriebe registrieren sich über den Link, einer ohne
-  const ids = [];
-  for (let i = 0; i < 3; i++) { const { c } = await reg({ role: 'betrieb', email: `geworben${i}@test.de`, name: 'Geworben ' + i, ref: p0.code.toLowerCase() }); ids.push((await c.get('/api/me')).body.user.id); }
-  await reg({ role: 'betrieb', email: 'ohne@test.de', name: 'Ohne Link', ref: 'FALSCH' });
+  // Drei Kunden fragen über den Partner-Link das CAR CARE VALU Pflege-Abo an, einer ohne Code
+  const lead = (i, ref) => client().post('/api/valu/anfrage', { name: 'Kunde Nummer' + i, company: i === 0 ? 'Autohaus Test' : '', email: `valu${i}@test.de`, phone: '0170 1234567', plz: '63694', city: 'Limeshain', vehicles: '2', abo_type: 'komfort', rhythm: 'monatlich', consent: true, ref });
+  assert.equal((await client().post('/api/valu/anfrage', { name: 'X', email: 'x@test.de', phone: '0170 1234567', plz: '63694', city: 'L', abo_type: 'komfort', rhythm: 'monatlich' })).status, 400); // ohne Einwilligung
+  for (let i = 0; i < 3; i++) assert.equal((await lead(i, p0.code.toLowerCase())).body.partner, true);
+  assert.equal((await lead(9, 'FALSCH')).body.partner, false);
   let p = (await vp.get('/api/my/partner')).body;
-  assert.equal(p.referrals.length, 3); assert.ok(p.referrals.every((x) => x.status === 'registriert')); assert.equal(p.pct, 0);
+  assert.equal(p.valu.length, 3); assert.ok(p.valu.every((x) => x.status === 'registriert')); assert.equal(p.pct, 0);
+  assert.ok(p.valu.some((x) => x.name === 'Autohaus Test')); assert.ok(!JSON.stringify(p.valu).includes('valu1@test.de')); // Partner sieht keine Kontaktdaten
 
-  // Verwaltung: Abo ohne Zahlung zählt nicht, mit Zahlung schon, beendet nicht mehr
+  // Verwaltung: Abschluss ohne Zahlung zählt nicht, mit Zahlung schon, beendet nicht mehr
   const adm = await admin();
-  assert.equal((await vp.post(`/api/admin/users/${ids[0]}/subscription`, { action: 'start', plan_key: 'abo1' })).status, 403);
-  assert.equal((await adm.post(`/api/admin/users/${ids[0]}/subscription`, { action: 'start', plan_key: 'abo1' })).status, 200);
-  assert.equal((await adm.post(`/api/admin/users/${ids[0]}/subscription`, { action: 'start', plan_key: 'abo2' })).status, 409);
-  p = (await vp.get('/api/my/partner')).body; assert.equal(p.counting, 0); assert.ok(p.referrals.some((x) => x.status === 'abo'));
-  await adm.post(`/api/admin/users/${ids[0]}/subscription`, { action: 'paid' });
+  const leads = (await adm.get('/api/admin/valu')).body.leads.filter((l) => l.referrer === 'VP Vertrieb').map((l) => l.id);
+  assert.equal(leads.length, 3);
+  assert.equal((await vp.post(`/api/admin/valu/${leads[0]}`, { action: 'aktiv' })).status, 403);
+  assert.equal((await adm.post(`/api/admin/valu/${leads[0]}`, { action: 'bezahlt' })).status, 409);
+  await adm.post(`/api/admin/valu/${leads[0]}`, { action: 'aktiv' });
+  p = (await vp.get('/api/my/partner')).body; assert.equal(p.counting, 0); assert.ok(p.valu.some((x) => x.status === 'abo'));
+  await adm.post(`/api/admin/valu/${leads[0]}`, { action: 'bezahlt' });
   p = (await vp.get('/api/my/partner')).body; assert.equal(p.counting, 1); assert.equal(p.pct, 10); assert.equal(p.next.pct, 25); assert.equal(p.next.missing, 2);
-  for (const id of ids.slice(1)) await adm.post(`/api/admin/users/${id}/subscription`, { action: 'start', plan_key: 'abo3', paid: true });
+  for (const id of leads.slice(1)) await adm.post(`/api/admin/valu/${id}`, { action: 'aktiv_bezahlt' });
   p = (await vp.get('/api/my/partner')).body; assert.equal(p.counting, 3); assert.equal(p.pct, 25);
-  await adm.post(`/api/admin/users/${ids[2]}/subscription`, { action: 'end' });
-  p = (await vp.get('/api/my/partner')).body; assert.equal(p.counting, 2); assert.equal(p.pct, 10); assert.ok(p.referrals.some((x) => x.status === 'beendet'));
+  await adm.post(`/api/admin/valu/${leads[2]}`, { action: 'beendet' });
+  p = (await vp.get('/api/my/partner')).body; assert.equal(p.counting, 2); assert.equal(p.pct, 10); assert.ok(p.valu.some((x) => x.status === 'beendet'));
+  assert.equal((await adm.get('/api/admin/partner')).body.users.find((u) => u.name === 'VP Vertrieb').counting, 2);
 
   // Staffel und Tarife einstellbar, mit Prüfung
   assert.equal((await adm.put('/api/admin/partner/tiers', { tiers: [{ min: 1, pct: 30 }, { min: 2, pct: 20 }] })).status, 400);
@@ -612,8 +619,49 @@ test('Partnerprogramm: Werbe-Link, Zuordnung, Zählung erst nach Zahlung, Rabatt
   assert.equal((await vp.get('/api/my/partner')).body.pct, 20);
   assert.equal((await adm.put('/api/admin/partner/plans', { plans: [{ key: 'abo1', name: 'Basis', price: '29,90', active: true }] })).status, 200);
   const info = (await client().get('/api/partner/info')).body;
-  assert.equal(info.plans[0].name, 'Basis'); assert.equal(info.plans[0].price_cents, 2990);
+  assert.equal(info.plans[0].name, 'Basis'); assert.equal(info.plans[0].price_cents, 2990); assert.ok(info.plans[0].features.length);
   // Dienstleister haben ebenfalls einen Werbe-Link
   const b = await provider();
   assert.equal((await b.get('/api/my/partner')).status, 200);
+});
+
+test('Abo-Modell: Provision aus, drei Abos, Abo-Anfrage durch Dienstleister', async () => {
+  db.prepare("UPDATE settings SET value = '0' WHERE key = 'commission_enabled'").run();
+  try {
+    assert.equal((await client().get('/api/meta')).body.commissionEnabled, false);
+    const kunde = await register('kunde'); const b = await provider();
+    const pv = (await b.post('/api/offers/preview', { price: '119,00' })).body.calc;
+    assert.equal(pv.commissionCents, 0); assert.equal(pv.providerKeepsNetCents, 10000);
+    const rid = (await kunde.post('/api/requests', REQ)).body.id;
+    const off = (await b.post(`/api/requests/${rid}/offers`, OFFER)).body;
+    const oid = (await kunde.post(`/api/offers/${off.id}/accept`, { accept_terms: true, acknowledge_intermediary: true })).body.order_id;
+    assert.equal((await b.get('/api/orders/' + oid)).body.commission, undefined);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM commissions WHERE order_id = ?').get(oid).n, 0);
+    await b.post(`/api/orders/${oid}/report-done`, { payment_received: true, amount: '119' });
+    await kunde.post(`/api/orders/${oid}/customer-confirm`, { work_done: true, amount: '119' });
+    assert.equal((await b.get('/api/orders/' + oid)).body.order.status, 'bestaetigt');
+    // drei Abos mit Leistungen
+    const { plans } = (await client().get('/api/abos')).body;
+    assert.deepEqual(plans.map((p) => p.name), ['Basis', 'Exklusiv', 'B2B']);
+    assert.ok(plans.every((p) => p.features.length >= 3 && p.tagline));
+    // Abo anfragen → Verwaltung sieht Anfrage → Starten erledigt sie
+    assert.equal((await kunde.post('/api/my/abo-request', { plan_key: 'abo2' })).status, 403);
+    assert.equal((await b.post('/api/my/abo-request', { plan_key: 'abo9' })).status, 400);
+    assert.equal((await b.post('/api/my/abo-request', { plan_key: 'abo2' })).status, 200);
+    assert.equal((await b.get('/api/my/abo')).body.request.name, 'Exklusiv');
+    const adm = await admin();
+    const me = (await b.get('/api/me')).body.user.id;
+    assert.equal((await adm.get('/api/admin/partner')).body.users.find((u) => u.id === me).request.plan_key, 'abo2');
+    await adm.post(`/api/admin/users/${me}/subscription`, { action: 'start', plan_key: 'abo2', paid: true });
+    const mine = (await b.get('/api/my/abo')).body;
+    assert.equal(mine.subscription.plan, 'Exklusiv'); assert.equal(mine.request, null);
+    assert.equal((await b.post('/api/my/abo-request', { plan_key: 'abo2' })).status, 409);
+    // Verwaltung pflegt Leistungen und Laufzeit
+    assert.equal((await adm.put('/api/admin/partner/plans', { plans: [{ key: 'abo1', name: 'Basis', price: '39', active: true, tagline: 'Start', features: 'A\nB\n\nC', min_term_months: '6' }] })).status, 200);
+    const p1 = (await client().get('/api/abos')).body.plans[0];
+    assert.deepEqual(p1.features, ['A', 'B', 'C']); assert.equal(p1.min_term_months, 6); assert.equal(p1.price_cents, 3900);
+    // Provision lässt sich wieder einschalten
+    assert.equal((await adm.put('/api/admin/settings', { commission_percent: '15', agency_vat_bp: 1900, commission_enabled: true })).status, 200);
+    assert.equal((await client().get('/api/meta')).body.commissionEnabled, true);
+  } finally { db.prepare("UPDATE settings SET value = '1' WHERE key = 'commission_enabled'").run(); }
 });

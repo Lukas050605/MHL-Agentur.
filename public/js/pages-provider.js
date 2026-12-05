@@ -207,7 +207,8 @@
     const openOffer = data.my_offers.find((o) => o.status === 'offen');
     const locOptions = r.location_pref === 'beides' ? { mobil: 'Mobil beim Kunden', betrieb: 'Beim Betrieb (Halle/Werkstatt)' } : { [r.location_pref]: r.location_pref === 'mobil' ? 'Mobil beim Kunden' : 'Beim Betrieb (Halle/Werkstatt)' };
 
-    const preview = el('div', { class: 'calc', 'aria-live': 'polite' }, el('p', { class: 'small muted' }, 'Gib einen Endpreis ein, um die Provision zu sehen.'));
+    const withCommission = !!A.meta.commissionEnabled;
+    const preview = el('div', { class: 'calc', 'aria-live': 'polite' }, el('p', { class: 'small muted' }, withCommission ? 'Gib einen Endpreis ein, um die Provision zu sehen.' : 'Keine Provision: Du zahlst nur dein MHL-Abo und behältst den ganzen Auftragswert.'));
     const msg = el('div');
     const priceInput = A.input('price', '', { inputmode: 'decimal', placeholder: 'z. B. 119,00' });
     const feas = el('div', {}, A.checkbox('feasibility_confirmed', 'Ich habe die Angaben und Fotos geprüft und halte die Reparatur mobil für machbar. (Ohne diese Bestätigung bitte im Betrieb anbieten.)', false));
@@ -221,7 +222,7 @@
         A.field('Geschätzte Dauer', A.input('duration', '', { placeholder: 'z. B. ca. 4 Stunden' }))),
       A.field('Endpreis für den Kunden in € (inkl. anfallender Steuern)', priceInput, A.company ? null : ''),
       A.field('Mögliche Zusatzleistungen (optional, ausdrücklich benennen)', el('textarea', { name: 'extras', maxlength: 1000 }), 'z. B. „Ozonbehandlung gegen Geruch: 40 € extra, nur nach Absprache“'),
-      el('h3', {}, 'Deine Kosten bei Beauftragung'), preview, msg,
+      el('h3', {}, withCommission ? 'Deine Kosten bei Beauftragung' : 'Dein Ergebnis bei Beauftragung'), preview, msg,
       el('button', { class: 'btn primary', type: 'submit' }, 'Angebot verbindlich senden'));
     const sync = () => {
       const f = A.formData(form);
@@ -239,11 +240,13 @@
           preview.replaceChildren(
             el('div', {}, el('span', {}, 'Endpreis Kunde'), el('b', {}, A.eur(k.grossCents))),
             el('div', {}, el('span', {}, vat_mode === 'klein' ? 'Netto-Auftragswert (Kleinunternehmer: = Endpreis)' : `Netto-Auftragswert (ohne ${A.pct(k.providerVatBp)} USt.)`), el('b', {}, A.eur(k.netCents))),
-            el('div', {}, el('span', {}, 'Provisionssatz'), el('b', {}, A.pct(k.commissionBp))),
-            el('div', {}, el('span', {}, 'Provision der Agentur (netto)'), el('b', {}, A.eur(k.commissionCents))),
-            el('div', {}, el('span', {}, k.agencyVatBp ? `zzgl. ${A.pct(k.agencyVatBp)} USt. auf die Provision` : 'USt. auf die Provision'), el('b', {}, A.eur(k.commissionVatCents))),
+            ...(withCommission ? [
+              el('div', {}, el('span', {}, 'Provisionssatz'), el('b', {}, A.pct(k.commissionBp))),
+              el('div', {}, el('span', {}, 'Provision der Agentur (netto)'), el('b', {}, A.eur(k.commissionCents))),
+              el('div', {}, el('span', {}, k.agencyVatBp ? `zzgl. ${A.pct(k.agencyVatBp)} USt. auf die Provision` : 'USt. auf die Provision'), el('b', {}, A.eur(k.commissionVatCents)))]
+              : [el('div', {}, el('span', {}, 'Provision'), el('b', {}, 'keine'))]),
             el('div', { class: 'sum' }, el('span', {}, 'Dir verbleiben netto'), el('span', {}, A.eur(k.providerKeepsNetCents))),
-            el('p', { class: 'small muted' }, 'Fällig nur, wenn der Auftrag über die Plattform vergeben, ausgeführt und bezahlt wird. Der Satz wird mit deinem Angebot gespeichert.'));
+            el('p', { class: 'small muted' }, withCommission ? 'Fällig nur, wenn der Auftrag über die Plattform vergeben, ausgeführt und bezahlt wird. Der Satz wird mit deinem Angebot gespeichert.' : 'Statt Provision zahlst du ein festes MHL-Abo.'));
         } catch (e) { preview.replaceChildren(A.alert('err', e.message)); }
       }, 300);
     });
@@ -275,11 +278,11 @@
     const { offers } = await A.get('/api/my/offers');
     const st = { offen: ['Liegt dem Kunden vor', 'blue'], angenommen: ['Angenommen', 'green'], abgelehnt: ['Nicht gewählt', ''], zurueckgezogen: ['Zurückgezogen', ''] };
     return A.page(el('div', { class: 'stack' }, el('h1', {}, 'Meine Angebote'),
-      offers.length ? el('div', { class: 'tablebox' }, el('table', {}, el('thead', {}, el('tr', {}, ['Anfrage', 'Gebiet', 'Endpreis', 'Provision (netto)', 'Status', ''].map((x) => el('th', {}, x)))),
+      offers.length ? el('div', { class: 'tablebox' }, el('table', {}, el('thead', {}, el('tr', {}, ['Anfrage', 'Gebiet', 'Endpreis', 'Provision', 'Status', ''].map((x) => el('th', {}, x)))),
         el('tbody', {}, offers.map((o) => el('tr', {},
           el('td', {}, A.serviceText(o), el('br'), el('span', { class: 'small muted' }, o.vehicle)),
           el('td', {}, `${o.area_approx} ${o.city}`), el('td', {}, A.eur(o.gross_cents)),
-          el('td', {}, `${A.eur(o.commission_cents)} (${A.pct(o.commission_bp)})`),
+          el('td', {}, o.commission_bp ? `${A.eur(o.commission_cents)} (${A.pct(o.commission_bp)})` : 'keine'),
           el('td', {}, el('span', { class: 'chip ' + st[o.status][1] }, st[o.status][0])),
           el('td', {}, o.order_id ? el('a', { href: '#/auftrag/' + o.order_id }, 'Auftrag') : el('a', { href: '#/job/' + o.request_id }, 'Anfrage')))))))
         : el('div', { class: 'card empty' }, el('p', { class: 'muted' }, 'Noch keine Angebote abgegeben.'), el('a', { class: 'btn primary', href: '#/auftraege' }, 'Aufträge finden'))));
