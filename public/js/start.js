@@ -1,6 +1,9 @@
 'use strict';
 (async () => {
   const A = window.App;
+  const tb = document.getElementById('themeBtn');
+  const tlabel = () => tb.setAttribute('aria-label', window.MHLTheme.current() === 'dark' ? 'Helles Design einschalten' : 'Dunkles Design einschalten');
+  if (tb && window.MHLTheme) { tlabel(); tb.addEventListener('click', () => { window.MHLTheme.toggle(); tlabel(); }); }
   const btn = document.getElementById('menuBtn');
   btn.addEventListener('click', () => {
     const nav = document.getElementById('nav');
