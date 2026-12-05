@@ -122,6 +122,9 @@ const errors = [];
   await b.goto(BASE + '/#/auftritt?seite=bewertungen'); await b.waitForSelector('.rank-list li.me'); await noHScroll(b, 'bewertungen'); await shot(b, '13b-bewertungen');
   await b.goto(BASE + '/#/auftritt?seite=portfolio'); await b.waitForSelector('h2:has-text("Vorher")'); await noHScroll(b, 'portfolio'); await shot(b, '13c-portfolio');
   await b.goto(BASE + '/#/auftritt?seite=profilkarte'); await b.waitForSelector('.pcard'); await noHScroll(b, 'profilkarte'); await shot(b, '13d-profilkarte');
+  // Profil-Symbol oben rechts führt zurück in den Dienstleisterbereich (auch am Handy ohne Menü)
+  await b.goto(BASE + '/#/auftraege?ansicht=liste'); await b.waitForSelector('h1:has-text("Aufträge finden")');
+  await b.click('#userChip'); await b.waitForSelector('h1:has-text("Dein Auftritt bei MHL")');
   await k.goto(BASE + '/#/start?adresse=61130&bereich=mobil&radius=25'); await k.waitForSelector('.pcard:has-text("Glanzwerk Beispiel")'); await shot(k, '13e-suche-profilkarte');
   await k.click('.pcard a:has-text("Portfolio ansehen")'); await k.waitForSelector('h2:has-text("Kundenbewertungen")'); await noHScroll(k, 'firma'); await shot(k, '13f-portfolio-oeffentlich');
   await k.goto(BASE + '/#/mein-profil'); await k.waitForSelector('text=über die Plattform bestätigt'); await shot(k, '12-kundenprofil');
