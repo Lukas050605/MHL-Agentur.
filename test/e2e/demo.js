@@ -21,12 +21,19 @@ const errors = [];
   // Begrüßung ohne Demo-Balken
   await p.goto(BASE + '/#/'); await p.waitForSelector('.w-brand:has-text("MHL-Agentur.")');
   if (await p.locator('.demo-banner').count()) errors.push('Demo-Balken ist noch sichtbar');
-  await p.click('button:has-text("Los geht")'); await p.waitForSelector('h1:has-text("Konto anlegen")');
+  await p.click('button:has-text("Los geht")'); await p.waitForSelector('h1:has-text("Wie können wir dir helfen")');
+  await p.click('a.weg-card:has-text("Dienstleistung finden")'); await p.waitForSelector('h1:has-text("Konto anlegen")');
+  if (!(await p.textContent('main')).includes('als Kunde')) errors.push('Vorauswahl „Kunde“ fehlt bei der Registrierung');
   if (!(await p.textContent('footer')).includes('Testversion')) errors.push('Hinweis „Testversion“ fehlt im Fußbereich');
   await shot('1-registrieren');
 
   // Kunde stellt Anfrage
   await register('Test Kundin', 'kunde@test.de', '0170 1111111', 'Ich suche einen Profi');
+  // Start nach der Anmeldung: Umkreissuche
+  await p.waitForSelector('h1:has-text("Wo steht dein Auto")');
+  await p.fill('#f_adresse', 'Teststraße 1, 63694 Limeshain'); await p.click('button:has-text("Aufbereiter finden")');
+  await p.waitForSelector('h2:has-text("passende")');
+  await p.click('a:has-text("Anfrage stellen") >> nth=0');
   await p.waitForSelector('text=Wo wohnst du');
   await p.fill('#f_plz', '63694'); await p.fill('#f_city', 'Limeshain');
   await p.click('label.choice:has-text("Mobile Aufbereitung")'); await p.click('label.choice:has-text("Innenreinigung")'); await p.click('label.choice:has-text("Außenreinigung")');
@@ -58,7 +65,8 @@ const errors = [];
   // Kunde beauftragt
   await p.goto(BASE + '/#/konto?tab=anmelden'); await p.reload();
   await p.fill('#f_email', 'kunde@test.de'); await p.fill('#f_password', 'testpasswort1'); await p.click('form button[type=submit]');
-  await p.waitForSelector('h1:has-text("Meine Anfragen")');
+  await p.waitForSelector('h1:has-text("Wo steht dein Auto")'); // Start nach der Anmeldung
+  await p.goto(BASE + '/#/meine-anfragen'); await p.waitForSelector('h1:has-text("Meine Anfragen")');
   await p.click('text=Angebote vergleichen'); await p.waitForSelector('text=Test Glanz GmbH');
   await p.click('button:has-text("verbindlich beauftragen")');
   await p.check('dialog label.check:nth-of-type(1) input'); await p.check('dialog label.check:nth-of-type(2) input');

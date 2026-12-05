@@ -333,6 +333,42 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     };
   }
 
+  // Umkreissuche für Kunden: passende Betriebe rund um die PLZ des Kunden.
+  // Entfernungen nur mit echten PLZ-Geodaten; ohne Geodaten Abgleich über die PLZ-Region (erste 2 Ziffern).
+  app.get('/api/umkreis', need('kunde'), h((req) => {
+    const q = req.query || {};
+    const area = oneOf(String(q.bereich || ''), C.AREAS, 'Bereich');
+    const plz = plzOf(String(q.plz || ''));
+    const radius = intIn(String(q.radius || '25'), 'Umkreis (km)', 1, 300);
+    const origin = geo(plz);
+    const notices = [];
+    const fits = (c) => {
+      const s = JSON.parse(c.services);
+      if (area === 'lack') return s.includes('lack');
+      const care = s.some((x) => x !== 'lack');
+      return area === 'mobil' ? !!c.mobile && care : !!c.workshop && care;
+    };
+    const rows = db.prepare("SELECT c.* FROM companies c JOIN users u ON u.id = c.user_id WHERE u.locked = 0 AND c.name <> ''").all()
+      .filter((c) => profileComplete(c) && fits(c));
+    let hits;
+    if (origin) {
+      hits = rows.map((c) => ({ c, d: c.lat != null && c.lng != null ? haversineKm(origin, c) : null }))
+        .filter(({ c, d }) => d !== null && d <= radius && (area !== 'mobil' || c.mobile_radius_km == null || d <= c.mobile_radius_km))
+        .sort((a, b) => a.d - b.d || a.c.name.localeCompare(b.c.name, 'de'));
+    } else {
+      const region = plz.slice(0, 2);
+      hits = rows.filter((c) => c.plz.startsWith(region)).map((c) => ({ c, d: null }))
+        .sort((a, b) => a.c.name.localeCompare(b.c.name, 'de'));
+      notices.push(geoAvailable()
+        ? 'Für diese Postleitzahl liegen keine Standortdaten vor. Gezeigt werden Betriebe aus derselben PLZ-Region.'
+        : 'Entfernungen sind noch nicht verfügbar. Gezeigt werden Betriebe aus derselben PLZ-Region.');
+    }
+    return {
+      companies: hits.slice(0, 50).map(({ c, d }) => ({ ...publicCompany(c), distance_km: d === null ? null : Math.round(d * 10) / 10 })),
+      total: hits.length, notices, origin: { plz, city: origin ? origin.city : null }, radius, area,
+    };
+  }));
+
   app.get('/api/companies/:id', h((req) => {
     const c = db.prepare('SELECT c.* FROM companies c JOIN users u ON u.id = c.user_id WHERE c.id = ? AND u.locked = 0').get(Number(req.params.id));
     if (!c || !c.name) throw notFound();
