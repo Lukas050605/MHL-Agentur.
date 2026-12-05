@@ -14,7 +14,9 @@ const errors = [];
   // 1. Begrüßung (Animation) → 2. Registrieren → 3. Auswahl
   await k.goto(BASE + '/#/'); await k.waitForSelector('.w-brand:has-text("MHL-Agentur.")');
   await k.waitForTimeout(2600); await noHScroll(k, 'willkommen'); await shot(k, '01-willkommen');
-  await k.waitForSelector('h1:has-text("Konto anlegen")', { timeout: 8000 }); // automatische Weiterleitung
+  await k.waitForSelector('h1:has-text("Wie können wir dir helfen")', { timeout: 8000 }); // automatische Weiterleitung
+  await k.waitForTimeout(2200); await noHScroll(k, 'wege'); await shot(k, '01b-zwei-wege');
+  await k.goto(BASE + '/#/konto'); await k.waitForSelector('h1:has-text("Konto anlegen")'); // ohne Vorauswahl → Auswahlseite testen
   await shot(k, '02-registrieren');
   await k.fill('#f_name', 'Erika Beispiel'); await k.fill('#f_email', 'kunde@mhl.test'); await k.fill('#f_password', 'kundenpasswort1');
   await k.check('input[name=accept_terms]'); await k.click('button:has-text("Kostenlos registrieren")');

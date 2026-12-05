@@ -16,7 +16,7 @@
     let i = 0;
     const line1 = el('span', { class: 'w-line' }, words.map((w) => el('span', { class: 'w-word', 'data-i': String(i++) }, w)));
     line1.querySelectorAll('.w-word').forEach((s) => s.classList.add('d' + s.dataset.i));
-    const go = () => { clearTimeout(timer); document.body.classList.remove('fullscreen'); A.go('#/konto'); };
+    const go = () => { clearTimeout(timer); A.go('#/wege'); };
     const timer = setTimeout(go, 4200);
     // Wer die Seite verlässt (z. B. über einen Link), soll nicht später umgeleitet werden
     window.addEventListener('hashchange', () => clearTimeout(timer), { once: true });
@@ -27,15 +27,39 @@
       el('button', { class: 'btn primary welcome-btn', type: 'button', onclick: go }, 'Los geht’s'));
   };
 
+  // Zwei Wege: Dienstleister oder Kunde (nach der Begrüßung, vor der Anmeldung)
+  A.route('/wege', () => {
+    if (A.me) { A.go(homeFor()); return el('div'); }
+    document.body.classList.add('fullscreen');
+    const leave = () => document.body.classList.remove('fullscreen');
+    const card = (n, rolle, img, alt, title, text, cta) => el('a', { class: 'weg-card d' + n, href: '#/konto?tab=registrieren&rolle=' + rolle, onclick: leave },
+      el('span', { class: 'weg-img' }, el('img', { src: img, alt, width: 738, height: 355, decoding: 'async' })),
+      el('span', { class: 'weg-body' },
+        el('span', { class: 'weg-title' }, title),
+        el('span', { class: 'weg-text' }, text),
+        el('span', { class: 'weg-btn' }, cta, el('span', { class: 'weg-arrow', 'aria-hidden': 'true' }, '→'))));
+    return el('section', { class: 'wege', 'aria-labelledby': 'wegeTitel' },
+      el('div', { class: 'wege-glow', 'aria-hidden': 'true' }),
+      el('div', { class: 'wege-brand' }, el('b', {}, 'MHL AGENTUR'), el('small', {}, 'Autopflege & Lackschäden')),
+      el('h1', { id: 'wegeTitel', class: 'wege-title' }, 'Wie können wir dir helfen?'),
+      el('p', { class: 'wege-sub' }, 'Autopflege und ', el('b', {}, 'Lackschäden'), '. Die passenden Profis an ', el('b', {}, 'deiner Seite'), '.'),
+      el('div', { class: 'wege-cards' },
+        card(1, 'betrieb', '/img/weg-dienstleister.jpg', 'Aufbereiter poliert den Lack eines schwarzen Autos in der Halle', 'Ich bin Dienstleister', 'Neue Kunden finden und passende Aufträge erhalten.', 'Als Dienstleister starten'),
+        card(2, 'kunde', '/img/weg-kunde.jpg', 'Zufriedene Kundin vor ihrem frisch gepflegten Auto', 'Ich suche eine Dienstleistung', 'Den passenden Profi für dein Fahrzeug finden.', 'Dienstleistung finden')),
+      el('p', { class: 'wege-areas' }, el('span', {}, 'Mobile Autopflege'), el('span', {}, 'Aufbereitung in der Halle'), el('span', {}, 'Lackschäden')),
+      el('p', { class: 'wege-login' }, 'Schon registriert? ', el('a', { href: '#/konto?tab=anmelden', onclick: leave }, 'Anmelden')));
+  });
+
   // Anmelden / Registrieren auf einer Seite
   A.route('/konto', (_, q) => {
     if (A.me) { A.go(homeFor()); return el('div'); }
     const tab = q.get('tab') === 'anmelden' ? 'anmelden' : 'registrieren';
     const next = q.get('next');
+    const rolle = { kunde: 'kunde', betrieb: 'betrieb' }[q.get('rolle')] || '';
     const msg = el('div');
     const tabs = el('div', { class: 'tabs', role: 'tablist' },
       ['registrieren', 'anmelden'].map((t) => el('button', { role: 'tab', type: 'button', 'aria-selected': t === tab ? 'true' : 'false', class: t === tab ? 'on' : '',
-        onclick: () => A.go('#/konto?tab=' + t + (next ? '&next=' + encodeURIComponent(next) : '')) }, t === 'anmelden' ? 'Anmelden' : 'Registrieren')));
+        onclick: () => A.go('#/konto?tab=' + t + (next ? '&next=' + encodeURIComponent(next) : '') + (rolle ? '&rolle=' + rolle : '')) }, t === 'anmelden' ? 'Anmelden' : 'Registrieren')));
     let form;
     if (tab === 'anmelden') {
       form = el('form', { class: 'stack', novalidate: true },
@@ -55,12 +79,18 @@
         A.field('Telefonnummer', A.input('phone', '', { type: 'tel', autocomplete: 'tel', required: true, placeholder: 'z. B. 0170 1234567' }), 'Nicht öffentlich. Nur dein späterer Vertragspartner bekommt sie.'),
         A.field('Passwort', A.input('password', '', { type: 'password', autocomplete: 'new-password', minlength: 10, required: true }), 'Mindestens 10 Zeichen'),
         el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'accept_terms' }), el('span', {}, 'Ich habe die ', el('a', { href: '#/rechtliches/vermittlungsbedingungen', target: '_blank' }, 'Vermittlungsbedingungen'), ' und die ', el('a', { href: '#/rechtliches/datenschutz', target: '_blank' }, 'Datenschutzinformationen'), ' gelesen.')),
+        rolle ? el('p', { class: 'small muted' }, 'Du registrierst dich als ', el('b', {}, rolle === 'betrieb' ? 'Dienstleister' : 'Kunde'), '. ', el('a', { href: '#/wege' }, 'Ändern')) : null,
         msg, el('button', { class: 'btn primary', type: 'submit' }, 'Kostenlos registrieren'));
       form.addEventListener('submit', async (ev) => {
         ev.preventDefault();
         const f = A.formData(form);
         if (!f.phone || f.phone.replace(/\D/g, '').length < 6) { msg.replaceChildren(A.alert('err', 'Bitte gib deine Telefonnummer an.')); return; }
-        try { await A.post('/api/auth/register', f); await A.loadMe(); A.go('#/rolle' + (next ? '?next=' + encodeURIComponent(next) : '')); }
+        if (rolle) f.role = rolle;
+        try {
+          await A.post('/api/auth/register', f); await A.loadMe();
+          if (rolle) A.go(rolle === 'betrieb' ? '#/profil' : (next && next.startsWith('#/anfrage') ? next : '#/start'));
+          else A.go('#/rolle' + (next ? '?next=' + encodeURIComponent(next) : ''));
+        }
         catch (e) { msg.replaceChildren(A.alert('err', e.message)); }
       });
     }

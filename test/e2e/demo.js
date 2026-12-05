@@ -21,7 +21,9 @@ const errors = [];
   // Begrüßung ohne Demo-Balken
   await p.goto(BASE + '/#/'); await p.waitForSelector('.w-brand:has-text("MHL-Agentur.")');
   if (await p.locator('.demo-banner').count()) errors.push('Demo-Balken ist noch sichtbar');
-  await p.click('button:has-text("Los geht")'); await p.waitForSelector('h1:has-text("Konto anlegen")');
+  await p.click('button:has-text("Los geht")'); await p.waitForSelector('h1:has-text("Wie können wir dir helfen")');
+  await p.click('a.weg-card:has-text("Dienstleistung finden")'); await p.waitForSelector('h1:has-text("Konto anlegen")');
+  if (!(await p.textContent('main')).includes('als Kunde')) errors.push('Vorauswahl „Kunde“ fehlt bei der Registrierung');
   if (!(await p.textContent('footer')).includes('Testversion')) errors.push('Hinweis „Testversion“ fehlt im Fußbereich');
   await shot('1-registrieren');
 
