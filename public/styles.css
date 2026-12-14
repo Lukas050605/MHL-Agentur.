@@ -1361,3 +1361,6 @@ html[data-theme=dark] .pt-item.order { background: rgba(61,220,132,.16); color: 
 @media (max-width: 480px) { .bell-btn, .team-btn, .theme-btn, .user-chip { width: 38px !important; height: 38px !important; } .top-tools { gap: 4px; } .top .menu-btn { padding: 0 10px; } }
 @media (min-width: 761px) { .top > .wrap { gap: 6px; } .top-tools, .bell-btn, .user-chip { margin-left: 2px !important; } .uc-name { max-width: 110px; } }
 @media (max-width: 760px) { .top > .wrap { gap: 6px; } }
+/* „Arbeit“-Menü links ausklappen; eingeloggt Platz sparen */
+.nav-work .nav-more-menu { left: 0; right: auto; }
+@media (min-width: 761px) and (max-width: 1440px) { body.logged-in .brand-tag { display: none; } }
