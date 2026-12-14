@@ -404,6 +404,29 @@ function openDb(dataDir) {
   addCol('orders', 'wish_employee_id', 'INTEGER REFERENCES employees(id) ON DELETE SET NULL');
   addCol('calendar_entries', 'employee_id', 'INTEGER REFERENCES employees(id) ON DELETE SET NULL');
 
+  // Team-Zugänge: weitere Logins für einen Dienstleister (Verwalter, Büro, Mitarbeiter)
+  db.exec(`CREATE TABLE IF NOT EXISTS company_members (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    team_role TEXT NOT NULL CHECK (team_role IN ('verwalter','buero','mitarbeiter')),
+    employee_id INTEGER REFERENCES employees(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS team_invites (
+    id INTEGER PRIMARY KEY,
+    token_hash TEXT NOT NULL UNIQUE,
+    company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    email TEXT NOT NULL COLLATE NOCASE,
+    name TEXT NOT NULL DEFAULT '',
+    team_role TEXT NOT NULL CHECK (team_role IN ('verwalter','buero','mitarbeiter')),
+    employee_id INTEGER REFERENCES employees(id) ON DELETE SET NULL,
+    invited_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    expires_at INTEGER NOT NULL,
+    used_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`);
+  addCol('users', 'last_seen_at', 'TEXT');
+
   db.tx = (fn) => {
     db.exec('BEGIN IMMEDIATE');
     try { const r = fn(); db.exec('COMMIT'); return r; }

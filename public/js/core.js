@@ -151,6 +151,7 @@ window.App = (() => {
       }
       A.renderNav(path);
       if (A.bell) A.bell.refresh();
+      if (A.teamBtn) A.teamBtn.refresh();
       window.scrollTo(0, 0);
       root.focus({ preventScroll: true });
       return;
@@ -175,8 +176,12 @@ window.App = (() => {
     if (!role) items.push(link('#/so-funktionierts', 'So funktioniert’s'), link('#/b2b', 'Für Firmen'), link('#/abos', 'Abos'), link('#/auftraege', 'Aufträge finden'), link('#/konto?tab=anmelden', 'Anmelden'), link('#/konto', 'Registrieren'));
     if (A.me && !A.me.role_chosen) items.length = 0;
     if (role === 'kunde') items.push(link('#/start', 'Profi finden'), link('#/b2b', 'Für Firmen'), link('#/anfrage/neu', 'Neue Anfrage'), link('#/meine-anfragen', 'Meine Anfragen'), link('#/meine-auftraege', 'Meine Aufträge'), link('#/mein-profil', 'Mein Profil'));
-    if (role === 'betrieb') {
-      const more = [['#/abos', 'Abos'], ['#/gemerkt', 'Gemerkt'], ['#/meine-angebote', 'Meine Angebote'], ['#/meine-auftraege', 'Meine Aufträge'], ['#/mitarbeiter', 'Mitarbeiter'], ['#/leistungen', 'Meine Leistungen'], ['#/profil', 'Stammdaten']];
+    const teamRole = (A.me && A.me.team_role) || 'inhaber';
+    if (role === 'betrieb' && teamRole === 'mitarbeiter') {
+      items.push(iconLink('#/meine-auftraege', 'Meine Autos', 'doc'), iconLink('#/kalender', 'Kalender', 'home'),
+        el('button', { class: 'link', onclick: async () => { await A.post('/api/auth/logout'); await A.loadMe(); A.go('#/'); } }, 'Abmelden'));
+    } else if (role === 'betrieb') {
+      const more = [['#/office', 'Office-Übersicht'], ...(teamRole === 'inhaber' ? [['#/team', 'Team & Zugänge']] : []), ...(teamRole === 'buero' ? [] : [['#/abos', 'Abos']]), ['#/gemerkt', 'Gemerkt'], ['#/meine-angebote', 'Meine Angebote'], ['#/meine-auftraege', 'Meine Aufträge'], ['#/mitarbeiter', 'Mitarbeiter'], ...(teamRole === 'buero' ? [] : [['#/leistungen', 'Meine Leistungen'], ['#/profil', 'Stammdaten']])];
       const inMore = more.some(([h]) => ('#' + path).startsWith(h));
       items.push(iconLink('#/kalender', 'Übersicht', 'home'), iconLink('#/auftraege', 'Aufträge', 'doc'), iconLink('#/auftritt', 'Mein Auftritt', 'user'),
         el('details', { class: 'nav-more' + (inMore ? ' active' : '') }, el('summary', {}, 'Mehr'),
@@ -190,7 +195,7 @@ window.App = (() => {
     // Profil-Symbol oben rechts: führt immer zurück in den eigenen Bereich
     const chip = document.getElementById('userChip');
     if (chip) {
-      const dest = role === 'betrieb' ? ['#/auftritt', 'Dein Dienstleisterbereich'] : role === 'partner' ? ['#/partnerbereich', 'Dein Partnerbereich'] : role === 'kunde' ? ['#/mein-profil', 'Mein Profil'] : role === 'admin' ? ['#/verwaltung', 'Verwaltung'] : null;
+      const dest = role === 'betrieb' ? (teamRole === 'mitarbeiter' ? ['#/meine-auftraege', 'Deine Autos'] : ['#/auftritt', 'Dein Dienstleisterbereich']) : role === 'partner' ? ['#/partnerbereich', 'Dein Partnerbereich'] : role === 'kunde' ? ['#/mein-profil', 'Mein Profil'] : role === 'admin' ? ['#/verwaltung', 'Verwaltung'] : null;
       chip.hidden = !dest || (A.me && !A.me.role_chosen);
       if (dest && !chip.hidden) {
         const name = (role === 'betrieb' && A.company && A.company.name) || (role === 'partner' && A.me.company_name) || A.me.name || '';

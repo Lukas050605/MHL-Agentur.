@@ -89,7 +89,41 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     }
     next();
   });
-  app.use((req, res, next) => { req.user = auth.sessionUser(db, req); next(); });
+  app.use((req, res, next) => {
+    req.user = auth.sessionUser(db, req);
+    if (req.user && req.user.role === 'betrieb') {
+      const m = db.prepare('SELECT * FROM company_members WHERE user_id = ?').get(req.user.id);
+      req.user.team_role = m ? m.team_role : 'inhaber';
+      req.user.employee_id = m ? m.employee_id : null;
+    }
+    // „zuletzt online“ höchstens einmal pro Minute schreiben
+    if (req.user) {
+      const now = Date.now();
+      if (!lastSeenCache.has(req.user.id) || now - lastSeenCache.get(req.user.id) > 60000) {
+        lastSeenCache.set(req.user.id, now);
+        db.prepare("UPDATE users SET last_seen_at = datetime('now') WHERE id = ?").run(req.user.id);
+      }
+    }
+    next();
+  });
+  const lastSeenCache = new Map();
+
+  // Rechte im Team. Inhaber: alles. Verwalter: alles außer Team-Zugänge. Büro: Tagesgeschäft ohne Geld und Stammdaten.
+  // Mitarbeiter: nur eigene zugeteilte Aufträge, eigener Kalender, Meldungen.
+  const TEAM_DENY = {
+    buero: [/^PUT \/api\/my\/company$/, /^PUT \/api\/my\/services$/, /^POST \/api\/services\/custom$/, /^(GET|POST) \/api\/my\/abo/, /^GET \/api\/my\/revenue$/, /^(GET|POST|PUT|DELETE) \/api\/my\/partner/, /^(POST|PUT|DELETE) \/api\/my\/team/, /^POST \/api\/my\/company\/files$/, /^DELETE \/api\/files\//, /^PUT \/api\/my\/auftritt$/],
+    verwalter: [/^(POST|PUT|DELETE) \/api\/my\/team/],
+  };
+  const TEAM_ALLOW_MITARBEITER = [/^GET \/api\/(me|meta)$/, /^(GET|POST) \/api\/notifications/, /^GET \/api\/my\/orders$/, /^GET \/api\/my\/calendar$/, /^GET \/api\/my\/team$/, /^GET \/api\/my\/company$/,
+    /^GET \/api\/orders\/\d+$/, /^POST \/api\/orders\/\d+\/(start|report-done|messages|provider-payment|dispute)$/, /^PUT \/api\/orders\/\d+\/schedule$/, /^GET \/api\/orders\/\d+\/messages$/, /^\w+ \/api\/auth\//, /^GET \/api\/files\//, /^GET \/api\/companies\//];
+  app.use('/api', (req, res, next) => {
+    const tr = req.user && req.user.team_role;
+    if (!tr || tr === 'inhaber') return next();
+    const key = `${req.method} /api${req.path.replace(/\/$/, '')}`;
+    if (tr === 'mitarbeiter') return TEAM_ALLOW_MITARBEITER.some((r) => r.test(key)) ? next() : next(forbidden('Dafür hat dein Zugang keine Berechtigung. Frag deinen Chef.'));
+    if ((TEAM_DENY[tr] || []).some((r) => r.test(key))) return next(forbidden('Dafür hat dein Zugang keine Berechtigung. Frag deinen Chef.'));
+    next();
+  });
 
   const need = (...roles) => (req, res, next) => {
     if (!req.user) return next(new HttpError(401, 'Bitte melde dich an'));
@@ -109,7 +143,8 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
 
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024, files: 8, fields: 10 } });
 
-  const companyOf = (userId) => db.prepare('SELECT * FROM companies WHERE user_id = ?').get(userId);
+  const companyOf = (userId) => db.prepare('SELECT * FROM companies WHERE user_id = ?').get(userId)
+    || db.prepare('SELECT c.* FROM company_members m JOIN companies c ON c.id = m.company_id WHERE m.user_id = ?').get(userId);
   const requireCompany = (req) => {
     const c = companyOf(req.user.id);
     if (!c) throw forbidden('Kein Unternehmensprofil vorhanden');
@@ -137,9 +172,14 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
   };
 
   // ================= Benachrichtigungen =================
-  const notify = (userId, kind, title, body = '', link = '') => {
+  const notify = (userId, kind, title, body = '', link = '', fanOut = true) => {
     if (!userId) return;
-    db.prepare('INSERT INTO notifications (user_id, kind, title, body, link) VALUES (?,?,?,?,?)').run(userId, kind, title.slice(0, 160), String(body).slice(0, 400), link);
+    const ins = db.prepare('INSERT INTO notifications (user_id, kind, title, body, link) VALUES (?,?,?,?,?)');
+    ins.run(userId, kind, title.slice(0, 160), String(body).slice(0, 400), link);
+    // Meldungen an den Inhaber eines Betriebs bekommen auch Verwalter und Büro (Abo-Meldungen nur der Inhaber)
+    if (!fanOut || kind === 'abo') return;
+    const owned = db.prepare('SELECT id FROM companies WHERE user_id = ?').get(userId);
+    if (owned) for (const m of db.prepare("SELECT user_id FROM company_members WHERE company_id = ? AND team_role IN ('verwalter','buero')").all(owned.id)) ins.run(m.user_id, kind, title.slice(0, 160), String(body).slice(0, 400), link);
   };
   const companyUserId = (companyId) => db.prepare('SELECT user_id FROM companies WHERE id = ?').get(companyId)?.user_id;
   const companyName = (companyId) => db.prepare('SELECT name FROM companies WHERE id = ?').get(companyId)?.name || 'Der Betrieb';
@@ -269,7 +309,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
   app.get('/api/me', h((req) => {
     if (!req.user) return { user: null };
     const c = req.user.role === 'betrieb' ? companyOf(req.user.id) : null;
-    return { user: req.user, company: c ? { id: c.id, name: c.name, complete: profileComplete(c) } : null };
+    return { user: req.user, company: c ? { id: c.id, name: c.name, complete: profileComplete(c), owner: c.user_id === req.user.id } : null };
   }));
 
   app.get('/api/meta', h(() => ({
@@ -1111,7 +1151,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     let role = null;
     if (u.role === 'admin') role = 'admin';
     else if (u.role === 'kunde' && o.customer_id === u.id) role = 'kunde';
-    else if (u.role === 'betrieb' && companyOf(u.id)?.id === o.company_id) role = 'betrieb';
+    else if (u.role === 'betrieb' && companyOf(u.id)?.id === o.company_id && (u.team_role !== 'mitarbeiter' || (u.employee_id && o.employee_id === u.employee_id))) role = 'betrieb';
     if (!role) throw notFound();
     return { o, role };
   }
@@ -1172,7 +1212,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
   app.get('/api/my/orders', need('kunde', 'betrieb'), h((req) => {
     const rows = req.user.role === 'kunde'
       ? db.prepare('SELECT o.*, r.service, r.services, r.vehicle_make, r.vehicle_model, c.name AS company_name FROM orders o JOIN requests r ON r.id = o.request_id JOIN companies c ON c.id = o.company_id WHERE o.customer_id = ? ORDER BY o.id DESC').all(req.user.id)
-      : db.prepare('SELECT o.*, r.service, r.services, r.vehicle_make, r.vehicle_model, c.name AS company_name, e.name AS employee_name FROM orders o JOIN requests r ON r.id = o.request_id JOIN companies c ON c.id = o.company_id LEFT JOIN employees e ON e.id = o.employee_id WHERE o.company_id = ? ORDER BY o.id DESC').all(requireCompany(req).id);
+      : db.prepare('SELECT o.*, r.service, r.services, r.vehicle_make, r.vehicle_model, c.name AS company_name, e.name AS employee_name FROM orders o JOIN requests r ON r.id = o.request_id JOIN companies c ON c.id = o.company_id LEFT JOIN employees e ON e.id = o.employee_id WHERE o.company_id = ? ORDER BY o.id DESC').all(requireCompany(req).id).filter((o) => req.user.team_role !== 'mitarbeiter' || (req.user.employee_id && o.employee_id === req.user.employee_id));
     return { orders: rows.map((o) => ({ id: o.id, status: o.status, employee_name: req.user.role === 'betrieb' ? o.employee_name || null : undefined, service: o.service, services: servicesOf(o), vehicle: `${o.vehicle_make} ${o.vehicle_model}`, company_name: o.company_name, gross_cents: o.gross_cents, created_at: o.created_at, commission: req.user.role === 'betrieb' ? commissionOf(o.id) : undefined })) };
   }));
 
@@ -1273,6 +1313,154 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
   }));
   const sysMsg = (orderId, text) => db.prepare('INSERT INTO messages (order_id, sender_id, body, system) VALUES (?, NULL, ?, 1)').run(orderId, text);
 
+  // ================= Team-Zugänge (mehrere Logins pro Dienstleister) =================
+  const TEAM_ROLES = { verwalter: 'Verwalter', buero: 'Büro', mitarbeiter: 'Mitarbeiter' };
+  const shaHex = (t) => crypto.createHash('sha256').update(t).digest('hex');
+  const ONLINE_MS = 3 * 60000;
+  const isOnline = (ts) => !!ts && Date.now() - new Date(ts.replace(' ', 'T') + 'Z').getTime() < ONLINE_MS;
+  const teamMembers = (c) => {
+    const owner = db.prepare('SELECT id, name, email, last_seen_at FROM users WHERE id = ?').get(c.user_id);
+    const members = db.prepare('SELECT u.id, u.name, u.email, u.last_seen_at, u.locked, m.team_role, m.employee_id, e.name AS employee_name FROM company_members m JOIN users u ON u.id = m.user_id LEFT JOIN employees e ON e.id = m.employee_id WHERE m.company_id = ? ORDER BY u.name COLLATE NOCASE').all(c.id);
+    const lastAct = (uid) => db.prepare("SELECT action, entity, entity_id, created_at FROM audit WHERE user_id = ? AND action NOT IN ('login') ORDER BY id DESC LIMIT 1").get(uid) || null;
+    return [{ ...owner, team_role: 'inhaber' }, ...members.filter((m) => !m.locked)].map((u) => ({ id: u.id, name: u.name, email: u.email, team_role: u.team_role, employee_id: u.employee_id || null, employee_name: u.employee_name || null, online: isOnline(u.last_seen_at), last_seen_at: u.last_seen_at, last_action: lastAct(u.id) }));
+  };
+
+  app.get('/api/my/team', need('betrieb'), h((req) => {
+    const c = requireCompany(req);
+    const members = teamMembers(c);
+    const canManage = req.user.team_role === 'inhaber';
+    const invites = canManage ? db.prepare("SELECT id, email, name, team_role, employee_id, expires_at, created_at FROM team_invites WHERE company_id = ? AND used_at IS NULL AND expires_at > ? ORDER BY id DESC").all(c.id, Date.now()) : [];
+    return { members: req.user.team_role === 'mitarbeiter' ? members.map(({ email, last_action, ...m }) => m) : members, invites, can_manage: canManage, me: req.user.id, roles: TEAM_ROLES };
+  }));
+  app.post('/api/my/team/invites', need('betrieb'), h((req) => {
+    const c = requireCompany(req);
+    if (req.user.team_role !== 'inhaber') throw forbidden('Nur der Inhaber kann Zugänge vergeben');
+    const b = req.body || {};
+    const email = emailOf(b.email);
+    const team_role = oneOf(b.team_role, TEAM_ROLES, 'Rolle');
+    let employee_id = null;
+    if (b.employee_id !== undefined && b.employee_id !== null && b.employee_id !== '') employee_id = ownEmployee(c, b.employee_id).id;
+    if (team_role === 'mitarbeiter' && !employee_id) throw bad('Bitte wähle, welcher Mitarbeiter aus deinem Team das ist, damit er seine Autos sieht');
+    if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw new HttpError(409, 'Mit dieser E-Mail gibt es schon ein Konto. Bitte eine andere E-Mail-Adresse nehmen.');
+    if (db.prepare('SELECT COUNT(*) AS n FROM company_members WHERE company_id = ?').get(c.id).n >= 50) throw bad('Höchstens 50 Team-Zugänge');
+    const token = crypto.randomBytes(24).toString('base64url');
+    db.prepare("UPDATE team_invites SET expires_at = 0 WHERE company_id = ? AND email = ? AND used_at IS NULL").run(c.id, email);
+    db.prepare('INSERT INTO team_invites (token_hash, company_id, email, name, team_role, employee_id, invited_by, expires_at) VALUES (?,?,?,?,?,?,?,?)')
+      .run(shaHex(token), c.id, email, str(b.name, 'Name', { max: 120, required: false }), team_role, employee_id, req.user.id, Date.now() + 7 * 864e5);
+    audit(req.user.id, 'invite', 'team', c.id, `${email} (${team_role})`);
+    return { token, path: '#/team-einladung?t=' + token };
+  }));
+  app.delete('/api/my/team/invites/:id', need('betrieb'), h((req) => {
+    const c = requireCompany(req);
+    if (req.user.team_role !== 'inhaber') throw forbidden();
+    db.prepare('UPDATE team_invites SET expires_at = 0 WHERE id = ? AND company_id = ?').run(Number(req.params.id), c.id);
+    return { ok: true };
+  }));
+  app.put('/api/my/team/:userId', need('betrieb'), h((req) => {
+    const c = requireCompany(req);
+    if (req.user.team_role !== 'inhaber') throw forbidden();
+    const m = db.prepare('SELECT * FROM company_members WHERE user_id = ? AND company_id = ?').get(Number(req.params.userId), c.id);
+    if (!m) throw notFound();
+    const b = req.body || {};
+    const team_role = b.team_role === undefined ? m.team_role : oneOf(b.team_role, TEAM_ROLES, 'Rolle');
+    let employee_id = m.employee_id;
+    if (b.employee_id !== undefined) employee_id = b.employee_id === null || b.employee_id === '' ? null : ownEmployee(c, b.employee_id).id;
+    if (team_role === 'mitarbeiter' && !employee_id) throw bad('Bitte wähle den passenden Mitarbeiter aus deinem Team');
+    db.prepare('UPDATE company_members SET team_role = ?, employee_id = ? WHERE user_id = ?').run(team_role, employee_id, m.user_id);
+    audit(req.user.id, 'team_role', 'user', m.user_id, team_role);
+    return { ok: true };
+  }));
+  // Zugang entfernen: Mitgliedschaft weg, Konto gesperrt, alle Sitzungen beendet
+  app.delete('/api/my/team/:userId', need('betrieb'), h((req) => {
+    const c = requireCompany(req);
+    if (req.user.team_role !== 'inhaber') throw forbidden();
+    const m = db.prepare('SELECT * FROM company_members WHERE user_id = ? AND company_id = ?').get(Number(req.params.userId), c.id);
+    if (!m) throw notFound();
+    db.tx(() => {
+      db.prepare('DELETE FROM company_members WHERE user_id = ?').run(m.user_id);
+      db.prepare('UPDATE users SET locked = 1 WHERE id = ?').run(m.user_id);
+      db.prepare('DELETE FROM sessions WHERE user_id = ?').run(m.user_id);
+    });
+    audit(req.user.id, 'team_remove', 'user', m.user_id);
+    return { ok: true };
+  }));
+  // Einladung ansehen und annehmen (öffentlich, über den Link)
+  const inviteOf = (t) => {
+    const i = db.prepare('SELECT i.*, c.name AS company_name FROM team_invites i JOIN companies c ON c.id = i.company_id WHERE i.token_hash = ?').get(shaHex(String(t || '')));
+    if (!i || i.used_at || i.expires_at < Date.now()) throw new HttpError(404, 'Diese Einladung ist abgelaufen oder wurde schon benutzt. Bitte frag nach einem neuen Link.');
+    return i;
+  };
+  app.get('/api/team-invite/:token', h((req) => {
+    const i = inviteOf(req.params.token);
+    return { company: i.company_name || 'Dienstleister', email: i.email, name: i.name, team_role: i.team_role, role_label: TEAM_ROLES[i.team_role] };
+  }));
+  app.post('/api/team-invite/:token/accept', h((req, res) => {
+    throttle('reg:' + req.ip);
+    const i = inviteOf(req.params.token);
+    const b = req.body || {};
+    const name = str(b.name, 'Name', { max: 120 });
+    const password = str(b.password, 'Passwort', { min: 10, max: 200 });
+    const phone = str(b.phone, 'Telefonnummer', { max: 40, required: false });
+    if (!truthy(b.accept_terms)) throw bad('Bitte bestätige die Nutzungsbedingungen und die Datenschutzinformationen');
+    if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(i.email)) throw new HttpError(409, 'Mit dieser E-Mail gibt es schon ein Konto');
+    const uid = db.tx(() => {
+      const u = Number(db.prepare("INSERT INTO users (email, pw_hash, name, phone, role, role_chosen) VALUES (?,?,?,?,'betrieb',1)").run(i.email, auth.hashPassword(password), name, phone).lastInsertRowid);
+      db.prepare('INSERT INTO company_members (user_id, company_id, team_role, employee_id) VALUES (?,?,?,?)').run(u, i.company_id, i.team_role, i.employee_id);
+      db.prepare("UPDATE team_invites SET used_at = datetime('now') WHERE id = ?").run(i.id);
+      return u;
+    });
+    audit(uid, 'team_join', 'company', i.company_id, i.team_role);
+    const owner = db.prepare('SELECT user_id FROM companies WHERE id = ?').get(i.company_id);
+    notify(owner.user_id, 'team', `${name} ist jetzt im Team`, `Zugang als ${TEAM_ROLES[i.team_role]} angenommen.`, '#/team', false);
+    res.set('Set-Cookie', auth.cookieHeader(auth.createSession(db, uid), secureCookies));
+    return { ok: true };
+  }));
+
+  // ================= Office-Übersicht =================
+  const ACTION_LABEL = { create: 'hat erstellt', accept: 'Auftrag angenommen', report_done: 'hat Fertigstellung gemeldet', provider_payment: 'hat Zahlung bestätigt', assign_employee: 'hat Mitarbeiter zugeteilt', update_services: 'hat Leistungen geändert', invite: 'hat eingeladen', team_join: 'ist dem Team beigetreten', update: 'hat bearbeitet', cancel: 'hat storniert', dispute: 'hat ein Problem gemeldet' };
+  const ENTITY_LABEL = { offer: 'Angebot', order: 'Auftrag', employee: 'Mitarbeiter', calendar: 'Termin', company: 'Profil', custom_service: 'Leistung', request: 'Anfrage', team: 'Zugang' };
+  app.get('/api/my/office', need('betrieb'), h((req) => {
+    const c = requireCompany(req);
+    const money = ['inhaber', 'verwalter'].includes(req.user.team_role);
+    const members = teamMembers(c);
+    const ids = members.map((m) => m.id);
+    const activity = db.prepare(`SELECT a.user_id, a.action, a.entity, a.entity_id, a.detail, a.created_at, u.name FROM audit a JOIN users u ON u.id = a.user_id WHERE a.user_id IN (${ids.map(() => '?').join(',')}) AND a.action NOT IN ('login','register','choose_role') ORDER BY a.id DESC LIMIT 25`).all(...ids)
+      .map((a) => ({ ...a, text: a.action === 'invite' ? `hat ${a.detail.replace(/\s*\(.*\)$/, '')} eingeladen` : a.action === 'team_join' ? 'ist dem Team beigetreten' : `${ACTION_LABEL[a.action] || a.action}${ENTITY_LABEL[a.entity] ? ' · ' + ENTITY_LABEL[a.entity] + (a.entity_id ? ' #' + a.entity_id : '') : ''}`,
+        link: a.entity === 'order' && a.entity_id ? '#/auftrag/' + a.entity_id : a.entity === 'offer' ? '#/meine-angebote' : null }));
+    const active = db.prepare(`SELECT o.id, o.status, o.employee_id, o.scheduled_start, o.scheduled_end, o.provider_paid_cents, o.created_at, r.service, r.services, r.vehicle_make, r.vehicle_model, r.city, e.name AS employee_name, e.color AS employee_color
+      FROM orders o JOIN requests r ON r.id = o.request_id LEFT JOIN employees e ON e.id = o.employee_id WHERE o.company_id = ? AND o.status IN ('vergeben','in_bearbeitung','fertig_gemeldet','klaerung')`).all(c.id)
+      .map((o) => ({ ...o, label: `${servicesOf(o).map((k) => allServices()[k] || k).join(' + ')} · ${o.vehicle_make} ${o.vehicle_model}` }));
+    const openOffers = db.prepare("SELECT of.id, of.request_id, of.created_at, of.gross_cents, r.vehicle_make, r.vehicle_model FROM offers of JOIN requests r ON r.id = of.request_id WHERE of.company_id = ? AND of.status = 'offen' ORDER BY of.id").all(c.id);
+    const todos = [
+      { key: 'kein_termin', title: 'Aufträge ohne Termin', items: active.filter((o) => !o.scheduled_start && ['vergeben', 'in_bearbeitung'].includes(o.status)).map((o) => ({ label: o.label, link: '#/auftrag/' + o.id })) },
+      { key: 'kein_mitarbeiter', title: 'Aufträge ohne Mitarbeiter', items: active.filter((o) => !o.employee_id && ['vergeben', 'in_bearbeitung'].includes(o.status)).map((o) => ({ label: o.label, link: '#/auftrag/' + o.id })) },
+      { key: 'zahlung', title: 'Zahlung noch nicht bestätigt', items: active.filter((o) => o.status === 'fertig_gemeldet' && o.provider_paid_cents == null).map((o) => ({ label: o.label, link: '#/auftrag/' + o.id })) },
+      { key: 'angebote', title: 'Angebote warten auf Antwort', items: openOffers.map((o) => ({ label: `${o.vehicle_make} ${o.vehicle_model} · ${formatCents(o.gross_cents)}`, link: '#/job/' + o.request_id })) },
+      { key: 'klaerung', title: 'In Klärung', items: active.filter((o) => o.status === 'klaerung').map((o) => ({ label: o.label, link: '#/auftrag/' + o.id })) },
+    ];
+    // Plantafel: 7 Tage ab heute (Datum kommt vom Browser), Zeilen = Mitarbeiter
+    const start = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.start || '')) ? String(req.query.start) : new Date().toISOString().slice(0, 10);
+    const end = (() => { const d = new Date(start + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + 6); return d.toISOString().slice(0, 10); })();
+    const planned = db.prepare(`SELECT o.id, o.status, o.employee_id, o.scheduled_start, o.scheduled_end, r.service, r.services, r.vehicle_make, r.vehicle_model, r.city FROM orders o JOIN requests r ON r.id = o.request_id
+      WHERE o.company_id = ? AND o.status <> 'storniert' AND o.scheduled_start IS NOT NULL AND substr(o.scheduled_start,1,10) BETWEEN ? AND ? ORDER BY o.scheduled_start`).all(c.id, start, end)
+      .map((o) => ({ id: o.id, status: o.status, employee_id: o.employee_id, day: o.scheduled_start.slice(0, 10), from: o.scheduled_start.slice(11, 16), to: (o.scheduled_end || '').slice(11, 16), label: `${o.vehicle_make} ${o.vehicle_model}`, services: servicesOf(o), city: o.city }));
+    const blocks = db.prepare('SELECT id, employee_id, title, starts_at, ends_at FROM calendar_entries WHERE company_id = ? AND substr(starts_at,1,10) BETWEEN ? AND ?').all(c.id, start, end)
+      .map((b) => ({ id: b.id, employee_id: b.employee_id, day: b.starts_at.slice(0, 10), from: b.starts_at.slice(11, 16), to: b.ends_at.slice(11, 16), title: b.title }));
+    const employees = db.prepare('SELECT id, name, color FROM employees WHERE company_id = ? AND active = 1 ORDER BY name COLLATE NOCASE').all(c.id);
+    // Zahlen (letzte 30 Tage)
+    const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 19).replace('T', ' ');
+    const off30 = db.prepare('SELECT status FROM offers WHERE company_id = ? AND created_at >= ?').all(c.id, since);
+    const decided = off30.filter((o) => ['angenommen', 'abgelehnt'].includes(o.status));
+    const stats = {
+      offers_30: off30.length, accepted_30: off30.filter((o) => o.status === 'angenommen').length,
+      accept_rate: decided.length ? Math.round(off30.filter((o) => o.status === 'angenommen').length / decided.length * 100) : null,
+      active_orders: active.length, rating: ratingOf(c.id),
+      revenue_30_cents: money ? db.prepare("SELECT COALESCE(SUM(COALESCE(provider_paid_cents, customer_paid_cents, gross_cents)),0) AS s FROM orders WHERE company_id = ? AND status IN ('fertig_gemeldet','bestaetigt','abgeschlossen') AND COALESCE(done_reported_at, updated_at, created_at) >= ?").get(c.id, since).s : null,
+      pipeline_cents: money ? active.filter((o) => o.status !== 'fertig_gemeldet').reduce((s, o) => s + (db.prepare('SELECT gross_cents FROM orders WHERE id = ?').get(o.id).gross_cents), 0) : null,
+    };
+    return { members, activity, todos, plan: { start, end, employees, orders: planned, blocks }, stats, money };
+  }));
+
   // ================= Mitarbeiter (Dienstleister) =================
   const COLORS = ['#22C55E', '#3B82F6', '#F59E0B', '#A855F7', '#EF4444', '#14B8A6', '#EC4899', '#84CC16'];
   const ACTIVE_ORDER = "('vergeben','in_bearbeitung','fertig_gemeldet','klaerung')";
@@ -1348,6 +1536,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     db.prepare("UPDATE orders SET employee_id = ?, updated_at = datetime('now') WHERE id = ?").run(e ? e.id : null, o.id);
     if (e) {
       sysMsg(o.id, `${firstName(e.name)} kümmert sich um diesen Auftrag.`);
+      for (const m of db.prepare("SELECT user_id FROM company_members WHERE employee_id = ? AND team_role = 'mitarbeiter'").all(e.id)) notify(m.user_id, 'mitarbeiter', 'Dir wurde ein Auto zugeteilt', orderLabel(o), '#/auftrag/' + o.id, false);
       notify(o.customer_id, 'mitarbeiter', `${firstName(e.name)} kümmert sich um dein Auto`, `${companyName(o.company_id)} hat „${orderLabel(o)}“ ${firstName(e.name)} zugeteilt.`, '#/auftrag/' + o.id);
     }
     audit(req.user.id, 'assign_employee', 'order', o.id, e ? String(e.id) : 'none');
@@ -1399,6 +1588,10 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
       WHERE o.company_id = ? AND o.status IN ('vergeben','in_bearbeitung') AND o.scheduled_start IS NULL ORDER BY o.id`).all(c.id);
     const entries = db.prepare('SELECT ce.*, e.name AS employee_name, e.color AS employee_color FROM calendar_entries ce LEFT JOIN employees e ON e.id = ce.employee_id WHERE ce.company_id = ? AND substr(ce.starts_at,1,10) BETWEEN ? AND ? ORDER BY ce.starts_at').all(c.id, from, to);
     const team = db.prepare('SELECT id, name, color, active FROM employees WHERE company_id = ? ORDER BY active DESC, name COLLATE NOCASE').all(c.id);
+    if (req.user.team_role === 'mitarbeiter') {
+      const me = req.user.employee_id;
+      return { orders: orders.filter((o) => me && o.employee_id === me), entries: entries.filter((e) => !e.employee_id || e.employee_id === me), unscheduled: [], team: team.filter((t) => t.id === me) };
+    }
     return { orders, entries, unscheduled, team };
   }));
   app.post('/api/my/calendar', need('betrieb'), h((req) => {

@@ -895,3 +895,60 @@ test('Wunsch-Mitarbeiter: Kunde wählt beim Beauftragen, wird direkt zugeteilt; 
   assert.equal(cal.entries[0].employee_name, 'Kevin Schmidt');
   assert.equal(cal.team.length, 1);
 });
+
+test('Team-Zugänge: Einladung per Link, Rollen-Rechte, Mitarbeiter sieht nur eigene Autos, Office-Übersicht', async () => {
+  const chef = await provider();
+  const kunde = await register('kunde');
+  const kevin = (await chef.post('/api/my/employees', { name: 'Kevin Schmidt' })).body.id;
+  // Einladungen
+  const invB = await chef.post('/api/my/team/invites', { email: 'buero@team.test', name: 'Sandra', team_role: 'buero' });
+  assert.equal(invB.status, 200, JSON.stringify(invB.body));
+  assert.equal((await chef.post('/api/my/team/invites', { email: 'x@team.test', team_role: 'mitarbeiter' })).status, 400); // Mitarbeiter ohne Zuordnung
+  const invM = (await chef.post('/api/my/team/invites', { email: 'kevin@team.test', team_role: 'mitarbeiter', employee_id: kevin })).body;
+  const pub = (await client().get('/api/team-invite/' + invB.body.token)).body;
+  assert.equal(pub.team_role, 'buero');
+  const buero = client();
+  assert.equal((await buero.post(`/api/team-invite/${invB.body.token}/accept`, { name: 'Sandra Büro', password: 'sicheres-passwort', accept_terms: true })).status, 200);
+  assert.equal((await client().post(`/api/team-invite/${invB.body.token}/accept`, { name: 'X', password: 'sicheres-passwort', accept_terms: true })).status, 404); // nur einmal
+  const ma = client();
+  assert.equal((await ma.post(`/api/team-invite/${invM.token}/accept`, { name: 'Kevin S', password: 'sicheres-passwort', accept_terms: true })).status, 200);
+
+  // Büro: sieht denselben Betrieb, darf Angebote abgeben, aber keine Stammdaten/Umsatz/Team
+  const me = (await buero.get('/api/me')).body;
+  assert.equal(me.user.team_role, 'buero');
+  const { body: { id: rid } } = await kunde.post('/api/requests', REQ);
+  const off = await buero.post(`/api/requests/${rid}/offers`, OFFER);
+  assert.equal(off.status, 200, JSON.stringify(off.body));
+  assert.equal((await buero.put('/api/my/company', { name: 'Hack' })).status, 403);
+  assert.equal((await buero.get('/api/my/revenue')).status, 403);
+  assert.equal((await buero.post('/api/my/team/invites', { email: 'y@team.test', team_role: 'buero' })).status, 403);
+  // Kunde nimmt an → Büro bekommt Meldung mit
+  const oid = (await kunde.post(`/api/offers/${off.body.id}/accept`, { accept_terms: true, acknowledge_intermediary: true })).body.order_id;
+  assert.ok((await buero.get('/api/notifications')).body.items.some((n) => n.kind === 'angebot_angenommen'));
+
+  // Mitarbeiter: sieht Auftrag erst nach Zuteilung, darf keine Aufträge suchen
+  assert.equal((await ma.get('/api/orders/' + oid)).status, 404);
+  assert.equal((await ma.get('/api/my/orders')).body.orders.length, 0);
+  assert.equal((await ma.get('/api/jobs?stapel=1')).status, 403);
+  assert.equal((await buero.put(`/api/orders/${oid}/employee`, { employee_id: kevin })).status, 200);
+  assert.ok((await ma.get('/api/notifications')).body.items.some((n) => n.title.includes('zugeteilt')));
+  assert.equal((await ma.get('/api/orders/' + oid)).status, 200);
+  assert.equal((await ma.post(`/api/orders/${oid}/start`, {})).status, 200);
+  assert.equal((await ma.get('/api/my/orders')).body.orders.length, 1);
+
+  // Team-Liste mit Online-Status, Office-Übersicht
+  const team = (await chef.get('/api/my/team')).body;
+  assert.equal(team.members.length, 3);
+  assert.ok(team.members.every((m) => m.online));
+  const office = (await chef.get('/api/my/office')).body;
+  assert.equal(office.money, true);
+  assert.ok(office.activity.some((a) => a.name === 'Sandra Büro'));
+  assert.equal((await buero.get('/api/my/office')).body.money, false);
+  assert.equal((await buero.get('/api/my/office')).body.stats.revenue_30_cents, null);
+  assert.equal((await ma.get('/api/my/office')).status, 403);
+
+  // Zugang entfernen → abgemeldet
+  const bueroId = team.members.find((m) => m.team_role === 'buero').id;
+  assert.equal((await chef.del('/api/my/team/' + bueroId)).status, 200);
+  assert.equal((await buero.get('/api/my/orders')).status, 401);
+});
