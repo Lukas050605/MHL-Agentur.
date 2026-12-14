@@ -136,6 +136,34 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     return services;
   };
 
+  // ================= Benachrichtigungen =================
+  const notify = (userId, kind, title, body = '', link = '') => {
+    if (!userId) return;
+    db.prepare('INSERT INTO notifications (user_id, kind, title, body, link) VALUES (?,?,?,?,?)').run(userId, kind, title.slice(0, 160), String(body).slice(0, 400), link);
+  };
+  const companyUserId = (companyId) => db.prepare('SELECT user_id FROM companies WHERE id = ?').get(companyId)?.user_id;
+  const companyName = (companyId) => db.prepare('SELECT name FROM companies WHERE id = ?').get(companyId)?.name || 'Der Betrieb';
+  const reqTitle = (r) => { try { const l = JSON.parse(r.services || '[]'); const all = allServices(); return (l.length ? l : [r.service]).map((k) => all[k] || k).join(' + '); } catch { return 'Anfrage'; } };
+  // die jeweils andere Seite eines Auftrags
+  const otherSide = (o, user) => (user.role === 'kunde' ? companyUserId(o.company_id) : o.customer_id);
+  const orderLabel = (o) => { const r = db.prepare('SELECT service, services, vehicle_make, vehicle_model FROM requests WHERE id = ?').get(o.request_id); return r ? `${reqTitle(r)} · ${r.vehicle_make} ${r.vehicle_model}` : 'Auftrag'; };
+
+  app.get('/api/notifications', need(), h((req) => {
+    const items = db.prepare('SELECT id, kind, title, body, link, read_at, created_at FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 50').all(req.user.id);
+    const unread = db.prepare('SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL').get(req.user.id).n;
+    return { items: items.map((n) => ({ ...n, read: !!n.read_at })), unread };
+  }));
+  app.get('/api/notifications/count', need(), h((req) => {
+    const r = db.prepare('SELECT COUNT(*) AS n, MAX(id) AS last FROM notifications WHERE user_id = ? AND read_at IS NULL').get(req.user.id);
+    return { unread: r.n, last: r.last || 0 };
+  }));
+  app.post('/api/notifications/read', need(), h((req) => {
+    const id = (req.body || {}).id;
+    if (id === undefined || id === 'all') db.prepare("UPDATE notifications SET read_at = datetime('now') WHERE user_id = ? AND read_at IS NULL").run(req.user.id);
+    else db.prepare("UPDATE notifications SET read_at = datetime('now') WHERE user_id = ? AND id = ? AND read_at IS NULL").run(req.user.id, Number(id));
+    return { ok: true };
+  }));
+
   // ================= Auth =================
   app.post('/api/auth/register', h((req, res) => {
     throttle('reg:' + req.ip);
@@ -322,16 +350,21 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     const r = readRequest(req.body || {}, req.user.id);
     db.prepare(`UPDATE requests SET ${REQ_COLS.map((k) => k + ' = ?').join(', ')}, updated_at = datetime('now') WHERE id = ?`).run(...REQ_COLS.map((k) => r[k]), old.id);
     audit(req.user.id, 'update', 'request', old.id);
+    for (const of of db.prepare("SELECT DISTINCT company_id FROM offers WHERE request_id = ? AND status = 'offen'").all(old.id)) {
+      notify(companyUserId(of.company_id), 'anfrage_geaendert', 'Anfrage wurde geändert', `Der Kunde hat „${reqTitle(old)}“ geändert. Prüfe, ob dein Angebot noch passt.`, '#/job/' + old.id);
+    }
     return { ok: true };
   }));
 
   app.post('/api/requests/:id/withdraw', need('kunde'), h((req) => {
     const r = ownRequest(req);
     if (r.status !== 'offen' || orderOfRequest(r.id)) throw new HttpError(409, 'Ein vergebener Auftrag kann nicht zurückgezogen werden. Nutze „Stornieren“ im Auftrag.');
+    const affected = db.prepare("SELECT DISTINCT company_id FROM offers WHERE request_id = ? AND status = 'offen'").all(r.id);
     db.tx(() => {
       db.prepare("UPDATE requests SET status = 'zurueckgezogen', updated_at = datetime('now') WHERE id = ?").run(r.id);
       db.prepare("UPDATE offers SET status = 'abgelehnt' WHERE request_id = ? AND status = 'offen'").run(r.id);
     });
+    for (const a of affected) notify(companyUserId(a.company_id), 'anfrage_zurueckgezogen', 'Anfrage zurückgezogen', `Der Kunde hat „${reqTitle(r)}“ zurückgezogen. Dein Angebot ist damit erledigt.`, '#/meine-angebote');
     audit(req.user.id, 'withdraw', 'request', r.id);
     return { ok: true };
   }));
@@ -926,6 +959,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     strengths.forEach((x) => oneOf(x, C.STRENGTHS, 'Stärke'));
     db.prepare('INSERT INTO reviews (order_id, company_id, customer_id, stars, strengths, comment) VALUES (?,?,?,?,?,?)').run(o.id, o.company_id, req.user.id, stars, JSON.stringify(strengths), str(b.comment, 'Kommentar', { max: 1000, required: false }));
     audit(req.user.id, 'review', 'order', o.id, String(stars));
+    notify(companyUserId(o.company_id), 'bewertung', 'Neue Bewertung', `Du hast ${stars} von 5 Sternen für „${orderLabel(o)}“ bekommen.`, '#/auftritt?seite=bewertungen');
     return { ok: true };
   }));
 
@@ -972,6 +1006,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     const res = db.prepare(`INSERT INTO offers (request_id, company_id, scope, location, appointment, duration, travel_included, travel_note, extras, gross_cents, provider_vat_bp, net_cents, commission_bp, commission_cents, agency_vat_bp, commission_vat_cents)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(r.id, c.id, o.scope, location, o.appointment, o.duration, o.travel_included, o.travel_note, o.extras, k.grossCents, k.providerVatBp, k.netCents, k.commissionBp, k.commissionCents, k.agencyVatBp, k.commissionVatCents);
     audit(req.user.id, 'create', 'offer', Number(res.lastInsertRowid), formatCents(gross));
+    notify(r.customer_id, 'neues_angebot', 'Neues Angebot erhalten', `${c.name} bietet „${reqTitle(r)}“ für ${formatCents(gross)} an.`, '#/anfrage/' + r.id);
     return { id: Number(res.lastInsertRowid), calc: k };
   }));
 
@@ -981,6 +1016,8 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     if (!o) throw notFound();
     if (o.status !== 'offen') throw new HttpError(409, 'Nur offene Angebote können zurückgezogen werden');
     db.prepare("UPDATE offers SET status = 'zurueckgezogen' WHERE id = ?").run(o.id);
+    const rq = getRequest(o.request_id);
+    if (rq) notify(rq.customer_id, 'angebot_zurueckgezogen', 'Angebot zurückgezogen', `${c.name} hat das Angebot für „${reqTitle(rq)}“ zurückgezogen.`, '#/anfrage/' + rq.id);
     return { ok: true };
   }));
 
@@ -1005,7 +1042,10 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
         VALUES (?,?,?,?,?,?,?,?,?,'vergeben',datetime('now'))`).run(r.id, o.id, o.company_id, r.customer_id, o.gross_cents, o.net_cents, o.provider_vat_bp, o.commission_bp, o.agency_vat_bp);
       const orderId = Number(res.lastInsertRowid);
       db.prepare("UPDATE offers SET status = 'angenommen' WHERE id = ?").run(o.id);
+      const losers = db.prepare("SELECT company_id FROM offers WHERE request_id = ? AND id <> ? AND status = 'offen'").all(r.id, o.id);
       db.prepare("UPDATE offers SET status = 'abgelehnt' WHERE request_id = ? AND id <> ? AND status = 'offen'").run(r.id, o.id);
+      notify(companyUserId(o.company_id), 'angebot_angenommen', 'Dein Angebot wurde angenommen! 🎉', `Der Kunde hat dich für „${reqTitle(r)}“ (${formatCents(o.gross_cents)}) beauftragt. Die Kontaktdaten sind jetzt freigegeben. Trag den Termin ein.`, '#/auftrag/' + orderId);
+      for (const l of losers) notify(companyUserId(l.company_id), 'angebot_abgelehnt', 'Anderer Betrieb gewählt', `Für „${reqTitle(r)}“ hat sich der Kunde für ein anderes Angebot entschieden.`, '#/meine-angebote');
       db.prepare("UPDATE requests SET status = 'vergeben' WHERE id = ?").run(r.id);
       // voraussichtliche Provision – wird erst nach beidseitiger Bestätigung abrechenbar (nur wenn Provision gilt)
       if (o.commission_bp > 0) db.prepare("INSERT INTO commissions (order_id, company_id, net_cents, rate_bp, amount_cents, vat_bp, vat_cents, status) VALUES (?,?,?,?,?,?,?,'voraussichtlich')")
@@ -1101,6 +1141,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     if (o.status !== 'vergeben') throw new HttpError(409, 'Auftrag kann in diesem Status nicht begonnen werden');
     setOrderStatus(o, 'in_bearbeitung', { started_at: new Date().toISOString() });
     sysMsg(o.id, 'Der Betrieb hat mit der Arbeit begonnen.');
+    notify(o.customer_id, 'auftrag_begonnen', 'Arbeit hat begonnen', `${companyName(o.company_id)} hat mit „${orderLabel(o)}“ begonnen.`, '#/auftrag/' + o.id);
     return { ok: true };
   }));
 
@@ -1117,6 +1158,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
       evaluateConfirmations(o.id);
     });
     audit(req.user.id, 'report_done', 'order', o.id);
+    notify(o.customer_id, 'fertig_gemeldet', 'Auftrag fertig gemeldet', `${companyName(o.company_id)} hat „${orderLabel(o)}“ als erledigt gemeldet. Bitte Durchführung und Zahlung bestätigen.`, '#/auftrag/' + o.id);
     return { ok: true };
   }));
 
@@ -1129,6 +1171,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
       evaluateConfirmations(o.id);
     });
     audit(req.user.id, 'provider_payment', 'order', o.id);
+    notify(o.customer_id, 'zahlung_bestaetigt', 'Zahlung bestätigt', `${companyName(o.company_id)} hat den Zahlungseingang für „${orderLabel(o)}“ bestätigt.`, '#/auftrag/' + o.id);
     return { ok: true };
   }));
 
@@ -1143,6 +1186,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
       evaluateConfirmations(o.id);
     });
     audit(req.user.id, 'customer_confirm', 'order', o.id);
+    notify(companyUserId(o.company_id), 'kunde_bestaetigt', 'Kunde hat bestätigt', `Der Kunde hat Durchführung und Zahlung für „${orderLabel(o)}“ bestätigt.`, '#/auftrag/' + o.id);
     return { ok: true };
   }));
 
@@ -1152,6 +1196,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     const reason = str((req.body || {}).reason, 'Beschreibung des Problems', { min: 10, max: 1000 });
     db.tx(() => { setOrderStatus(o, 'klaerung', { dispute_reason: `${req.user.role === 'kunde' ? 'Kunde' : 'Betrieb'}: ${reason}` }); setCommission(o.id, 'klaerung', 'Auftrag in Klärung'); });
     audit(req.user.id, 'dispute', 'order', o.id, reason);
+    notify(otherSide(o, req.user), 'klaerung', 'Problem gemeldet', `Zu „${orderLabel(o)}“ wurde ein Problem gemeldet. Die Agentur klärt das.`, '#/auftrag/' + o.id);
     return { ok: true };
   }));
 
@@ -1161,6 +1206,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     const reason = str((req.body || {}).reason, 'Grund der Stornierung', { min: 3, max: 500 });
     db.tx(() => { setOrderStatus(o, 'storniert', { cancelled_at: new Date().toISOString(), cancelled_by: req.user.id, cancel_reason: reason }); setCommission(o.id, 'storniert', 'Auftrag storniert'); });
     audit(req.user.id, 'cancel', 'order', o.id, reason);
+    notify(otherSide(o, req.user), 'storniert', 'Auftrag storniert', `„${orderLabel(o)}“ wurde storniert. Grund: ${reason}`, '#/auftrag/' + o.id);
     return { ok: true };
   }));
 
@@ -1176,6 +1222,13 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     if (o.status === 'storniert') throw new HttpError(409, 'Der Auftrag ist storniert');
     const body = str((req.body || {}).body, 'Nachricht', { max: 2000 });
     db.prepare('INSERT INTO messages (order_id, sender_id, body) VALUES (?,?,?)').run(o.id, req.user.id, body);
+    // pro Auftrag nur eine ungelesene Nachrichten-Benachrichtigung, damit die Glocke nicht überläuft
+    const to = otherSide(o, req.user);
+    const link = '#/auftrag/' + o.id;
+    const from = req.user.role === 'kunde' ? 'Der Kunde' : companyName(o.company_id);
+    const open = db.prepare("SELECT id FROM notifications WHERE user_id = ? AND kind = 'nachricht' AND link = ? AND read_at IS NULL").get(to, link);
+    if (open) db.prepare("UPDATE notifications SET body = ?, created_at = datetime('now') WHERE id = ?").run(`${from}: ${body.slice(0, 140)}`, open.id);
+    else notify(to, 'nachricht', 'Neue Nachricht', `${from}: ${body.slice(0, 140)}`, link);
     return { ok: true };
   }));
   const sysMsg = (orderId, text) => db.prepare('INSERT INTO messages (order_id, sender_id, body, system) VALUES (?, NULL, ?, 1)').run(orderId, text);
@@ -1191,6 +1244,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     db.prepare("UPDATE orders SET scheduled_start = ?, scheduled_end = ?, updated_at = datetime('now') WHERE id = ?").run(start, end, o.id);
     const fmt = (x) => x.slice(8, 10) + '.' + x.slice(5, 7) + '.' + x.slice(0, 4) + ' ' + x.slice(11);
     sysMsg(o.id, `Termin ${o.scheduled_start ? 'geändert' : 'festgelegt'}: ${fmt(start)} bis ${fmt(end).slice(11)} Uhr`);
+    notify(o.customer_id, 'termin', o.scheduled_start ? 'Termin geändert' : 'Termin steht fest', `${companyName(o.company_id)}: ${fmt(start)} bis ${fmt(end).slice(11)} Uhr`, '#/auftrag/' + o.id);
     return { ok: true };
   }));
   app.get('/api/my/calendar', need('betrieb'), h((req) => {
@@ -1556,6 +1610,8 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
       db.prepare("UPDATE subscriptions SET status = 'beendet', ended_at = datetime('now') WHERE id = ?").run(sub.id);
     }
     audit(req.user.id, 'subscription_' + action, 'user', u.id, String(b.plan_key || ''));
+    if (action === 'start') notify(u.id, 'abo', 'Dein Abo ist freigeschaltet', 'Die Agentur hat dein MHL-Abo aktiviert.', u.role === 'partner' ? '#/partnerbereich' : '#/auftritt?seite=abo');
+    if (action === 'end') notify(u.id, 'abo', 'Dein Abo wurde beendet', 'Die Agentur hat dein MHL-Abo beendet.', '#/abos');
     return { ok: true };
   }));
   admin.get('/custom-services', h(() => {

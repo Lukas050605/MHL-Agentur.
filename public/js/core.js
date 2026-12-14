@@ -150,6 +150,7 @@ window.App = (() => {
         root.replaceChildren(el('div', { class: 'wrap page' }, A.errorBox(e, () => A.render())));
       }
       A.renderNav(path);
+      if (A.bell) A.bell.refresh();
       window.scrollTo(0, 0);
       root.focus({ preventScroll: true });
       return;
