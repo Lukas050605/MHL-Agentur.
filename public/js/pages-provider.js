@@ -531,8 +531,9 @@
         A.field('Straße und Hausnummer', A.input('street', c.street)), A.field('PLZ', A.input('plz', c.plz, { inputmode: 'numeric', maxlength: 5 })), A.field('Ort', A.input('city', c.city)),
         A.field('E-Mail für Aufträge', A.input('email', c.email, { type: 'email' })), A.field('Telefon', A.input('phone', c.phone, { type: 'tel' }))),
       el('p', { class: 'small muted' }, 'Anschrift, E-Mail und Telefon sind nicht öffentlich. Kunden sehen sie erst, wenn sie dich verbindlich beauftragen. Öffentlich sind Firmenname, Ort und PLZ-Bereich.'),
-      el('fieldset', {}, el('legend', {}, 'Angebotene Leistungen'), el('div', { class: 'chips' }, c.services.map((s) => el('span', { class: 'chip' }, A.label('services', s)))),
-        el('p', {}, el('a', { class: 'btn ghost sm', href: '#/leistungen' }, 'Leistungen gestalten'), ' ', el('span', { class: 'small muted' }, 'Auswählen, eigene Kategorien anlegen, Beschreibung, „ab“-Preis und Reihenfolge.'))),
+      el('fieldset', {}, el('legend', {}, 'Angebotene Leistungen'),
+        el('div', { class: 'choices' }, Object.entries({ ...A.serviceOptions(), ...Object.fromEntries(c.services.map((k) => [k, A.label('services', k)])) }).map(([k, v]) => el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'services', value: k, 'data-multi': '1', checked: c.services.includes(k) }), el('span', {}, v)))),
+        el('p', {}, el('a', { class: 'btn ghost sm', href: '#/leistungen' }, 'Leistungen gestalten'), ' ', el('span', { class: 'small muted' }, 'Eigene Kategorien anlegen, Beschreibung, „ab“-Preis und Reihenfolge.'))),
       el('fieldset', {}, el('legend', {}, 'Wo arbeitest du?'), A.checkbox('mobile', 'Mobil beim Kunden', c.mobile), radius, A.checkbox('workshop', 'Halle / Werkstatt vorhanden', c.workshop), wsBox),
       A.radios('vat_mode', { regel: 'Umsatzsteuerpflichtig (19 %)', klein: 'Kleinunternehmer (§ 19 UStG)' }, c.vat_mode, 'Umsatzsteuer', { regel: 'Deine Endpreise enthalten 19 % USt.', klein: 'Keine USt. auf deinen Rechnungen; Netto = Endpreis' }),
       A.field('Beschreibung des Betriebs', el('textarea', { name: 'description', maxlength: 3000 }, c.description)),
@@ -545,7 +546,10 @@
     form.addEventListener('change', sync); sync();
     form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
-      try { await A.api('PUT', '/api/my/company', A.formData(form)); await A.loadMe(); A.toast('Profil gespeichert'); A.render(); }
+      const f = A.formData(form);
+      // eigene Reihenfolge behalten: bisherige zuerst, neu angehakte hinten dran
+      f.services = [...c.services.filter((k) => f.services.includes(k)), ...f.services.filter((k) => !c.services.includes(k))];
+      try { await A.api('PUT', '/api/my/company', f); await A.loadMe(); A.toast('Profil gespeichert'); A.render(); }
       catch (e) { msg.replaceChildren(A.alert('err', e.message)); }
     });
 
