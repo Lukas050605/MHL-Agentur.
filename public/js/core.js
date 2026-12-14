@@ -176,7 +176,7 @@ window.App = (() => {
     if (A.me && !A.me.role_chosen) items.length = 0;
     if (role === 'kunde') items.push(link('#/start', 'Profi finden'), link('#/b2b', 'Für Firmen'), link('#/anfrage/neu', 'Neue Anfrage'), link('#/meine-anfragen', 'Meine Anfragen'), link('#/meine-auftraege', 'Meine Aufträge'), link('#/mein-profil', 'Mein Profil'));
     if (role === 'betrieb') {
-      const more = [['#/abos', 'Abos'], ['#/gemerkt', 'Gemerkt'], ['#/meine-angebote', 'Meine Angebote'], ['#/meine-auftraege', 'Meine Aufträge'], ['#/leistungen', 'Meine Leistungen'], ['#/profil', 'Stammdaten']];
+      const more = [['#/abos', 'Abos'], ['#/gemerkt', 'Gemerkt'], ['#/meine-angebote', 'Meine Angebote'], ['#/meine-auftraege', 'Meine Aufträge'], ['#/mitarbeiter', 'Mitarbeiter'], ['#/leistungen', 'Meine Leistungen'], ['#/profil', 'Stammdaten']];
       const inMore = more.some(([h]) => ('#' + path).startsWith(h));
       items.push(iconLink('#/kalender', 'Übersicht', 'home'), iconLink('#/auftraege', 'Aufträge', 'doc'), iconLink('#/auftritt', 'Mein Auftritt', 'user'),
         el('details', { class: 'nav-more' + (inMore ? ' active' : '') }, el('summary', {}, 'Mehr'),

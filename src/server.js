@@ -957,7 +957,8 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     const stars = intIn(b.stars, 'Sterne', 1, 5);
     const strengths = Array.isArray(b.strengths) ? [...new Set(b.strengths)] : [];
     strengths.forEach((x) => oneOf(x, C.STRENGTHS, 'Stärke'));
-    db.prepare('INSERT INTO reviews (order_id, company_id, customer_id, stars, strengths, comment) VALUES (?,?,?,?,?,?)').run(o.id, o.company_id, req.user.id, stars, JSON.stringify(strengths), str(b.comment, 'Kommentar', { max: 1000, required: false }));
+    const empStars = o.employee_id && b.employee_stars !== undefined && b.employee_stars !== null && b.employee_stars !== '' ? intIn(b.employee_stars, 'Sterne für den Mitarbeiter', 1, 5) : null;
+    db.prepare('INSERT INTO reviews (order_id, company_id, customer_id, stars, strengths, comment, employee_id, employee_stars) VALUES (?,?,?,?,?,?,?,?)').run(o.id, o.company_id, req.user.id, stars, JSON.stringify(strengths), str(b.comment, 'Kommentar', { max: 1000, required: false }), o.employee_id || null, empStars);
     audit(req.user.id, 'review', 'order', o.id, String(stars));
     notify(companyUserId(o.company_id), 'bewertung', 'Neue Bewertung', `Du hast ${stars} von 5 Sternen für „${orderLabel(o)}“ bekommen.`, '#/auftritt?seite=bewertungen');
     return { ok: true };
@@ -1123,7 +1124,11 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
       customer_contact: role === 'kunde' ? null : { name: cust.name, email: cust.email, phone: cust.phone, address: r.address_private, plz: r.plz, city: r.city },
     };
     if (role !== 'kunde') out.commission = commissionOf(o.id);
-    const rv = db.prepare('SELECT stars, strengths, comment, created_at FROM reviews WHERE order_id = ?').get(o.id);
+    const emp = o.employee_id ? db.prepare('SELECT id, name, role_title FROM employees WHERE id = ?').get(o.employee_id) : null;
+    // Kunden sehen nur den Vornamen des Mitarbeiters
+    out.employee = emp ? (role === 'kunde' ? { name: firstName(emp.name), role_title: emp.role_title } : emp) : null;
+    if (role === 'betrieb') out.employees = db.prepare('SELECT id, name, role_title FROM employees WHERE company_id = ? AND active = 1 ORDER BY name COLLATE NOCASE').all(o.company_id);
+    const rv = db.prepare('SELECT stars, strengths, comment, created_at, employee_stars FROM reviews WHERE order_id = ?').get(o.id);
     out.review = rv ? { ...rv, strengths: JSON.parse(rv.strengths) } : null;
     out.can_review = role === 'kunde' && !rv && ['bestaetigt', 'abgeschlossen'].includes(o.status);
     return out;
@@ -1132,8 +1137,8 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
   app.get('/api/my/orders', need('kunde', 'betrieb'), h((req) => {
     const rows = req.user.role === 'kunde'
       ? db.prepare('SELECT o.*, r.service, r.services, r.vehicle_make, r.vehicle_model, c.name AS company_name FROM orders o JOIN requests r ON r.id = o.request_id JOIN companies c ON c.id = o.company_id WHERE o.customer_id = ? ORDER BY o.id DESC').all(req.user.id)
-      : db.prepare('SELECT o.*, r.service, r.services, r.vehicle_make, r.vehicle_model, c.name AS company_name FROM orders o JOIN requests r ON r.id = o.request_id JOIN companies c ON c.id = o.company_id WHERE o.company_id = ? ORDER BY o.id DESC').all(requireCompany(req).id);
-    return { orders: rows.map((o) => ({ id: o.id, status: o.status, service: o.service, services: servicesOf(o), vehicle: `${o.vehicle_make} ${o.vehicle_model}`, company_name: o.company_name, gross_cents: o.gross_cents, created_at: o.created_at, commission: req.user.role === 'betrieb' ? commissionOf(o.id) : undefined })) };
+      : db.prepare('SELECT o.*, r.service, r.services, r.vehicle_make, r.vehicle_model, c.name AS company_name, e.name AS employee_name FROM orders o JOIN requests r ON r.id = o.request_id JOIN companies c ON c.id = o.company_id LEFT JOIN employees e ON e.id = o.employee_id WHERE o.company_id = ? ORDER BY o.id DESC').all(requireCompany(req).id);
+    return { orders: rows.map((o) => ({ id: o.id, status: o.status, employee_name: req.user.role === 'betrieb' ? o.employee_name || null : undefined, service: o.service, services: servicesOf(o), vehicle: `${o.vehicle_make} ${o.vehicle_model}`, company_name: o.company_name, gross_cents: o.gross_cents, created_at: o.created_at, commission: req.user.role === 'betrieb' ? commissionOf(o.id) : undefined })) };
   }));
 
   app.post('/api/orders/:id/start', need('betrieb'), h((req) => {
@@ -1232,6 +1237,87 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     return { ok: true };
   }));
   const sysMsg = (orderId, text) => db.prepare('INSERT INTO messages (order_id, sender_id, body, system) VALUES (?, NULL, ?, 1)').run(orderId, text);
+
+  // ================= Mitarbeiter (Dienstleister) =================
+  const COLORS = ['#22C55E', '#3B82F6', '#F59E0B', '#A855F7', '#EF4444', '#14B8A6', '#EC4899', '#84CC16'];
+  const ACTIVE_ORDER = "('vergeben','in_bearbeitung','fertig_gemeldet','klaerung')";
+  const firstName = (n) => String(n || '').trim().split(/\s+/)[0] || '';
+  const ownEmployee = (c, id) => {
+    const e = db.prepare('SELECT * FROM employees WHERE id = ? AND company_id = ?').get(Number(id), c.id);
+    if (!e) throw new HttpError(404, 'Mitarbeiter nicht gefunden');
+    return e;
+  };
+  const empRating = (id) => { const r = db.prepare('SELECT AVG(employee_stars) AS avg, COUNT(employee_stars) AS n FROM reviews WHERE employee_id = ? AND hidden = 0 AND employee_stars IS NOT NULL').get(id); return { avg: r.n ? Math.round(r.avg * 10) / 10 : null, count: r.n }; };
+  const teamOrder = (o) => ({ id: o.id, status: o.status, vehicle: `${o.vehicle_make} ${o.vehicle_model}`.trim(), services: servicesOf(o), city: o.city, scheduled_start: o.scheduled_start, scheduled_end: o.scheduled_end, appointment: o.appointment, location: o.location });
+  const empInput = (b) => ({
+    name: str(b.name, 'Name', { min: 2, max: 80 }),
+    role_title: str(b.role_title, 'Aufgabe / Rolle', { max: 60, required: false }),
+    phone: str(b.phone, 'Telefon', { max: 40, required: false }),
+  });
+
+  app.get('/api/my/employees', need('betrieb'), h((req) => {
+    const c = requireCompany(req);
+    const orders = db.prepare(`SELECT o.id, o.status, o.employee_id, o.scheduled_start, o.scheduled_end, r.service, r.services, r.vehicle_make, r.vehicle_model, r.city, of.appointment, of.location
+      FROM orders o JOIN requests r ON r.id = o.request_id JOIN offers of ON of.id = o.offer_id
+      WHERE o.company_id = ? AND o.status IN ${ACTIVE_ORDER} ORDER BY COALESCE(o.scheduled_start, '9999'), o.id`).all(c.id);
+    const done = db.prepare(`SELECT employee_id, COUNT(*) AS n FROM orders WHERE company_id = ? AND employee_id IS NOT NULL AND status IN ('bestaetigt','abgeschlossen') GROUP BY employee_id`).all(c.id);
+    const emps = db.prepare('SELECT * FROM employees WHERE company_id = ? ORDER BY active DESC, name COLLATE NOCASE').all(c.id);
+    return {
+      employees: emps.map((e) => ({ id: e.id, name: e.name, role_title: e.role_title, phone: e.phone, color: e.color, active: !!e.active,
+        rating: empRating(e.id), done: done.find((d) => d.employee_id === e.id)?.n || 0,
+        orders: orders.filter((o) => o.employee_id === e.id).map(teamOrder) })),
+      unassigned: orders.filter((o) => !o.employee_id).map(teamOrder),
+    };
+  }));
+  app.post('/api/my/employees', need('betrieb'), h((req) => {
+    const c = requireCompany(req);
+    const v = empInput(req.body || {});
+    const n = db.prepare('SELECT COUNT(*) AS n FROM employees WHERE company_id = ?').get(c.id).n;
+    if (n >= 50) throw bad('Höchstens 50 Mitarbeiter');
+    const r = db.prepare('INSERT INTO employees (company_id, name, role_title, phone, color) VALUES (?,?,?,?,?)').run(c.id, v.name, v.role_title, v.phone, COLORS[n % COLORS.length]);
+    audit(req.user.id, 'create', 'employee', Number(r.lastInsertRowid));
+    return { id: Number(r.lastInsertRowid) };
+  }));
+  app.put('/api/my/employees/:id', need('betrieb'), h((req) => {
+    const c = requireCompany(req);
+    const e = ownEmployee(c, req.params.id);
+    const b = req.body || {};
+    const v = empInput({ name: b.name ?? e.name, role_title: b.role_title ?? e.role_title, phone: b.phone ?? e.phone });
+    const active = b.active === undefined ? e.active : (truthy(b.active) ? 1 : 0);
+    db.prepare('UPDATE employees SET name = ?, role_title = ?, phone = ?, active = ? WHERE id = ?').run(v.name, v.role_title, v.phone, active, e.id);
+    if (!active) db.prepare(`UPDATE orders SET employee_id = NULL WHERE employee_id = ? AND status IN ${ACTIVE_ORDER}`).run(e.id);
+    audit(req.user.id, 'update', 'employee', e.id);
+    return { ok: true };
+  }));
+  // Entfernen: mit Verlauf (Aufträge/Bewertungen) nur deaktivieren, sonst löschen. Laufende Aufträge werden wieder frei.
+  app.delete('/api/my/employees/:id', need('betrieb'), h((req) => {
+    const c = requireCompany(req);
+    const e = ownEmployee(c, req.params.id);
+    db.prepare(`UPDATE orders SET employee_id = NULL WHERE employee_id = ? AND status IN ${ACTIVE_ORDER}`).run(e.id);
+    const history = db.prepare('SELECT 1 FROM orders WHERE employee_id = ? UNION SELECT 1 FROM reviews WHERE employee_id = ?').get(e.id, e.id);
+    if (history) db.prepare('UPDATE employees SET active = 0 WHERE id = ?').run(e.id);
+    else db.prepare('DELETE FROM employees WHERE id = ?').run(e.id);
+    audit(req.user.id, history ? 'deactivate' : 'delete', 'employee', e.id);
+    return { ok: true, archived: !!history };
+  }));
+  app.put('/api/orders/:id/employee', need('betrieb'), h((req) => {
+    const { o } = loadOrder(req);
+    if (!['vergeben', 'in_bearbeitung', 'fertig_gemeldet', 'klaerung'].includes(o.status)) throw new HttpError(409, 'In diesem Status kann kein Mitarbeiter mehr zugeteilt werden');
+    const raw = (req.body || {}).employee_id;
+    let e = null;
+    if (raw !== null && raw !== undefined && raw !== '') {
+      e = ownEmployee(companyById(o.company_id), raw);
+      if (!e.active) throw bad('Dieser Mitarbeiter ist nicht mehr aktiv');
+    }
+    if ((e ? e.id : null) === o.employee_id) return { ok: true };
+    db.prepare("UPDATE orders SET employee_id = ?, updated_at = datetime('now') WHERE id = ?").run(e ? e.id : null, o.id);
+    if (e) {
+      sysMsg(o.id, `${firstName(e.name)} kümmert sich um diesen Auftrag.`);
+      notify(o.customer_id, 'mitarbeiter', `${firstName(e.name)} kümmert sich um dein Auto`, `${companyName(o.company_id)} hat „${orderLabel(o)}“ ${firstName(e.name)} zugeteilt.`, '#/auftrag/' + o.id);
+    }
+    audit(req.user.id, 'assign_employee', 'order', o.id, e ? String(e.id) : 'none');
+    return { ok: true };
+  }));
 
   // ================= Termine & Kalender (Betrieb) =================
   const dt = (v, label) => { v = str(v, label, { max: 16 }); if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v) || isNaN(new Date(v))) throw bad(`${label}: Datum und Uhrzeit angeben`); return v; };

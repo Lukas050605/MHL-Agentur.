@@ -82,6 +82,7 @@
             el('p', {}, el('b', {}, 'Leistungsumfang: '), off.scope),
             off.extras ? el('p', {}, el('b', {}, 'Zusatzleistungen nur nach Absprache: '), off.extras) : null,
             o.refund_cents ? A.alert('info', `Erfasste Rückerstattung: ${A.eur(o.refund_cents)}`) : null),
+          A.employeeBox ? A.employeeBox(d) : null,
           A.orderExtras(d),
           el('div', { class: 'card stack' }, el('h2', {}, 'Bestätigungen'), confirmState),
           actions.length ? el('div', { class: 'stack' }, ...actions) : null,

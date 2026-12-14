@@ -1063,3 +1063,30 @@ input[type=time] { min-height: 48px; padding: 0 12px; border-radius: 10px; borde
 .nt-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--green); flex: none; margin-top: 6px; }
 html[data-theme=dark] .nt-item { border-color: var(--line-2); }
 html[data-theme=dark] .nt-item.unread { background: rgba(34,197,94,.12); }
+
+/* Mitarbeiter */
+.tm-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.tm-summary .card { display: grid; gap: 2px; padding: 14px 16px; }
+.tm-summary b { font-size: 26px; line-height: 1.1; }
+.tm-summary .card.warn { border-color: #F59E0B; }
+.tm-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); }
+.tm-avatar { width: 46px; height: 46px; border-radius: 50%; background: var(--green-dark); color: #fff; display: grid; place-items: center; font-weight: 800; flex: none; }
+.tm-card h3 { margin: 0; }
+.tm-head { align-items: flex-start; }
+.tm-stats { display: flex; gap: 16px; color: var(--ink-2); }
+.tm-orders { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.tm-order { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; flex-wrap: wrap; }
+.tm-car { font-size: 20px; }
+.tm-order-main { display: grid; gap: 1px; flex: 1 1 180px; min-width: 0; color: var(--ink); text-decoration: none; }
+.tm-order-main:hover b { text-decoration: underline; }
+.tm-order-side { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.tm-select { min-height: 40px; padding: 0 10px; border-radius: 10px; max-width: 180px; }
+.tm-open { border-color: #F59E0B; }
+.tm-former { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 8px; }
+.tm-who { align-items: center; gap: 12px; }
+.tm-fab { position: fixed; right: 20px; bottom: 20px; z-index: 20; width: 60px; height: 60px; border-radius: 50%; border: 0; background: var(--green); color: #fff; font-size: 34px; line-height: 1; font-weight: 700; cursor: pointer; box-shadow: 0 10px 26px rgba(0,0,0,.3); display: grid; place-items: center; }
+.tm-fab:hover { transform: scale(1.06); }
+.tm-fab:focus-visible { outline: 3px solid var(--green); outline-offset: 3px; }
+html[data-theme=dark] .tm-order { border-color: var(--line-2); }
+html[data-theme=dark] .tm-select { background: #0F1619; color: var(--ink); border: 1px solid var(--line-2); }
+@media (max-width: 520px) { .tm-summary b { font-size: 22px; } }

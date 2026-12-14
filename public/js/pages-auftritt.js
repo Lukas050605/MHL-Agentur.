@@ -287,7 +287,8 @@
 
   // ---------- Bewertung im Auftrag (Kunde) ----------
   A.reviewBox = (d) => {
-    if (d.review) return el('div', { class: 'card stack' }, el('h3', {}, 'Deine Bewertung'), A.reviewList([d.review]));
+    if (d.review) return el('div', { class: 'card stack' }, el('h3', {}, 'Deine Bewertung'), A.reviewList([d.review]),
+      d.review.employee_stars && d.employee ? el('p', { class: 'small' }, `${d.employee.name}: `, A.stars(d.review.employee_stars), ` ${d.review.employee_stars} / 5`) : null);
     if (!d.can_review) return null;
     const m = A.meta, msg = el('div');
     const form = el('form', { class: 'card stack', novalidate: true },
@@ -295,6 +296,8 @@
       el('p', { class: 'small muted' }, 'Deine Bewertung erscheint ohne deinen Namen im Profil des Betriebs. Sie hilft anderen Kunden bei der Wahl.'),
       el('fieldset', { class: 'star-input' }, el('legend', {}, 'Sterne'),
         [5, 4, 3, 2, 1].map((n) => [el('input', { type: 'radio', name: 'stars', value: String(n), id: 'star' + n }), el('label', { for: 'star' + n, title: n + ' Sterne' }, '★', el('span', { class: 'sr' }, n + (n === 1 ? ' Stern' : ' Sterne')))])),
+      d.employee ? el('fieldset', { class: 'star-input' }, el('legend', {}, `Wie war die Arbeit von ${d.employee.name}?`, el('span', { class: 'legend-hint' }, ' (optional)')),
+        [5, 4, 3, 2, 1].map((n) => [el('input', { type: 'radio', name: 'employee_stars', value: String(n), id: 'estar' + n }), el('label', { for: 'estar' + n, title: n + ' Sterne' }, '★', el('span', { class: 'sr' }, n + (n === 1 ? ' Stern' : ' Sterne')))])) : null,
       A.checks('strengths', m.strengths, [], 'Was war besonders gut?', '(optional, mehrere möglich)'),
       A.field('Kommentar (optional)', el('textarea', { name: 'comment', maxlength: 1000 }), 'Bitte keine Namen oder Kontaktdaten.'),
       msg, el('button', { class: 'btn primary', type: 'submit' }, 'Bewertung abgeben'));
@@ -302,7 +305,7 @@
       ev.preventDefault();
       const f = A.formData(form);
       if (!f.stars) { msg.replaceChildren(A.alert('err', 'Bitte 1 bis 5 Sterne wählen.')); return; }
-      try { await A.post(`/api/orders/${d.order.id}/review`, { stars: Number(f.stars), strengths: f.strengths || [], comment: f.comment }); A.toast('Danke für deine Bewertung!'); A.render(); }
+      try { await A.post(`/api/orders/${d.order.id}/review`, { stars: Number(f.stars), employee_stars: f.employee_stars ? Number(f.employee_stars) : undefined, strengths: f.strengths || [], comment: f.comment }); A.toast('Danke für deine Bewertung!'); A.render(); }
       catch (e) { msg.replaceChildren(A.alert('err', e.message)); }
     });
     return form;
