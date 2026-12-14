@@ -97,12 +97,13 @@
   // Im Auftrag: Betrieb teilt zu, Kunde sieht, wer kommt
   A.employeeBox = (d) => {
     const o = d.order;
+    const wishLine = d.wish_employee ? el('p', { class: 'small wish-note' }, '⭐ Wunsch des Kunden: ', el('b', {}, d.wish_employee.name)) : null;
     if (d.role === 'kunde') return d.employee ? el('div', { class: 'card row tm-who' }, el('span', { class: 'tm-avatar', 'aria-hidden': 'true' }, A.initials(d.employee.name)),
       el('div', {}, el('span', { class: 'small muted' }, 'Kümmert sich um dein Auto'), el('br'), el('b', {}, d.employee.name), d.employee.role_title ? el('span', { class: 'small muted' }, ' · ' + d.employee.role_title) : null)) : null;
     if (d.role !== 'betrieb') return d.employee ? el('p', { class: 'small' }, 'Mitarbeiter: ', d.employee.name) : null;
     const editable = ['vergeben', 'in_bearbeitung', 'fertig_gemeldet', 'klaerung'].includes(o.status);
     if (!editable) return d.employee ? el('div', { class: 'card' }, el('span', { class: 'small muted' }, 'Ausgeführt von '), el('b', {}, d.employee.name)) : null;
-    return el('div', { class: 'card stack' }, el('h3', {}, 'Mitarbeiter'),
+    return el('div', { class: 'card stack' }, el('h3', {}, 'Mitarbeiter'), wishLine,
       (d.employees || []).length
         ? el('div', { class: 'row' }, assignSelect(o, d.employees, d.employee ? d.employee.id : null), el('a', { class: 'small', href: '#/mitarbeiter' }, 'Team ansehen'))
         : el('p', { class: 'small muted' }, 'Noch keine Mitarbeiter angelegt. ', el('a', { href: '#/mitarbeiter' }, 'Mitarbeiter hinzufügen')));

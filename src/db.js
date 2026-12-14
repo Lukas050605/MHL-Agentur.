@@ -400,6 +400,9 @@ function openDb(dataDir) {
   addCol('orders', 'employee_id', 'INTEGER REFERENCES employees(id) ON DELETE SET NULL');
   addCol('reviews', 'employee_id', 'INTEGER REFERENCES employees(id) ON DELETE SET NULL');
   addCol('reviews', 'employee_stars', 'INTEGER');
+  // Wunsch-Mitarbeiter des Kunden; Kalendereinträge (z. B. Urlaub) je Mitarbeiter
+  addCol('orders', 'wish_employee_id', 'INTEGER REFERENCES employees(id) ON DELETE SET NULL');
+  addCol('calendar_entries', 'employee_id', 'INTEGER REFERENCES employees(id) ON DELETE SET NULL');
 
   db.tx = (fn) => {
     db.exec('BEGIN IMMEDIATE');

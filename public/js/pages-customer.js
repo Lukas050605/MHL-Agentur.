@@ -325,6 +325,7 @@
 
     const acceptDialog = (o) => {
       const msg = el('div');
+      const team = (o.company && o.company.team) || [];
       const c1 = el('input', { type: 'checkbox' }), c2 = el('input', { type: 'checkbox' });
       const d = A.dialog('Verbindlich beauftragen', [
         el('div', { class: 'calc' },
@@ -333,11 +334,17 @@
           el('div', {}, el('span', {}, 'Termin / Zeitfenster'), el('b', {}, o.appointment)),
           el('div', { class: 'sum' }, el('span', {}, 'Vollständiger Preis'), el('span', {}, A.eur(o.gross_cents)))),
         el('p', {}, el('b', {}, 'Leistungsumfang: '), o.scope),
+        team.length ? el('fieldset', { class: 'wish' }, el('legend', {}, 'Wunsch-Mitarbeiter', el('span', { class: 'legend-hint' }, ' (optional)')),
+          el('p', { class: 'small muted' }, `Hast du bei ${o.company.name} jemanden, der dein Auto machen soll? Der Betrieb sieht deinen Wunsch und teilt ihn direkt zu.`),
+          el('div', { class: 'wish-list' },
+            el('label', { class: 'wish-opt' }, el('input', { type: 'radio', name: 'wish', value: '', checked: true }), el('span', { class: 'wish-av any', 'aria-hidden': 'true' }, '★'), el('span', {}, el('b', {}, 'Egal'), el('span', { class: 'small muted' }, 'Wer gerade Zeit hat'))),
+            team.map((m) => el('label', { class: 'wish-opt' }, el('input', { type: 'radio', name: 'wish', value: String(m.id) }), el('span', { class: 'wish-av', 'aria-hidden': 'true' }, A.initials(m.name)),
+              el('span', {}, el('b', {}, m.name), el('span', { class: 'small muted' }, [m.role_title, m.rating && m.rating.count ? `★ ${String(m.rating.avg).replace('.', ',')} (${m.rating.count})` : null].filter(Boolean).join(' · ') || 'Mitarbeiter')))))) : null,
         el('label', { class: 'check' }, c1, el('span', {}, `Mir ist bewusst: Mit der Beauftragung schließe ich einen Vertrag direkt mit ${o.company.name}. Die MHL Agentur vermittelt nur und wird nicht Vertragspartner.`)),
         el('label', { class: 'check' }, c2, el('span', {}, 'Ich habe Preis, Leistungsumfang und Termin geprüft. Ich bezahle direkt beim Betrieb. Für mich fällt keine Vermittlungsgebühr an. Meine Kontaktdaten werden dafür an diesen Betrieb weitergegeben. ', el('a', { href: '#/rechtliches/verbraucherinformationen', target: '_blank' }, 'Verbraucherinformationen'))),
         msg,
         el('div', { class: 'row' },
-          el('button', { class: 'btn primary', onclick: async () => { try { const res = await A.post(`/api/offers/${o.id}/accept`, { acknowledge_intermediary: c1.checked, accept_terms: c2.checked }); d.close(); A.go('#/auftrag/' + res.order_id); } catch (e) { msg.replaceChildren(A.alert('err', e.message)); } } }, 'Jetzt verbindlich beauftragen'),
+          el('button', { class: 'btn primary', onclick: async () => { try { const res = await A.post(`/api/offers/${o.id}/accept`, { acknowledge_intermediary: c1.checked, accept_terms: c2.checked, wish_employee_id: (d.querySelector('input[name=wish]:checked') || {}).value || undefined }); d.close(); A.go('#/auftrag/' + res.order_id); } catch (e) { msg.replaceChildren(A.alert('err', e.message)); } } }, 'Jetzt verbindlich beauftragen'),
           el('button', { class: 'btn ghost', onclick: () => d.close() }, 'Abbrechen'))]);
     };
 
