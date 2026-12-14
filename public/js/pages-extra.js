@@ -112,7 +112,9 @@
     let dir = '';
     try { const prev = sessionStorage.getItem('mhl_cal_ym'); if (prev && prev !== ym) dir = prev < ym ? 'next' : 'prev'; sessionStorage.setItem('mhl_cal_ym', ym); } catch { /* egal */ }
     const byDay = {};
-    for (const o of orders) (byDay[o.scheduled_start.slice(0, 10)] ||= []).push({ kind: 'order', start: o.scheduled_start, end: o.scheduled_end, title: `${A.serviceText(o)} · ${o.vehicle_make} ${o.vehicle_model}`, sub: `${o.location === 'mobil' ? 'Mobil' : 'Im Betrieb'} · ${o.city} · ${A.label('requestStatus', o.status)}`, href: '#/auftrag/' + o.id });
+    // Erledigte und stornierte Aufträge bleiben zum Nachvollziehen im Kalender, aber ausgegraut
+    const stateOf = (s) => (['bestaetigt', 'abgeschlossen'].includes(s) ? 'done' : s === 'storniert' ? 'cancelled' : '');
+    for (const o of orders) (byDay[o.scheduled_start.slice(0, 10)] ||= []).push({ kind: 'order', state: stateOf(o.status), status: o.status, start: o.scheduled_start, end: o.scheduled_end, title: `${A.serviceText(o)} · ${o.vehicle_make} ${o.vehicle_model}`, sub: `${o.location === 'mobil' ? 'Mobil' : 'Im Betrieb'} · ${o.city} · ${A.label('requestStatus', o.status)}`, href: '#/auftrag/' + o.id });
     for (const e of entries) (byDay[e.starts_at.slice(0, 10)] ||= []).push({ kind: 'entry', start: e.starts_at, end: e.ends_at, title: e.title, sub: e.note, id: e.id });
 
     // Monatsraster (Mo–So)
@@ -125,17 +127,17 @@
       const items = (byDay[key] || []).sort((a, b) => a.start.localeCompare(b.start));
       const wd = (lead + day - 1) % 7;
       const cell = el('div', { class: 'cal-cell' + (key === today ? ' today' : '') + (key < today ? ' past' : '') + (wd >= 5 ? ' weekend' : '') + (items.length ? ' busy' : '') },
-        el('div', { class: 'cal-day' }, el('span', {}, day), items.length ? el('span', { class: 'cal-dots', 'aria-label': `${items.length} Termin${items.length === 1 ? '' : 'e'}` }, items.slice(0, 3).map((it) => el('i', { class: it.kind }))) : null),
-        items.map((it) => it.href ? el('a', { class: 'cal-item order', href: it.href }, it.start.slice(11, 16), ' ', it.title) : el('span', { class: 'cal-item entry' }, it.start.slice(11, 16), ' ', it.title)));
+        el('div', { class: 'cal-day' }, el('span', {}, day), items.length ? el('span', { class: 'cal-dots', 'aria-label': `${items.length} Termin${items.length === 1 ? '' : 'e'}` }, items.slice(0, 3).map((it) => el('i', { class: it.kind + (it.state ? ' ' + it.state : '') }))) : null),
+        items.map((it) => it.href ? el('a', { class: 'cal-item order' + (it.state ? ' ' + it.state : ''), href: it.href, title: A.label('requestStatus', it.status) }, it.state === 'done' ? '✓ ' : it.state === 'cancelled' ? '✕ ' : '', it.start.slice(11, 16), ' ', it.title) : el('span', { class: 'cal-item entry' }, it.start.slice(11, 16), ' ', it.title)));
       cell.style.setProperty('--i', String(lead + day - 1)); // Reihenfolge fürs Einploppen (CSSOM, CSP-konform)
       cells.push(cell);
     }
     // Liste (gut lesbar am Handy)
     const days = Object.keys(byDay).sort();
     const agenda = days.length ? days.map((k) => el('div', { class: 'card stack' }, el('h3', {}, new Date(k + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: 'long' })),
-      byDay[k].sort((a, b) => a.start.localeCompare(b.start)).map((it) => el('div', { class: 'row between agenda-item' },
+      byDay[k].sort((a, b) => a.start.localeCompare(b.start)).map((it) => el('div', { class: 'row between agenda-item' + (it.state ? ' ' + it.state : '') },
         el('div', {}, el('b', {}, `${it.start.slice(11, 16)}–${it.end.slice(11, 16)} `), it.href ? el('a', { href: it.href }, it.title) : it.title, it.sub ? el('div', { class: 'small muted' }, it.sub) : null),
-        it.kind === 'entry' ? el('button', { class: 'link small', onclick: async () => { if (confirm('Eintrag löschen?')) { await A.api('DELETE', '/api/my/calendar/' + it.id); A.render(); } } }, 'löschen') : el('span', { class: 'chip green' }, 'Auftrag')))))
+        it.kind === 'entry' ? el('button', { class: 'link small', onclick: async () => { if (confirm('Eintrag löschen?')) { await A.api('DELETE', '/api/my/calendar/' + it.id); A.render(); } } }, 'löschen') : el('span', { class: 'chip ' + (it.state === 'done' ? '' : it.state === 'cancelled' ? 'err' : 'green') }, it.state ? (it.state === 'done' ? '✓ ' : '') + A.label('requestStatus', it.status) : 'Auftrag')))))
       : [el('div', { class: 'card empty' }, el('p', { class: 'muted' }, 'Keine Termine in diesem Monat.'))];
 
     const em = el('div');
@@ -154,7 +156,7 @@
     const hello = h < 11 ? 'Guten Morgen' : h < 18 ? 'Hallo' : 'Guten Abend';
     const firstName = (A.me.name || '').split(' ')[0];
     const nextItems = [
-      ...upcoming.orders.map((o) => ({ kind: 'order', start: o.scheduled_start, end: o.scheduled_end, title: A.serviceText(o), sub: `${o.vehicle_make} ${o.vehicle_model} · ${o.location === 'mobil' ? 'Mobil' : 'Halle'} · ${o.city}`, href: '#/auftrag/' + o.id })),
+      ...upcoming.orders.filter((o) => !stateOf(o.status)).map((o) => ({ kind: 'order', start: o.scheduled_start, end: o.scheduled_end, title: A.serviceText(o), sub: `${o.vehicle_make} ${o.vehicle_model} · ${o.location === 'mobil' ? 'Mobil' : 'Halle'} · ${o.city}`, href: '#/auftrag/' + o.id })),
       ...upcoming.entries.map((e) => ({ kind: 'entry', start: e.starts_at, end: e.ends_at, title: e.title, sub: e.note })),
     ].filter((x) => x.end.replace('T', ' ') >= isoDay(now) + ' ' + `${pad(now.getHours())}:${pad(now.getMinutes())}`).sort((x1, x2) => x1.start.localeCompare(x2.start));
     const nextOrder = nextItems.find((x) => x.kind === 'order');

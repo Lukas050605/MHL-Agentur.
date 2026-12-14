@@ -1090,3 +1090,17 @@ html[data-theme=dark] .nt-item.unread { background: rgba(34,197,94,.12); }
 html[data-theme=dark] .tm-order { border-color: var(--line-2); }
 html[data-theme=dark] .tm-select { background: #0F1619; color: var(--ink); border: 1px solid var(--line-2); }
 @media (max-width: 520px) { .tm-summary b { font-size: 22px; } }
+
+/* Kalender: erledigte/stornierte Aufträge bleiben sichtbar, aber ausgegraut */
+.cal-item.order.done, .cal-item.order.cancelled { background: transparent; color: var(--ink-2); border: 1px dashed var(--line); opacity: .75; }
+.cal-item.order.cancelled { text-decoration: line-through; }
+.cal-dots i.done, .cal-dots i.cancelled { background: #8A949C; opacity: .6; }
+.agenda-item.done, .agenda-item.cancelled { opacity: .6; }
+.agenda-item.cancelled a { text-decoration: line-through; }
+html[data-theme=dark] .cal-item.order.done, html[data-theme=dark] .cal-item.order.cancelled { border-color: var(--line-2); color: #9AA5A0; }
+
+/* Dunkles Design: farbige Chips behalten ihre Farbe (Fortschritt im Auftrag war sonst überall grau) */
+html[data-theme=dark] .chip.green { background: rgba(61,220,132,.16); color: #7BE8A9; }
+html[data-theme=dark] .chip.warn { background: rgba(245,158,11,.16); color: #F7C66B; }
+html[data-theme=dark] .chip.err { background: rgba(229,72,77,.16); color: #F59A9D; }
+html[data-theme=dark] .chip.blue { background: rgba(59,130,246,.18); color: #9CC3FF; }

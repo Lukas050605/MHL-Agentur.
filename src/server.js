@@ -1361,7 +1361,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     const to = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.to)) ? String(req.query.to) : '9999-12-31';
     const orders = db.prepare(`SELECT o.id, o.status, o.scheduled_start, o.scheduled_end, r.service, r.services, r.city, r.plz, r.vehicle_make, r.vehicle_model, of.location
       FROM orders o JOIN requests r ON r.id = o.request_id JOIN offers of ON of.id = o.offer_id
-      WHERE o.company_id = ? AND o.status NOT IN ('storniert') AND o.scheduled_start IS NOT NULL AND substr(o.scheduled_start,1,10) BETWEEN ? AND ? ORDER BY o.scheduled_start`).all(c.id, from, to);
+      WHERE o.company_id = ? AND o.scheduled_start IS NOT NULL AND substr(o.scheduled_start,1,10) BETWEEN ? AND ? ORDER BY o.scheduled_start`).all(c.id, from, to);
     const unscheduled = db.prepare(`SELECT o.id, o.status, r.service, r.services, r.city, of.appointment FROM orders o JOIN requests r ON r.id = o.request_id JOIN offers of ON of.id = o.offer_id
       WHERE o.company_id = ? AND o.status IN ('vergeben','in_bearbeitung') AND o.scheduled_start IS NULL ORDER BY o.id`).all(c.id);
     const entries = db.prepare('SELECT * FROM calendar_entries WHERE company_id = ? AND substr(starts_at,1,10) BETWEEN ? AND ? ORDER BY starts_at').all(c.id, from, to);

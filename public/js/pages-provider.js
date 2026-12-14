@@ -239,7 +239,7 @@
     const job = el('div', { class: 'tp-job', role: 'button', tabindex: '0', 'aria-label': 'Diesen Auftrag auf einen Tag ziehen' }, '⠿ ', el('b', {}, title), el('span', { class: 'small' }, ' auf einen Tag ziehen'));
 
     const itemsOn = (day) => [
-      ...busy.orders.filter((o) => (o.scheduled_start || '').slice(0, 10) === day).map((o) => ({ t: (o.scheduled_start || '').slice(11, 16), label: 'Auftrag: ' + A.serviceText(o) })),
+      ...busy.orders.filter((o) => o.status !== 'storniert' && (o.scheduled_start || '').slice(0, 10) === day).map((o) => ({ t: (o.scheduled_start || '').slice(11, 16), label: 'Auftrag: ' + A.serviceText(o) })),
       ...busy.entries.filter((e) => (e.starts_at || '').slice(0, 10) === day).map((e) => ({ t: (e.starts_at || '').slice(11, 16), label: e.title })),
     ].sort((a, b) => a.t.localeCompare(b.t));
 
