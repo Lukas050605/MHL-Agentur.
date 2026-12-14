@@ -665,3 +665,67 @@ test('Abo-Modell: Provision aus, drei Abos, Abo-Anfrage durch Dienstleister', as
     assert.equal((await client().get('/api/meta')).body.commissionEnabled, true);
   } finally { db.prepare("UPDATE settings SET value = '1' WHERE key = 'commission_enabled'").run(); }
 });
+
+test('Eigene Leistungen: Kategorien anlegen (sofort für alle), Beschreibung, „ab“-Preis, Reihenfolge, Verwaltung blendet aus', async () => {
+  const p = await provider();
+  // Kategorie anlegen → sofort in meta
+  const a = await p.post('/api/services/custom', { label: 'ozonbehandlung', area: 'pflege' });
+  assert.equal(a.status, 200, JSON.stringify(a.body));
+  assert.equal(a.body.label, 'Ozonbehandlung');
+  assert.equal(a.body.existed, false);
+  const meta = (await client().get('/api/meta')).body;
+  assert.equal(meta.services[a.body.key], 'Ozonbehandlung');
+  // gleiche Bezeichnung (anders geschrieben) → keine Doppelung; Standard-Bezeichnung → Standard-Schlüssel
+  const p2 = await provider();
+  assert.equal((await p2.post('/api/services/custom', { label: ' OZON-Behandlung ', area: 'pflege' })).body.key, a.body.key);
+  assert.equal((await p2.post('/api/services/custom', { label: 'Innenreinigung', area: 'pflege' })).body.key, 'innen');
+  assert.equal((await p2.post('/api/services/custom', { label: 'https://spam.de', area: 'pflege' })).status, 400);
+  // Kunde kann nur angemeldete Betriebe anlegen lassen
+  const k = await register('kunde');
+  assert.equal((await k.post('/api/services/custom', { label: 'Test', area: 'pflege' })).status, 403);
+
+  // Leistungen gestalten: Reihenfolge, Beschreibung, Preis
+  const lackX = (await p.post('/api/services/custom', { label: 'Felgenreparatur', area: 'lack' })).body.key;
+  let r = await p.put('/api/my/services', { items: [{ key: a.body.key, desc: 'Gegen Rauch- und Tiergeruch', price: '49,90' }, { key: 'innen', desc: '', price: '' }, { key: 'lack' }, { key: lackX, price: '120' }] });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const mine = (await p.get('/api/my/services')).body;
+  assert.deepEqual(mine.services, [a.body.key, 'innen', 'lack', lackX]);
+  assert.deepEqual(mine.details[a.body.key], { desc: 'Gegen Rauch- und Tiergeruch', price_cents: 4990 });
+  assert.equal(mine.details.innen, undefined);
+  assert.equal((await p.put('/api/my/services', { items: [{ key: 'gibtsnicht' }] })).status, 400);
+  assert.equal((await p.put('/api/my/services', { items: [{ key: 'innen', price: '-5' }] })).status, 400);
+  // Stammdaten speichern ohne services lässt die Leistungen unverändert
+  const comp = (await p.get('/api/my/company')).body.company;
+  r = await p.put('/api/my/company', { name: comp.name, contact_person: comp.contact_person, street: comp.street, plz: comp.plz, city: comp.city, email: comp.email, phone: comp.phone, mobile: comp.mobile, mobile_radius_km: String(comp.mobile_radius_km ?? 30), workshop: comp.workshop, vat_mode: comp.vat_mode });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual((await p.get('/api/my/services')).body.services, [a.body.key, 'innen', 'lack', lackX]);
+  // öffentliches Profil zeigt Beschreibung und Preis
+  const pub = (await client().get('/api/companies/' + comp.id)).body.company;
+  assert.equal(pub.service_details[a.body.key].price_cents, 4990);
+
+  // Kunde fragt die eigene Kategorie an; Lack-Kategorie nur im Lack-Bereich, „lack“ bleibt Hauptleistung
+  r = await k.post('/api/requests', { ...REQ, service: undefined, services: ['innen', a.body.key] });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal((await k.post('/api/requests', { ...REQ, service: undefined, services: [lackX] })).status, 400);
+  r = await k.post('/api/requests', { ...PAINT, service: undefined, services: [lackX] });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const pr = (await k.get('/api/requests/' + r.body.id)).body.request;
+  assert.deepEqual(pr.services, ['lack', lackX]);
+
+  // Verwaltung blendet aus → nicht mehr wählbar, Bezeichnung bleibt lesbar, Betrieb behält sie
+  const ad = await admin();
+  const list = (await ad.get('/api/admin/custom-services')).body.services;
+  assert.equal(list.find((x) => x.key === a.body.key).used_by, 1);
+  assert.equal((await ad.post('/api/admin/custom-services/' + a.body.key, { hidden: true })).status, 200);
+  const meta2 = (await client().get('/api/meta')).body;
+  assert.equal(meta2.services[a.body.key], 'Ozonbehandlung');
+  assert.equal(meta2.customServices.find((x) => x.key === a.body.key).hidden, true);
+  assert.equal((await k.post('/api/requests', { ...REQ, service: undefined, services: [a.body.key] })).status, 400);
+  assert.equal((await p2.post('/api/services/custom', { label: 'Ozonbehandlung', area: 'pflege' })).status, 400);
+  assert.equal((await p.put('/api/my/services', { items: [{ key: a.body.key }, { key: 'innen' }] })).status, 200);
+  assert.equal((await p2.put('/api/my/services', { items: [{ key: a.body.key }] })).status, 400);
+  // Umbenennen
+  assert.equal((await ad.post('/api/admin/custom-services/' + lackX, { label: 'Felgen-Smart-Repair' })).status, 200);
+  assert.equal((await client().get('/api/meta')).body.services[lackX], 'Felgen-Smart-Repair');
+  assert.equal((await ad.post('/api/admin/custom-services/' + lackX, { label: 'Politur und Lackaufbereitung' })).status, 409);
+});

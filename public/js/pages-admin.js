@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const A = window.App, el = A.el;
-  const TABS = { uebersicht: 'Übersicht', anfragen: 'Anfragen', betriebe: 'Betriebe & Nachweise', meldungen: 'Meldungen', auftraege: 'Aufträge & Streitfälle', provisionen: 'Provisionen', partner: 'Abos & Partner', einstellungen: 'Einstellungen', protokoll: 'Protokoll' };
+  const TABS = { uebersicht: 'Übersicht', anfragen: 'Anfragen', betriebe: 'Betriebe & Nachweise', meldungen: 'Meldungen', auftraege: 'Aufträge & Streitfälle', provisionen: 'Provisionen', partner: 'Abos & Partner', leistungen: 'Eigene Leistungen', einstellungen: 'Einstellungen', protokoll: 'Protokoll' };
   const table = (head, rows) => el('div', { class: 'tablebox' }, el('table', {}, el('thead', {}, el('tr', {}, head.map((h) => el('th', {}, h)))), el('tbody', {}, rows)));
   const prompt2 = (title, fields, onOk) => {
     const inputs = fields.map(([name, label, value, attrs]) => [name, attrs && attrs.textarea ? el('textarea', {}, value || '') : A.input(name, value || '', attrs || {}), label]);
@@ -12,6 +12,22 @@
   };
 
   const views = {
+    async leistungen() {
+      const { services } = await A.get('/api/admin/custom-services');
+      const area = { pflege: 'Aufbereitung', lack: 'Lack & Smart Repair' };
+      const set = async (key, body) => { try { await A.post('/api/admin/custom-services/' + encodeURIComponent(key), body); A.meta = await A.get('/api/meta'); A.toast('Gespeichert'); A.render(); } catch (e) { A.toast(e.message); } };
+      return el('div', { class: 'stack' },
+        A.alert('info', 'Diese Kategorien haben Dienstleister selbst angelegt. Sie sind sofort für alle Kunden wählbar. Du kannst sie umbenennen, dem anderen Bereich zuordnen oder ausblenden. Ausgeblendete Kategorien sind nicht mehr wählbar, alte Anfragen behalten ihre Bezeichnung.'),
+        services.length ? table(['Bezeichnung', 'Bereich', 'Angelegt von', 'Genutzt von', 'Status', ''], services.map((r) => el('tr', {},
+          el('td', {}, el('b', {}, r.label)), el('td', {}, area[r.area]), el('td', {}, r.creator_name || '–', el('br'), el('span', { class: 'small muted' }, r.creator_email || '')),
+          el('td', {}, `${r.used_by} Betrieb${r.used_by === 1 ? '' : 'en'}`),
+          el('td', {}, el('span', { class: 'chip ' + (r.hidden ? 'err' : 'green') }, r.hidden ? 'Ausgeblendet' : 'Sichtbar')),
+          el('td', {}, el('div', { class: 'row' },
+            el('button', { class: 'btn ghost sm', onclick: () => prompt2('Umbenennen', [['label', 'Bezeichnung', r.label]], (v) => A.post('/api/admin/custom-services/' + encodeURIComponent(r.key), v).then(async () => { A.meta = await A.get('/api/meta'); })) }, 'Umbenennen'),
+            el('button', { class: 'btn ghost sm', onclick: () => set(r.key, { area: r.area === 'lack' ? 'pflege' : 'lack' }) }, '→ ' + area[r.area === 'lack' ? 'pflege' : 'lack']),
+            el('button', { class: 'btn ghost sm', onclick: () => set(r.key, { hidden: !r.hidden }) }, r.hidden ? 'Einblenden' : 'Ausblenden'))))))
+          : el('div', { class: 'card empty' }, el('p', { class: 'muted' }, 'Noch keine eigenen Leistungen angelegt.')));
+    },
     async partner() {
       const [d, { leads }] = await Promise.all([A.get('/api/admin/partner'), A.get('/api/admin/valu')]);
       const msg = el('div');

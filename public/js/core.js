@@ -55,6 +55,19 @@ window.App = (() => {
   A.eur = (c) => (c === null || c === undefined ? '–' : (c / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' }));
   A.pct = (bp) => (bp / 100).toLocaleString('de-DE', { maximumFractionDigits: 2 }) + ' %';
   A.date = (s) => { if (!s) return '–'; const d = new Date(s.includes('T') ? s : s.replace(' ', 'T') + 'Z'); return isNaN(d) ? s : d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }); };
+  // Wählbare Leistungen: Standard + eigene Kategorien der Dienstleister (ohne ausgeblendete). area: 'pflege' | 'lack' | undefined = alle
+  A.serviceArea = (k) => (k === 'lack' ? 'lack' : ((A.meta.customServices || []).find((c) => c.key === k)?.area || 'pflege'));
+  A.isCustomService = (k) => (A.meta.customServices || []).some((c) => c.key === k);
+  A.serviceOptions = (area) => {
+    const hidden = new Set((A.meta.customServices || []).filter((c) => c.hidden).map((c) => c.key));
+    return Object.fromEntries(Object.entries(A.meta.services).filter(([k]) => !hidden.has(k) && (!area || A.serviceArea(k) === area)));
+  };
+  // Leistungen eines Betriebs mit eigener Beschreibung und „ab“-Preis
+  A.serviceDetailList = (c) => el('ul', { class: 'svc-list' }, (c.services || []).map((k) => {
+    const d = (c.service_details || {})[k] || {};
+    return el('li', {}, el('div', { class: 'svc-head' }, el('b', {}, A.label('services', k)), d.price_cents != null ? el('span', { class: 'svc-price' }, 'ab ' + A.eur(d.price_cents)) : null),
+      d.desc ? el('p', { class: 'small muted' }, d.desc) : null);
+  }));
   A.label = (map, k) => (A.meta && A.meta[map] && A.meta[map][k]) || k || '–';
 
   A.toast = (msg) => {
@@ -162,7 +175,7 @@ window.App = (() => {
     if (A.me && !A.me.role_chosen) items.length = 0;
     if (role === 'kunde') items.push(link('#/start', 'Profi finden'), link('#/b2b', 'Für Firmen'), link('#/anfrage/neu', 'Neue Anfrage'), link('#/meine-anfragen', 'Meine Anfragen'), link('#/meine-auftraege', 'Meine Aufträge'), link('#/mein-profil', 'Mein Profil'));
     if (role === 'betrieb') {
-      const more = [['#/abos', 'Abos'], ['#/gemerkt', 'Gemerkt'], ['#/meine-angebote', 'Meine Angebote'], ['#/meine-auftraege', 'Meine Aufträge'], ['#/profil', 'Stammdaten']];
+      const more = [['#/abos', 'Abos'], ['#/gemerkt', 'Gemerkt'], ['#/meine-angebote', 'Meine Angebote'], ['#/meine-auftraege', 'Meine Aufträge'], ['#/leistungen', 'Meine Leistungen'], ['#/profil', 'Stammdaten']];
       const inMore = more.some(([h]) => ('#' + path).startsWith(h));
       items.push(iconLink('#/kalender', 'Übersicht', 'home'), iconLink('#/auftraege', 'Aufträge', 'doc'), iconLink('#/auftritt', 'Mein Auftritt', 'user'),
         el('details', { class: 'nav-more' + (inMore ? ' active' : '') }, el('summary', {}, 'Mehr'),

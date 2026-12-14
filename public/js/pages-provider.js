@@ -135,7 +135,7 @@
       A.field('Umkreis', A.select('radius', { 10: '10 km', 25: '25 km', 50: '50 km', 100: '100 km' }, f.radius, { placeholder: 'Beliebig', disabled: !m.geoAvailable }), m.geoAvailable ? null : 'Erst verfügbar, wenn PLZ-Geodaten importiert sind.'),
       A.field('Ausführungsort', A.select('loc', { mobil: 'Mobile Aufträge', betrieb: 'Halle / Werkstatt' }, f.loc, { placeholder: 'Alle' })),
       A.checkbox('lack', 'Nur Lackschäden', f.lack === '1'),
-      A.field('Leistungsart', A.select('service', m.services, f.service, { placeholder: 'Alle Leistungen' })),
+      A.field('Leistungsart', A.select('service', A.serviceOptions(), f.service, { placeholder: 'Alle Leistungen' })),
       el('div', { class: 'form-grid' }, A.field('Budget ab €', A.input('budget_min', f.budget_min, { inputmode: 'decimal' })), A.field('bis €', A.input('budget_max', f.budget_max, { inputmode: 'decimal' }))),
       A.field('Kunde', A.select('customer_type', { privat: 'Privatkunde', flotte: 'Firmenflotte' }, f.customer_type, { placeholder: 'Alle' })),
       A.field('Rhythmus', A.select('recurrence', { einmalig: 'Einmalig', regelmaessig: 'Regelmäßig' }, f.recurrence, { placeholder: 'Alle' })),
@@ -197,6 +197,123 @@
       jobs.length ? jobs.map((j) => jobCard(j, toggleBookmark)) : el('div', { class: 'card empty' }, el('p', { class: 'muted' }, 'Du hast noch keine Anfragen gemerkt.'), el('a', { class: 'btn primary', href: '#/auftraege' }, 'Aufträge finden'))));
   });
 
+  // ---------- Termin-Kalender fürs Angebot: Tag antippen oder den Auftrag auf einen Tag ziehen ----------
+  const WD = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+  const pad = (n) => String(n).padStart(2, '0');
+  const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const deDate = (d) => `${WD[d.getDay()]}, ${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
+  function terminPicker({ title, locOptions, location, onPick, onType }) {
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    let month = new Date(today.getFullYear(), today.getMonth(), 1);
+    let picked = null;
+    let busy = { orders: [], entries: [] };
+    const grid = el('div', { class: 'tp-grid', role: 'grid', 'aria-label': 'Kalender' });
+    const head = el('div', { class: 'tp-month' });
+    const dayInfo = el('div', { class: 'stack tight' });
+    const from = el('input', { type: 'time', value: '09:00', step: 900, 'aria-label': 'Beginn' });
+    const to = el('input', { type: 'time', value: '13:00', step: 900, 'aria-label': 'Ende' });
+    const wholeDay = A.checkbox('tp_ganztags', 'Ganztags / Uhrzeit nach Absprache', false);
+    const wdIn = wholeDay.querySelector('input');
+    const locBox = Object.keys(locOptions).length > 1 ? A.radios('tp_loc', locOptions, location || '', 'Wo?') : el('p', { class: 'small muted' }, el('b', {}, 'Wo: '), Object.values(locOptions)[0]);
+    const msg = el('div');
+    const job = el('div', { class: 'tp-job', role: 'button', tabindex: '0', 'aria-label': 'Diesen Auftrag auf einen Tag ziehen' }, '⠿ ', el('b', {}, title), el('span', { class: 'small' }, ' auf einen Tag ziehen'));
+
+    const itemsOn = (day) => [
+      ...busy.orders.filter((o) => (o.scheduled_start || '').slice(0, 10) === day).map((o) => ({ t: (o.scheduled_start || '').slice(11, 16), label: 'Auftrag: ' + A.serviceText(o) })),
+      ...busy.entries.filter((e) => (e.starts_at || '').slice(0, 10) === day).map((e) => ({ t: (e.starts_at || '').slice(11, 16), label: e.title })),
+    ].sort((a, b) => a.t.localeCompare(b.t));
+
+    const select = (d) => {
+      if (d < today) return;
+      picked = d; msg.replaceChildren(); drawGrid(); drawDay();
+      setTimeout(() => from.focus({ preventScroll: true }), 0);
+    };
+    const drawDay = () => {
+      if (!picked) { dayInfo.replaceChildren(el('p', { class: 'small muted' }, 'Tipp auf einen Tag oder zieh den Auftrag auf den Wunschtag.')); return; }
+      const its = itemsOn(iso(picked));
+      dayInfo.replaceChildren(el('h3', {}, deDate(picked)),
+        its.length ? el('ul', { class: 'tp-busy' }, its.map((x) => el('li', {}, el('b', {}, x.t || '–'), ' ', x.label))) : el('p', { class: 'small muted' }, 'An diesem Tag ist noch nichts eingetragen.'),
+        el('div', { class: 'row tp-times' }, el('label', { class: 'f' }, 'Von', from), el('label', { class: 'f' }, 'Bis', to)),
+        el('div', { class: 'radius-quick' }, [['Vormittags', '08:00', '12:00'], ['Nachmittags', '13:00', '17:00'], ['Ganzer Tag', '08:00', '17:00']].map(([l, a, b]) => el('button', { type: 'button', class: 'rq', onclick: () => { from.value = a; to.value = b; wdIn.checked = false; syncTimes(); } }, l))),
+        wholeDay);
+    };
+    const syncTimes = () => { from.disabled = to.disabled = wdIn.checked; };
+    wdIn.addEventListener('change', syncTimes);
+
+    const drawGrid = () => {
+      head.replaceChildren(
+        el('button', { type: 'button', class: 'btn ghost sm', 'aria-label': 'Voriger Monat', disabled: month <= new Date(today.getFullYear(), today.getMonth(), 1), onclick: () => { month = new Date(month.getFullYear(), month.getMonth() - 1, 1); load(); } }, '‹'),
+        el('b', {}, month.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })),
+        el('button', { type: 'button', class: 'btn ghost sm', 'aria-label': 'Nächster Monat', onclick: () => { month = new Date(month.getFullYear(), month.getMonth() + 1, 1); load(); } }, '›'));
+      const first = (month.getDay() + 6) % 7; // Montag zuerst
+      const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+      const cells = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((w) => el('div', { class: 'tp-wd', 'aria-hidden': 'true' }, w));
+      for (let i = 0; i < first; i++) cells.push(el('div', { class: 'tp-empty' }));
+      for (let n = 1; n <= days; n++) {
+        const d = new Date(month.getFullYear(), month.getMonth(), n);
+        const k = iso(d), cnt = itemsOn(k).length, past = d < today;
+        const on = picked && iso(picked) === k;
+        cells.push(el('button', { type: 'button', class: 'tp-day' + (on ? ' on' : '') + (iso(today) === k ? ' today' : '') + (cnt ? ' busy' : ''), 'data-day': k, disabled: past,
+          'aria-label': `${deDate(d)}${cnt ? `, ${cnt} Termin${cnt === 1 ? '' : 'e'}` : ''}`, 'aria-pressed': on ? 'true' : 'false', onclick: () => select(d) },
+        el('span', {}, String(n)), cnt ? el('i', { class: 'tp-dot' }, cnt > 1 ? String(cnt) : '') : null));
+      }
+      grid.replaceChildren(...cells);
+    };
+    const load = async () => {
+      drawGrid();
+      const end = new Date(month.getFullYear(), month.getMonth() + 1, 0);
+      try { busy = await A.get(`/api/my/calendar?from=${iso(month)}&to=${iso(end)}`); } catch { busy = { orders: [], entries: [] }; }
+      drawGrid(); drawDay();
+    };
+
+    // Ziehen mit Finger oder Maus (Pointer Events, funktioniert auch am Handy)
+    job.addEventListener('pointerdown', (e) => {
+      if (e.button !== undefined && e.button !== 0) return;
+      e.preventDefault();
+      const ghost = el('div', { class: 'tp-ghost' }, title);
+      document.querySelector('dialog[open]').append(ghost);
+      let over = null;
+      const moveTo = (x, y) => {
+        ghost.style.transform = `translate(${x + 8}px, ${y + 8}px)`;
+        const t = document.elementFromPoint(x, y);
+        const day = t && t.closest ? t.closest('.tp-day:not([disabled])') : null;
+        if (over && over !== day) over.classList.remove('drop');
+        over = day; if (over) over.classList.add('drop');
+      };
+      moveTo(e.clientX, e.clientY);
+      const mv = (ev) => moveTo(ev.clientX, ev.clientY);
+      const up = () => {
+        window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+        ghost.remove();
+        if (over) { const [y, m, d] = over.dataset.day.split('-').map(Number); over.classList.remove('drop'); select(new Date(y, m - 1, d)); }
+      };
+      window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+    });
+    job.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); grid.querySelector('.tp-day:not([disabled])')?.focus(); } });
+
+    const ok = el('button', { type: 'button', class: 'btn primary' }, 'Termin übernehmen');
+    const d = A.dialog('Termin wählen', [locBox, el('div', { class: 'tp' }, job, head, grid), dayInfo, msg,
+      el('div', { class: 'row' }, ok,
+        el('button', { type: 'button', class: 'btn ghost', onclick: () => { d.close(); onType(); } }, 'Lieber selbst eintippen'),
+        el('button', { type: 'button', class: 'btn ghost', onclick: () => d.close() }, 'Abbrechen'))]);
+    d.classList.add('tp-dialog');
+    ok.addEventListener('click', () => {
+      if (!picked) { msg.replaceChildren(A.alert('err', 'Bitte zuerst einen Tag wählen.')); return; }
+      const loc = Object.keys(locOptions).length > 1 ? (d.querySelector('input[name=tp_loc]:checked') || {}).value : Object.keys(locOptions)[0];
+      if (!loc) { msg.replaceChildren(A.alert('err', 'Bitte wählen, wo der Auftrag stattfindet.')); return; }
+      let text = deDate(picked), minutes = null;
+      if (!wdIn.checked) {
+        if (!from.value || !to.value || to.value <= from.value) { msg.replaceChildren(A.alert('err', 'Bitte eine gültige Uhrzeit angeben: „Bis“ muss nach „Von“ liegen.')); return; }
+        text += `, ${from.value}–${to.value} Uhr`;
+        const [h1, m1] = from.value.split(':').map(Number), [h2, m2] = to.value.split(':').map(Number);
+        minutes = h2 * 60 + m2 - (h1 * 60 + m1);
+      } else text += ', Uhrzeit nach Absprache';
+      d.close();
+      onPick({ text, location: loc, minutes });
+    });
+    load();
+  }
+
   // ---------- Anfrage-Detail für Betriebe + Angebot ----------
   A.route('/job/:id', async ({ id }) => {
     if (!A.me) { const e = new Error('Bitte anmelden'); e.status = 401; throw e; }
@@ -213,13 +330,31 @@
     const priceInput = A.input('price', '', { inputmode: 'decimal', placeholder: 'z. B. 119,00' });
     const feas = el('div', {}, A.checkbox('feasibility_confirmed', 'Ich habe die Angaben und Fotos geprüft und halte die Reparatur mobil für machbar. (Ohne diese Bestätigung bitte im Betrieb anbieten.)', false));
     const travel = el('div', { class: 'stack' }, A.checkbox('travel_included', 'Anfahrtskosten sind im Endpreis enthalten', true), A.field('Hinweis zur Anfahrt (falls nicht enthalten: Betrag nennen)', A.input('travel_note', '')));
+    // Termin: Kalender öffnen (Tag antippen oder Auftrag auf einen Tag ziehen); freies Eintippen bleibt möglich
+    const apptInput = A.input('appointment', '', { placeholder: 'Antippen: Kalender öffnen', autocomplete: 'off' });
+    const durInput = A.input('duration', '', { placeholder: 'z. B. ca. 4 Stunden' });
+    let typing = false;
+    const openPicker = () => terminPicker({
+      title: A.serviceText(r), locOptions,
+      location: (form.querySelector('input[name=location]:checked') || {}).value,
+      onPick: ({ text, location, minutes }) => {
+        apptInput.value = text; typing = false;
+        const radio = form.querySelector(`input[name=location][value="${location}"]`); if (radio) { radio.checked = true; radio.dispatchEvent(new Event('change', { bubbles: true })); }
+        if (minutes && !durInput.value.trim()) durInput.value = minutes % 60 ? `ca. ${Math.floor(minutes / 60)} Std. ${minutes % 60} Min.` : `ca. ${minutes / 60} Stunde${minutes === 60 ? '' : 'n'}`;
+        A.toast('Termin übernommen');
+      },
+      onType: () => { typing = true; apptInput.placeholder = 'z. B. KW 49, Di–Do vormittags'; apptInput.focus(); },
+    });
+    apptInput.addEventListener('click', () => { if (!typing) openPicker(); });
+    apptInput.addEventListener('keydown', (e) => { if (!typing && (e.key === 'Enter' || e.key === 'ArrowDown')) { e.preventDefault(); openPicker(); } });
+    const apptWrap = el('div', { class: 'tp-field' }, apptInput, el('button', { type: 'button', class: 'btn ghost sm', 'aria-label': 'Kalender öffnen', title: 'Kalender öffnen', onclick: openPicker }, '📅'));
     const form = el('form', { class: 'stack', novalidate: true },
       A.radios('location', locOptions, Object.keys(locOptions).length === 1 ? Object.keys(locOptions)[0] : '', 'Ausführungsort'),
       feas, travel,
       A.field('Leistungsumfang', el('textarea', { name: 'scope', maxlength: 3000 }), 'Was genau ist im Preis enthalten?'),
       el('div', { class: 'form-grid' },
-        A.field('Termin oder Zeitfenster', A.input('appointment', '', { placeholder: 'z. B. KW 49, Di–Do vormittags' })),
-        A.field('Geschätzte Dauer', A.input('duration', '', { placeholder: 'z. B. ca. 4 Stunden' }))),
+        A.field('Termin oder Zeitfenster', apptWrap, 'Antippen öffnet den Kalender. Du kannst auch frei eintippen.'),
+        A.field('Geschätzte Dauer', durInput)),
       A.field('Endpreis für den Kunden in € (inkl. anfallender Steuern)', priceInput, A.company ? null : ''),
       A.field('Mögliche Zusatzleistungen (optional, ausdrücklich benennen)', el('textarea', { name: 'extras', maxlength: 1000 }), 'z. B. „Ozonbehandlung gegen Geruch: 40 € extra, nur nach Absprache“'),
       el('h3', {}, withCommission ? 'Deine Kosten bei Beauftragung' : 'Dein Ergebnis bei Beauftragung'), preview, msg,
@@ -268,10 +403,11 @@
       el('a', { href: '#/auftraege', class: 'small' }, '← Zur Übersicht'),
       el('div', { class: 'chips' }, A.locChip(r.location_pref), A.statusChip(r.status)),
       el('h1', {}, A.serviceText(r)),
-      el('div', { class: 'layout' },
-        el('div', { class: 'main stack' }, el('div', { class: 'card stack' }, A.requestFacts(r), A.requestDetails(r)),
-          el('div', { class: 'row' }, el('button', { class: 'btn ghost sm', onclick: () => toggleBookmark({ id: r.id, bookmarked: data.bookmarked }) }, data.bookmarked ? 'Gemerkt ✓' : 'Merken'), el('button', { class: 'link small', onclick: () => A.reportDialog('request', r.id) }, 'Anfrage melden'))),
-        el('aside', { class: 'card stack' }, el('h2', {}, 'Angebot abgeben'), offerBox))));
+      // Anfrage oben, „Angebot abgeben“ darunter in voller Breite
+      el('div', { class: 'stack job-detail' },
+        el('div', { class: 'card stack' }, A.requestFacts(r), A.requestDetails(r)),
+        el('div', { class: 'row' }, el('button', { class: 'btn ghost sm', onclick: () => toggleBookmark({ id: r.id, bookmarked: data.bookmarked }) }, data.bookmarked ? 'Gemerkt ✓' : 'Merken'), el('button', { class: 'link small', onclick: () => A.reportDialog('request', r.id) }, 'Anfrage melden')),
+        el('section', { class: 'card pad-lg stack', id: 'angebot' }, el('h2', {}, 'Angebot abgeben'), offerBox))));
   });
 
   A.route('/meine-angebote', async () => {
@@ -288,10 +424,104 @@
         : el('div', { class: 'card empty' }, el('p', { class: 'muted' }, 'Noch keine Angebote abgegeben.'), el('a', { class: 'btn primary', href: '#/auftraege' }, 'Aufträge finden'))));
   });
 
+  // ---------- Meine Leistungen: auswählen, eigene Kategorien, Beschreibung, „ab“-Preis, Reihenfolge ----------
+  A.route('/leistungen', async () => {
+    if (!A.me || A.me.role !== 'betrieb') { A.go('#/'); return el('div'); }
+    const data = await A.get('/api/my/services');
+    const toEuro = (c) => (c == null ? '' : String(c / 100).replace('.', ','));
+    // Arbeitskopie: [{ key, desc, price }]
+    let items = data.services.map((k) => ({ key: k, desc: data.details[k]?.desc || '', price: toEuro(data.details[k]?.price_cents) }));
+    let dirty = false;
+    const msg = el('div');
+    const listBox = el('div', { class: 'stack' });
+    const addBox = el('div', { class: 'stack' });
+    const saveBtn = el('button', { class: 'btn primary', type: 'button' }, 'Leistungen speichern');
+    const areaName = { pflege: 'Aufbereitung', lack: 'Lack & Smart Repair' };
+
+    const markDirty = () => { dirty = true; saveBtn.textContent = 'Änderungen speichern'; };
+    const move = (i, dir) => { const j = i + dir; if (j < 0 || j >= items.length) return; [items[i], items[j]] = [items[j], items[i]]; markDirty(); draw(); listBox.querySelectorAll('.svc-item')[j]?.querySelector(dir < 0 ? '.up' : '.down')?.focus(); };
+    const remove = (i) => { items.splice(i, 1); markDirty(); draw(); };
+    const add = (key) => { if (items.some((x) => x.key === key)) return; items.push({ key, desc: '', price: '' }); markDirty(); draw(); };
+
+    const row = (it, i) => {
+      const desc = el('textarea', { rows: 2, maxlength: 200, placeholder: 'z. B. Sitze, Teppiche und Kofferraum, inkl. Fleckenentfernung' }, it.desc);
+      const price = A.input('price_' + i, it.price, { inputmode: 'decimal', placeholder: 'z. B. 89' });
+      desc.addEventListener('input', () => { it.desc = desc.value; markDirty(); });
+      price.addEventListener('input', () => { it.price = price.value; markDirty(); });
+      return el('div', { class: 'card svc-item stack' },
+        el('div', { class: 'row between' },
+          el('div', { class: 'row' }, el('span', { class: 'svc-no' }, String(i + 1)), el('h3', {}, A.label('services', it.key)),
+            el('span', { class: 'chip' + (A.serviceArea(it.key) === 'lack' ? ' warn' : '') }, areaName[A.serviceArea(it.key)]),
+            A.isCustomService(it.key) ? el('span', { class: 'chip purple' }, 'Eigene Kategorie') : null),
+          el('div', { class: 'row svc-tools' },
+            el('button', { type: 'button', class: 'btn ghost sm up', 'aria-label': 'Nach oben', title: 'Nach oben', disabled: i === 0, onclick: () => move(i, -1) }, '↑'),
+            el('button', { type: 'button', class: 'btn ghost sm down', 'aria-label': 'Nach unten', title: 'Nach unten', disabled: i === items.length - 1, onclick: () => move(i, 1) }, '↓'),
+            el('button', { type: 'button', class: 'btn ghost sm', 'aria-label': 'Entfernen', title: 'Entfernen', onclick: () => remove(i) }, '✕'))),
+        el('div', { class: 'form-grid svc-fields' },
+          A.field('Kurzbeschreibung (optional)', desc, 'Max. 200 Zeichen. Erscheint auf deinem Profil.'),
+          A.field('„ab“-Preis in € (optional)', price, 'Nur als Orientierung für Kunden.')));
+    };
+
+    const drawAdd = () => {
+      const chosen = new Set(items.map((x) => x.key));
+      const group = (area) => {
+        const free = Object.entries(A.serviceOptions(area)).filter(([k]) => !chosen.has(k));
+        return el('div', { class: 'stack tight' }, el('p', { class: 'small muted' }, areaName[area]),
+          free.length ? el('div', { class: 'radius-quick' }, free.map(([k, v]) => el('button', { type: 'button', class: 'rq', onclick: () => add(k) }, '+ ' + v)))
+            : el('p', { class: 'small muted' }, 'Alles schon ausgewählt.'));
+      };
+      const name = A.input('neu_name', '', { maxlength: 40, placeholder: 'z. B. Ozonbehandlung, Motorwäsche, Scheinwerfer aufbereiten' });
+      const area = A.select('neu_area', areaName, 'pflege', { placeholder: 'Bereich wählen' });
+      const nMsg = el('div');
+      const create = el('button', { type: 'button', class: 'btn primary sm' }, 'Kategorie anlegen');
+      create.addEventListener('click', async () => {
+        nMsg.replaceChildren();
+        try {
+          const r = await A.post('/api/services/custom', { label: name.value, area: area.value });
+          A.meta = await A.get('/api/meta');
+          if (!r.existed) data.mine++;
+          add(r.key);
+          A.toast(r.existed ? `„${r.label}“ gab es schon und ist jetzt bei dir drin` : `„${r.label}“ angelegt und für alle Kunden wählbar`);
+        } catch (e) { nMsg.replaceChildren(A.alert('err', e.message)); }
+      });
+      name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); create.click(); } });
+      addBox.replaceChildren(
+        el('h2', {}, 'Leistung hinzufügen'), group('pflege'), group('lack'),
+        el('div', { class: 'card stack svc-new' },
+          el('h3', {}, 'Eigene Kategorie anlegen'),
+          el('p', { class: 'small muted' }, `Deine Leistung fehlt? Leg sie an. Sie erscheint sofort für alle Kunden im Anfrage-Formular und andere Dienstleister können sie auch wählen. Gibt es die Bezeichnung schon, wird die vorhandene genommen. Du hast ${data.mine} von ${data.limit} eigenen Kategorien angelegt.`),
+          el('div', { class: 'form-grid' }, A.field('Name der Leistung', name), A.field('Bereich', area)),
+          nMsg, el('div', {}, create)));
+    };
+
+    const draw = () => {
+      listBox.replaceChildren(...(items.length ? items.map(row)
+        : [A.alert('warn', 'Noch keine Leistung ausgewählt. Wähle unten mindestens eine aus, sonst findest du keine passenden Aufträge.')]));
+      drawAdd();
+    };
+
+    saveBtn.addEventListener('click', async () => {
+      msg.replaceChildren();
+      try {
+        await A.api('PUT', '/api/my/services', { items });
+        dirty = false; saveBtn.textContent = 'Leistungen speichern';
+        await A.loadMe(); A.toast('Leistungen gespeichert'); A.render();
+      } catch (e) { msg.replaceChildren(A.alert('err', e.message)); }
+    });
+    const guard = (e) => { if (dirty && !confirm('Du hast ungespeicherte Änderungen. Trotzdem verlassen?')) { e.preventDefault(); history.back(); } };
+    window.addEventListener('hashchange', guard, { once: true });
+    draw();
+
+    const sticky = el('div', { class: 'svc-save' }, msg, saveBtn);
+    return A.page(el('div', { class: 'stack narrow' },
+      el('div', { class: 'row between' }, el('h1', {}, 'Meine Leistungen'), A.company ? el('a', { href: '#/firma/' + A.company.id }, 'So sehen Kunden das') : null),
+      el('p', { class: 'muted' }, 'Gestalte deinen Bereich selbst: Wähle aus, was du anbietest, lege eigene Kategorien an, ergänze Beschreibung und „ab“-Preis und bestimme die Reihenfolge auf deinem Profil. Die Leistungen bestimmen auch, welche Anfragen zu dir passen.'),
+      el('h2', {}, `Deine Leistungen (${items.length})`), listBox, sticky, addBox));
+  });
+
   // ---------- Unternehmensprofil ----------
   A.route('/profil', async () => {
     const { company: c, files, verifications, complete } = await A.get('/api/my/company');
-    const m = A.meta;
     const msg = el('div');
     const radius = el('div', {}, A.field('Mobiles Einsatzgebiet: Umkreis in km', A.input('mobile_radius_km', c.mobile_radius_km ?? '', { type: 'number', min: 1, max: 300, inputmode: 'numeric' })));
     const wsBox = el('div', {}, A.field('Adresse der Halle/Werkstatt (falls abweichend)', A.input('workshop_address', c.workshop_address)));
@@ -301,7 +531,8 @@
         A.field('Straße und Hausnummer', A.input('street', c.street)), A.field('PLZ', A.input('plz', c.plz, { inputmode: 'numeric', maxlength: 5 })), A.field('Ort', A.input('city', c.city)),
         A.field('E-Mail für Aufträge', A.input('email', c.email, { type: 'email' })), A.field('Telefon', A.input('phone', c.phone, { type: 'tel' }))),
       el('p', { class: 'small muted' }, 'Anschrift, E-Mail und Telefon sind nicht öffentlich. Kunden sehen sie erst, wenn sie dich verbindlich beauftragen. Öffentlich sind Firmenname, Ort und PLZ-Bereich.'),
-      el('fieldset', {}, el('legend', {}, 'Angebotene Leistungen'), el('div', { class: 'choices' }, Object.entries(m.services).map(([k, v]) => el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'services', value: k, 'data-multi': '1', checked: c.services.includes(k) }), el('span', {}, v))))),
+      el('fieldset', {}, el('legend', {}, 'Angebotene Leistungen'), el('div', { class: 'chips' }, c.services.map((s) => el('span', { class: 'chip' }, A.label('services', s)))),
+        el('p', {}, el('a', { class: 'btn ghost sm', href: '#/leistungen' }, 'Leistungen gestalten'), ' ', el('span', { class: 'small muted' }, 'Auswählen, eigene Kategorien anlegen, Beschreibung, „ab“-Preis und Reihenfolge.'))),
       el('fieldset', {}, el('legend', {}, 'Wo arbeitest du?'), A.checkbox('mobile', 'Mobil beim Kunden', c.mobile), radius, A.checkbox('workshop', 'Halle / Werkstatt vorhanden', c.workshop), wsBox),
       A.radios('vat_mode', { regel: 'Umsatzsteuerpflichtig (19 %)', klein: 'Kleinunternehmer (§ 19 UStG)' }, c.vat_mode, 'Umsatzsteuer', { regel: 'Deine Endpreise enthalten 19 % USt.', klein: 'Keine USt. auf deinen Rechnungen; Netto = Endpreis' }),
       A.field('Beschreibung des Betriebs', el('textarea', { name: 'description', maxlength: 3000 }, c.description)),
