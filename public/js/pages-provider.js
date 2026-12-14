@@ -482,6 +482,37 @@
           A.field('„ab“-Preis in € (optional)', price, 'Nur als Orientierung für Kunden.')));
     };
 
+    const countH = el('h2', {});
+    // Eigene Leistung erstellen: Name, Bereich, Beschreibung und „ab“-Preis in einem Schritt
+    const createDialog = () => {
+      const name = A.input('cd_name', '', { maxlength: 40, placeholder: 'z. B. Ozonbehandlung, Motorwäsche, Scheinwerfer aufbereiten', autocomplete: 'off' });
+      const area = A.radios('cd_area', areaName, 'pflege', 'Bereich');
+      const desc = el('textarea', { rows: 2, maxlength: 200, placeholder: 'Was ist drin? z. B. Geruchsentfernung mit Ozongerät, ca. 2 Stunden' });
+      const price = A.input('cd_price', '', { inputmode: 'decimal', placeholder: 'z. B. 49' });
+      const m = el('div');
+      const save = async () => {
+        m.replaceChildren();
+        try {
+          const r = await A.post('/api/services/custom', { label: name.value, area: (d.querySelector('input[name=cd_area]:checked') || {}).value || 'pflege' });
+          A.meta = await A.get('/api/meta');
+          if (!r.existed) data.mine++;
+          const ex = items.find((x) => x.key === r.key);
+          if (ex) { if (desc.value) ex.desc = desc.value; if (price.value) ex.price = price.value; }
+          else items.push({ key: r.key, desc: desc.value, price: price.value });
+          markDirty(); d.close(); draw();
+          A.toast(r.existed ? `„${r.label}“ gab es schon und ist jetzt bei dir drin. Speichern nicht vergessen!` : `„${r.label}“ erstellt. Speichern nicht vergessen!`);
+          listBox.lastElementChild?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        } catch (e) { m.replaceChildren(A.alert('err', e.message)); }
+      };
+      name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
+      const d = A.dialog('Eigene Leistung erstellen', [
+        el('p', { class: 'small muted' }, 'Deine Leistung fehlt in der Liste? Leg sie hier an. Sie ist sofort für alle Kunden im Anfrage-Formular wählbar.'),
+        A.field('Name der Leistung', name), area,
+        A.field('Kurzbeschreibung (optional)', desc), A.field('„ab“-Preis in € (optional)', price), m,
+        el('div', { class: 'row' }, el('button', { type: 'button', class: 'btn primary', onclick: save }, 'Erstellen'), el('button', { type: 'button', class: 'btn ghost', onclick: () => d.close() }, 'Abbrechen'))]);
+      setTimeout(() => name.focus(), 50);
+    };
+
     const drawAdd = () => {
       const chosen = new Set(items.map((x) => x.key));
       const group = (area) => {
@@ -515,6 +546,7 @@
     };
 
     const draw = () => {
+      countH.textContent = `Deine Leistungen (${items.length})`;
       listBox.replaceChildren(...(items.length ? items.map(row)
         : [A.alert('warn', 'Noch keine Leistung ausgewählt. Wähle unten mindestens eine aus, sonst findest du keine passenden Aufträge.')]));
       drawAdd();
@@ -536,7 +568,7 @@
     return A.page(el('div', { class: 'stack narrow' },
       el('div', { class: 'row between' }, el('h1', {}, 'Meine Leistungen'), A.company ? el('a', { href: '#/firma/' + A.company.id }, 'So sehen Kunden das') : null),
       el('p', { class: 'muted' }, 'Gestalte deinen Bereich selbst: Wähle aus, was du anbietest, lege eigene Kategorien an, ergänze Beschreibung und „ab“-Preis und bestimme die Reihenfolge auf deinem Profil. Die Leistungen bestimmen auch, welche Anfragen zu dir passen.'),
-      el('h2', {}, `Deine Leistungen (${items.length})`), listBox, sticky, addBox));
+      el('div', { class: 'row between' }, countH, el('button', { type: 'button', class: 'btn primary', onclick: createDialog }, '+ Eigene Leistung erstellen')), listBox, sticky, addBox));
   });
 
   // ---------- Unternehmensprofil ----------
