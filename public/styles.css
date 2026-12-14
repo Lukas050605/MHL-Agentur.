@@ -1364,3 +1364,36 @@ html[data-theme=dark] .pt-item.order { background: rgba(61,220,132,.16); color: 
 /* „Arbeit“-Menü links ausklappen; eingeloggt Platz sparen */
 .nav-work .nav-more-menu { left: 0; right: auto; }
 @media (min-width: 761px) and (max-width: 1440px) { body.logged-in .brand-tag { display: none; } }
+
+/* Abnahme */
+.ns-review { border-color: #8B5CF6; } .ns-review .ns-step { background: rgba(139,92,246,.15); color: #8B5CF6; }
+.ns-wait { border-color: #F59E0B; } .ns-wait .ns-step { background: rgba(245,158,11,.15); color: #D97706; }
+.ns-note { margin: 0; padding: 10px 14px; border-left: 4px solid #8B5CF6; background: rgba(139,92,246,.08); border-radius: 8px; }
+/* Büro-Export */
+.of-actions { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+.of-act-btn { display: flex; gap: 12px; align-items: center; padding: 14px; border-radius: 14px; border: 1.5px solid var(--line); color: var(--ink); text-decoration: none; }
+.of-act-btn:hover { border-color: var(--green); transform: translateY(-2px); }
+.of-act-btn > span:last-child { display: grid; } .of-act-btn .small { color: var(--ink-2); }
+.of-act-ico { font-size: 26px; }
+html[data-theme=dark] .of-act-btn { border-color: var(--line-2); }
+/* Auftragsbogen (druckbar) */
+.bogen-page { max-width: 820px; margin: 0 auto; padding: 24px 16px 60px; }
+.bogen-tools { display: flex; gap: 10px; justify-content: space-between; margin-bottom: 16px; }
+.bogen { background: #fff; color: #111; border-radius: 12px; padding: 40px; box-shadow: 0 10px 30px rgba(0,0,0,.15); display: grid; gap: 22px; font-size: 14px; }
+.bogen header { display: flex; justify-content: space-between; gap: 20px; border-bottom: 3px solid #1E9E55; padding-bottom: 16px; }
+.bogen h1 { margin: 0; font-size: 28px; color: #111; } .bogen h2 { margin: 0 0 8px; font-size: 15px; text-transform: uppercase; letter-spacing: .06em; color: #1E9E55; }
+.bogen header p { margin: 4px 0 0; color: #555; } .bogen-firm { text-align: right; line-height: 1.5; }
+.bogen table { width: 100%; border-collapse: collapse; } .bogen th, .bogen td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #e3e3e3; vertical-align: top; }
+.bogen th { width: 34%; color: #555; font-weight: 600; }
+.bogen-sum td { text-align: right; } .bogen-sum tr.total th, .bogen-sum tr.total td { font-weight: 800; font-size: 16px; border-top: 2px solid #111; }
+.bogen footer p { color: #666; font-size: 12px; margin: 0 0 30px; }
+.bogen-sign { display: flex; gap: 40px; } .bogen-sign span { flex: 1; border-top: 1px solid #111; padding-top: 6px; font-size: 12px; color: #555; }
+@media print {
+  body * { visibility: hidden; } .bogen, .bogen * { visibility: visible; }
+  .bogen { position: absolute; left: 0; top: 0; width: 100%; box-shadow: none; border-radius: 0; padding: 0; }
+  .no-print { display: none !important; }
+  @page { margin: 16mm; }
+}
+.bogen th, html[data-theme=dark] .bogen th { background: transparent !important; color: #555 !important; }
+.bogen td, html[data-theme=dark] .bogen td { background: transparent !important; color: #111 !important; border-color: #e3e3e3 !important; }
+.bogen-sum tr.total th, .bogen-sum tr.total td { color: #111 !important; border-top: 2px solid #111 !important; }

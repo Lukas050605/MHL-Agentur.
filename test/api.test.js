@@ -952,3 +952,50 @@ test('Team-Zugänge: Einladung per Link, Rollen-Rechte, Mitarbeiter sieht nur ei
   assert.equal((await chef.del('/api/my/team/' + bueroId)).status, 200);
   assert.equal((await buero.get('/api/my/orders')).status, 401);
 });
+
+test('Abnahme: Mitarbeiter meldet zur Abnahme, Teamleiter gibt zur Nacharbeit oder nimmt ab; Büro-Export als CSV', async () => {
+  const chef = await provider();
+  const kunde = await register('kunde');
+  const kevin = (await chef.post('/api/my/employees', { name: 'Kevin Schmidt' })).body.id;
+  const join = async (email, team_role, extra = {}) => {
+    const t = (await chef.post('/api/my/team/invites', { email, team_role, ...extra })).body.token;
+    const c = client(); assert.equal((await c.post(`/api/team-invite/${t}/accept`, { name: email.split('@')[0], password: 'sicheres-passwort', accept_terms: true })).status, 200); return c;
+  };
+  const tl = await join('leiter@abn.test', 'teamleiter');
+  const ma = await join('kevin@abn.test', 'mitarbeiter', { employee_id: kevin });
+  const buero = await join('buero@abn.test', 'buero');
+  const { body: { id: rid } } = await kunde.post('/api/requests', REQ);
+  const off = (await chef.post(`/api/requests/${rid}/offers`, OFFER)).body.id;
+  const oid = (await kunde.post(`/api/offers/${off}/accept`, { accept_terms: true, acknowledge_intermediary: true, wish_employee_id: kevin })).body.order_id;
+
+  // Mitarbeiter darf nicht selbst fertig melden, nur zur Abnahme
+  assert.equal((await ma.post(`/api/orders/${oid}/report-done`, { payment_received: false })).status, 403);
+  assert.equal((await ma.post(`/api/orders/${oid}/review-request`, { note: 'Sitze fertig' })).status, 200);
+  assert.ok((await tl.get('/api/notifications')).body.items.some((n) => n.kind === 'abnahme'));
+  { const x = await tl.get('/api/orders/' + oid); assert.equal(x.status, 200, x.text); assert.equal(x.body.abnahme.can_approve, true); }
+  assert.equal((await buero.get('/api/orders/' + oid)).body.abnahme.can_approve, false);
+  assert.equal((await buero.post(`/api/orders/${oid}/rework`, { reason: 'nochmal' })).status, 403);
+  // Nacharbeit
+  assert.equal((await tl.post(`/api/orders/${oid}/rework`, { reason: 'Kofferraum noch sandig' })).status, 200);
+  assert.ok((await ma.get('/api/notifications')).body.items.some((n) => n.kind === 'nacharbeit'));
+  assert.equal((await ma.get('/api/orders/' + oid)).body.abnahme.rework_note, 'Kofferraum noch sandig');
+  // erneut melden, Teamleiter nimmt ab
+  await ma.post(`/api/orders/${oid}/review-request`, { note: 'Kofferraum gesaugt' });
+  assert.equal((await ma.get(`/api/orders/${oid}/export?type=auftrag`)).status, 403);
+  assert.equal((await tl.get(`/api/orders/${oid}/export?type=auftrag`)).status, 409); // noch nicht fertig
+  assert.equal((await tl.post(`/api/orders/${oid}/report-done`, { payment_received: true, amount: '119' })).status, 200);
+  const view = (await chef.get('/api/orders/' + oid)).body;
+  assert.equal(view.abnahme.approved_by, 'leiter');
+  // Export
+  const csvA = await chef.get(`/api/orders/${oid}/export?type=auftrag`);
+  assert.equal(csvA.status, 200);
+  assert.match(csvA.text, /Auftragsnummer;Datum Fertigstellung/);
+  assert.match(csvA.text, /MHL-\d+;.*;100,00;19 %;19,00;119,00;119,00;Mobil beim Kunden;Kevin Schmidt;leiter/);
+  const csvK = await chef.get(`/api/orders/${oid}/export?type=kunde`);
+  assert.match(csvK.text, /Musterweg|Weg|Straße/);
+  // Büro-Export ausschalten (nur Inhaber/Verwalter)
+  assert.equal((await buero.put('/api/my/office-settings', { office_export: false })).status, 403);
+  assert.equal((await chef.put('/api/my/office-settings', { office_export: false, office_email: 'buero@firma.test' })).status, 200);
+  assert.equal((await chef.get(`/api/orders/${oid}/export?type=auftrag`)).status, 403);
+  assert.deepEqual((await chef.get('/api/orders/' + oid)).body.office, { export: false, email: 'buero@firma.test', can_edit: true });
+});

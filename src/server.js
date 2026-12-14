@@ -114,8 +114,9 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     buero: [/^PUT \/api\/my\/company$/, /^PUT \/api\/my\/services$/, /^POST \/api\/services\/custom$/, /^(GET|POST) \/api\/my\/abo/, /^GET \/api\/my\/revenue$/, /^(GET|POST|PUT|DELETE) \/api\/my\/partner/, /^(POST|PUT|DELETE) \/api\/my\/team/, /^POST \/api\/my\/company\/files$/, /^DELETE \/api\/files\//, /^PUT \/api\/my\/auftritt$/],
     verwalter: [/^(POST|PUT|DELETE) \/api\/my\/team/],
   };
+  TEAM_DENY.teamleiter = TEAM_DENY.buero;
   const TEAM_ALLOW_MITARBEITER = [/^GET \/api\/(me|meta)$/, /^(GET|POST) \/api\/notifications/, /^GET \/api\/my\/orders$/, /^GET \/api\/my\/calendar$/, /^GET \/api\/my\/team$/, /^GET \/api\/my\/company$/,
-    /^GET \/api\/orders\/\d+$/, /^POST \/api\/orders\/\d+\/(start|report-done|messages|provider-payment|dispute)$/, /^PUT \/api\/orders\/\d+\/schedule$/, /^GET \/api\/orders\/\d+\/messages$/, /^\w+ \/api\/auth\//, /^GET \/api\/files\//, /^GET \/api\/companies\//];
+    /^GET \/api\/orders\/\d+$/, /^POST \/api\/orders\/\d+\/(start|review-request|messages|dispute)$/, /^PUT \/api\/orders\/\d+\/schedule$/, /^GET \/api\/orders\/\d+\/messages$/, /^\w+ \/api\/auth\//, /^GET \/api\/files\//, /^GET \/api\/companies\//];
   app.use('/api', (req, res, next) => {
     const tr = req.user && req.user.team_role;
     if (!tr || tr === 'inhaber') return next();
@@ -1201,6 +1202,13 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     // Kunden sehen nur den Vornamen des Mitarbeiters
     out.employee = emp ? (role === 'kunde' ? { name: firstName(emp.name), role_title: emp.role_title } : emp) : null;
     const wishE = o.wish_employee_id ? db.prepare('SELECT id, name FROM employees WHERE id = ?').get(o.wish_employee_id) : null;
+    if (role === 'betrieb') {
+      const nm = (id) => (id ? (db.prepare('SELECT name FROM users WHERE id = ?').get(id) || {}).name || '' : '');
+      const cc = companyById(o.company_id);
+      out.abnahme = { requested_at: o.review_requested_at, note: o.review_note, by: nm(o.review_by), rework_note: o.rework_note, approved_by: nm(o.approved_by), approved_at: o.approved_at,
+        can_approve: APPROVERS.includes(req.user.team_role), team_role: req.user.team_role };
+      out.office = { export: !!cc.office_export, email: cc.office_email, can_edit: ['inhaber', 'verwalter'].includes(req.user.team_role) };
+    }
     out.wish_employee = wishE ? { id: wishE.id, name: role === 'kunde' ? firstName(wishE.name) : wishE.name } : null;
     if (role === 'betrieb') out.employees = db.prepare('SELECT id, name, role_title FROM employees WHERE company_id = ? AND active = 1 ORDER BY name COLLATE NOCASE').all(o.company_id);
     const rv = db.prepare('SELECT stars, strengths, comment, created_at, employee_stars FROM reviews WHERE order_id = ?').get(o.id);
@@ -1230,6 +1238,8 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     if (!['vergeben', 'in_bearbeitung'].includes(o.status)) throw new HttpError(409, 'Fertigstellung kann in diesem Status nicht gemeldet werden');
     db.tx(() => {
       setOrderStatus(o, 'fertig_gemeldet', { done_reported_at: new Date().toISOString() });
+      // Abnahme festhalten (wer die Fertigstellung meldet, hat das Auto abgenommen)
+      db.prepare("UPDATE orders SET approved_by = ?, approved_at = datetime('now'), review_requested_at = NULL WHERE id = ?").run(req.user.id, o.id);
       sysMsg(o.id, 'Der Betrieb hat die Fertigstellung gemeldet. Bitte Durchführung und Zahlung bestätigen.');
       const b = req.body || {};
       if (truthy(b.payment_received)) {
@@ -1314,7 +1324,8 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
   const sysMsg = (orderId, text) => db.prepare('INSERT INTO messages (order_id, sender_id, body, system) VALUES (?, NULL, ?, 1)').run(orderId, text);
 
   // ================= Team-Zugänge (mehrere Logins pro Dienstleister) =================
-  const TEAM_ROLES = { verwalter: 'Verwalter', buero: 'Büro', mitarbeiter: 'Mitarbeiter' };
+  const TEAM_ROLES = { verwalter: 'Verwalter', buero: 'Büro', teamleiter: 'Teamleiter / Stationsleiter', mitarbeiter: 'Mitarbeiter' };
+  const APPROVERS = ['inhaber', 'verwalter', 'teamleiter'];
   const shaHex = (t) => crypto.createHash('sha256').update(t).digest('hex');
   const ONLINE_MS = 3 * 60000;
   const isOnline = (ts) => !!ts && Date.now() - new Date(ts.replace(' ', 'T') + 'Z').getTime() < ONLINE_MS;
@@ -1542,6 +1553,77 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     audit(req.user.id, 'assign_employee', 'order', o.id, e ? String(e.id) : 'none');
     return { ok: true };
   }));
+
+  // ================= Abnahme: Mitarbeiter meldet fertig, Teamleiter nimmt ab =================
+  const approverIds = (companyId) => {
+    const c = db.prepare('SELECT user_id FROM companies WHERE id = ?').get(companyId);
+    return [c.user_id, ...db.prepare("SELECT user_id FROM company_members WHERE company_id = ? AND team_role IN ('verwalter','teamleiter')").all(companyId).map((m) => m.user_id)];
+  };
+  app.post('/api/orders/:id/review-request', need('betrieb'), h((req) => {
+    const { o } = loadOrder(req);
+    if (!['vergeben', 'in_bearbeitung'].includes(o.status)) throw new HttpError(409, 'Zur Abnahme melden geht nur bei laufenden Aufträgen');
+    const note = str((req.body || {}).note, 'Hinweis', { max: 1000, required: false });
+    db.prepare("UPDATE orders SET status = 'in_bearbeitung', review_requested_at = datetime('now'), review_note = ?, review_by = ?, rework_note = '', updated_at = datetime('now') WHERE id = ?").run(note, req.user.id, o.id);
+    audit(req.user.id, 'review_request', 'order', o.id);
+    for (const uid of approverIds(o.company_id)) if (uid !== req.user.id) notify(uid, 'abnahme', 'Auto fertig – bitte abnehmen', `${req.user.name}: ${orderLabel(o)}${note ? ' · „' + note.slice(0, 80) + '“' : ''}`, '#/auftrag/' + o.id, false);
+    return { ok: true };
+  }));
+  app.post('/api/orders/:id/rework', need('betrieb'), h((req) => {
+    const { o } = loadOrder(req);
+    if (!APPROVERS.includes(req.user.team_role)) throw forbidden('Nur Inhaber, Verwalter oder Teamleiter dürfen abnehmen');
+    if (!o.review_requested_at) throw new HttpError(409, 'Dieser Auftrag wartet nicht auf Abnahme');
+    const reason = str((req.body || {}).reason, 'Was muss nachgearbeitet werden?', { min: 3, max: 1000 });
+    db.prepare("UPDATE orders SET review_requested_at = NULL, rework_note = ?, updated_at = datetime('now') WHERE id = ?").run(reason, o.id);
+    audit(req.user.id, 'rework', 'order', o.id, reason);
+    const targets = new Set([o.review_by, ...db.prepare("SELECT user_id FROM company_members WHERE employee_id = ? AND team_role = 'mitarbeiter'").all(o.employee_id || -1).map((m) => m.user_id)]);
+    for (const uid of targets) if (uid) notify(uid, 'nacharbeit', 'Bitte nacharbeiten', `${orderLabel(o)} · ${reason.slice(0, 140)}`, '#/auftrag/' + o.id, false);
+    return { ok: true };
+  }));
+
+  // ================= Fertiger Auftrag fürs Büro (Lexware Office, sevDesk & Co.) =================
+  const csvCell = (v) => { const s = v == null ? '' : String(v); return /[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const csv = (rows) => '﻿' + rows.map((r) => r.map(csvCell).join(';')).join('\r\n') + '\r\n';
+  const euro = (c) => (c == null ? '' : (c / 100).toFixed(2).replace('.', ','));
+  app.put('/api/my/office-settings', need('betrieb'), h((req) => {
+    const c = requireCompany(req);
+    if (!['inhaber', 'verwalter'].includes(req.user.team_role)) throw forbidden();
+    const b = req.body || {};
+    const email = b.office_email ? emailOf(b.office_email) : '';
+    db.prepare('UPDATE companies SET office_export = ?, office_email = ? WHERE id = ?').run(truthy(b.office_export) ? 1 : 0, email, c.id);
+    return { ok: true };
+  }));
+  app.get('/api/orders/:id/export', need('betrieb'), (req, res, next) => {
+    try {
+      const { o } = loadOrder(req);
+      if (req.user.team_role === 'mitarbeiter') throw forbidden();
+      if (!['fertig_gemeldet', 'bestaetigt', 'abgeschlossen'].includes(o.status)) throw new HttpError(409, 'Den fertigen Auftrag gibt es erst nach der Fertigstellung');
+      const c = companyById(o.company_id);
+      if (!c.office_export) throw forbidden('Der Büro-Export ist ausgeschaltet');
+      const r = getRequest(o.request_id), of = db.prepare('SELECT * FROM offers WHERE id = ?').get(o.offer_id);
+      const cu = db.prepare('SELECT name, email, phone FROM users WHERE id = ?').get(o.customer_id);
+      const emp = o.employee_id ? db.prepare('SELECT name FROM employees WHERE id = ?').get(o.employee_id) : null;
+      const appr = o.approved_by ? db.prepare('SELECT name FROM users WHERE id = ?').get(o.approved_by) : null;
+      const addr = String(r.address_private || '').trim();
+      const nr = `MHL-${o.id}`;
+      const type = req.query.type === 'kunde' ? 'kunde' : 'auftrag';
+      let body;
+      if (type === 'kunde') {
+        // Spalten mit üblichen Bezeichnungen: im Import-Dialog von Lexware Office / sevDesk per Auswahl zuordnen
+        const [first, ...rest] = String(cu.name || '').trim().split(/\s+/);
+        body = csv([['Kundennummer', 'Firma', 'Vorname', 'Nachname', 'Straße', 'PLZ', 'Ort', 'Land', 'E-Mail', 'Telefon', 'Notiz'],
+          ['', r.customer_type === 'flotte' ? (r.company_name || '') : '', first || '', rest.join(' '), addr, r.plz, r.city, 'Deutschland', cu.email, cu.phone || '', `Kunde aus MHL-Auftrag ${nr}`]]);
+      } else {
+        const net = o.net_cents, gross = o.gross_cents, vat = gross - net;
+        body = csv([['Auftragsnummer', 'Datum Fertigstellung', 'Kunde', 'E-Mail', 'Straße', 'PLZ', 'Ort', 'Fahrzeug', 'Leistung', 'Leistungsumfang', 'Netto (EUR)', 'USt.-Satz', 'USt. (EUR)', 'Brutto (EUR)', 'Erhalten (EUR)', 'Ausführungsort', 'Mitarbeiter', 'Abgenommen von'],
+          [nr, o.done_reported_at ? new Date(o.done_reported_at).toLocaleDateString('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric' }) : '', cu.name, cu.email, addr, r.plz, r.city, `${r.vehicle_make} ${r.vehicle_model}`, servicesOf(r).map((k) => allServices()[k] || k).join(' + '), of.scope,
+            euro(net), (o.provider_vat_bp / 100) + ' %', euro(vat), euro(gross), euro(o.provider_paid_cents ?? o.customer_paid_cents), of.location === 'mobil' ? 'Mobil beim Kunden' : 'Im Betrieb', emp ? emp.name : '', appr ? appr.name : '']]);
+      }
+      audit(req.user.id, 'export_' + type, 'order', o.id);
+      res.set('Content-Type', 'text/csv; charset=utf-8');
+      res.set('Content-Disposition', `attachment; filename="${nr}-${type === 'kunde' ? 'Kunde' : 'Auftrag'}.csv"`);
+      res.send(body);
+    } catch (e) { next(e); }
+  });
 
   // ================= Termine & Kalender (Betrieb) =================
   const dt = (v, label) => { v = str(v, label, { max: 16 }); if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v) || isNaN(new Date(v))) throw bad(`${label}: Datum und Uhrzeit angeben`); return v; };

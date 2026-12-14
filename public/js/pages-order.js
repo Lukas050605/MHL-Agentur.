@@ -35,7 +35,23 @@
 
     const actions = [];
     // ---------- Betrieb: klarer „Nächster Schritt“ statt loser Knöpfe ----------
-    if (role === 'betrieb' && ['vergeben', 'in_bearbeitung', 'fertig_gemeldet'].includes(o.status) && !(o.status === 'fertig_gemeldet' && o.provider_paid_cents != null)) {
+    const rv = d.abnahme || {};
+    const isMa = rv.team_role === 'mitarbeiter';
+    // Mitarbeiter: zur Abnahme melden statt selbst fertig melden
+    const reviewBox = () => {
+      const note = el('textarea', { rows: 2, maxlength: 1000, placeholder: 'z. B. Fleck auf dem Rücksitz ging nicht ganz raus. Kofferraum zusätzlich gesaugt.' });
+      const m = el('div');
+      return el('div', { class: 'stack' },
+        rv.rework_note ? A.alert('warn', el('b', {}, '🛠️ Nacharbeit: '), rv.rework_note) : null,
+        A.field('Hinweis für die Abnahme (optional)', note), m,
+        el('button', { class: 'btn primary ns-big', onclick: async () => { try { await A.post(`/api/orders/${o.id}/review-request`, { note: note.value }); A.toast('🔍 Zur Abnahme gemeldet'); A.render(); } catch (e) { m.replaceChildren(A.alert('err', e.message)); } } }, '🔍 Fertig – zur Abnahme melden'));
+    };
+    const reworkDialog = () => {
+      const ta = el('textarea', { rows: 3 }); const m = el('div');
+      const dl = A.dialog('Nacharbeit nötig', [el('p', { class: 'muted' }, 'Was muss noch gemacht werden? Der Mitarbeiter bekommt eine Meldung. Der Kunde sieht das nicht.'), A.field('Was fehlt?', ta), m,
+        el('div', { class: 'row' }, el('button', { class: 'btn primary', onclick: async () => { try { await A.post(`/api/orders/${o.id}/rework`, { reason: ta.value }); dl.close(); A.toast('🛠️ Zur Nacharbeit zurückgegeben'); A.render(); } catch (e) { m.replaceChildren(A.alert('err', e.message)); } } }, 'Zurückgeben'), el('button', { class: 'btn ghost', onclick: () => dl.close() }, 'Abbrechen'))]);
+    };
+    if (role === 'betrieb' && ['vergeben', 'in_bearbeitung', 'fertig_gemeldet'].includes(o.status) && !(o.status === 'fertig_gemeldet' && (o.provider_paid_cents != null || isMa))) {
       const paidState = { v: null }; // null = noch nicht gewählt, true/false
       const amt = amountInput();
       const amtField = A.field('Erhaltener Betrag in €', amt, `Vereinbart waren ${A.eur(o.gross_cents)}. Weicht der Betrag ab, trag den tatsächlichen ein.`);
@@ -57,16 +73,34 @@
         } }, '✅ Fertigstellung melden'));
       let card;
       if (o.status === 'vergeben') {
-        const later = el('details', { class: 'ns-later' }, el('summary', {}, 'Schon fertig? Direkt Fertigstellung melden'), doneBox());
+        const later = el('details', { class: 'ns-later' }, el('summary', {}, isMa ? 'Schon fertig? Direkt zur Abnahme melden' : 'Schon fertig? Direkt Fertigstellung melden'), isMa ? reviewBox() : doneBox());
         card = el('section', { class: 'card ns ns-start' },
           el('div', { class: 'ns-head' }, el('span', { class: 'ns-step' }, 'Nächster Schritt'), el('h2', {}, '🔧 Mit der Arbeit beginnen'),
             el('p', { class: 'muted' }, o.scheduled_start ? `Termin: ${A.date(o.scheduled_start)}, ${o.scheduled_start.slice(11, 16)} Uhr. Tipp auf „Arbeit beginnen“, sobald du am Auto bist. Der Kunde bekommt eine Meldung.` : 'Tipp auf „Arbeit beginnen“, sobald du am Auto bist. Der Kunde bekommt eine Meldung.')),
           el('button', { class: 'btn primary ns-big', onclick: act(`/api/orders/${o.id}/start`, null, '🔧 Los geht’s! Status: in Bearbeitung') }, 'Arbeit beginnen'),
           later);
+      } else if (o.status === 'in_bearbeitung' && isMa) {
+        card = rv.requested_at
+          ? el('section', { class: 'card ns ns-wait' }, el('div', { class: 'ns-head' }, el('span', { class: 'ns-step' }, 'Abnahme'), el('h2', {}, '⏳ Wartet auf Abnahme'),
+            el('p', { class: 'muted' }, `Du hast das Auto am ${A.date(rv.requested_at)} zur Abnahme gemeldet. Dein Teamleiter prüft es und meldet die Fertigstellung.`)))
+          : el('section', { class: 'card ns ns-done' }, el('div', { class: 'ns-head' }, el('span', { class: 'ns-step' }, 'Nächster Schritt'), el('h2', {}, '🔍 Auto fertig? Zur Abnahme melden'),
+            el('p', { class: 'muted' }, 'Wenn du fertig bist, meldest du das Auto hier. Dein Teamleiter oder Stationsleiter nimmt es ab und meldet die Fertigstellung.')), reviewBox());
+      } else if (o.status === 'in_bearbeitung' && rv.requested_at) {
+        const box = el('div', { class: 'stack', hidden: true }, doneBox());
+        card = el('section', { class: 'card ns ns-review' },
+          el('div', { class: 'ns-head' }, el('span', { class: 'ns-step' }, 'Abnahme'), el('h2', {}, `🔍 ${rv.by || 'Mitarbeiter'} meldet: Auto fertig`),
+            el('p', { class: 'muted' }, `Gemeldet am ${A.date(rv.requested_at)}. Prüf das Auto. Passt alles, nimm es ab und melde die Fertigstellung.`)),
+          rv.note ? el('blockquote', { class: 'ns-note' }, rv.note) : null,
+          rv.can_approve ? el('div', { class: 'ns-choices' },
+            el('button', { type: 'button', class: 'btn primary ns-big', onclick: (e) => { box.hidden = false; e.currentTarget.parentElement.hidden = true; } }, '✅ Abnehmen'),
+            el('button', { type: 'button', class: 'btn ghost ns-big', onclick: reworkDialog }, '🛠️ Nacharbeit nötig'))
+            : A.alert('info', 'Abnehmen dürfen Inhaber, Verwalter und Teamleiter.'),
+          box);
       } else if (o.status === 'in_bearbeitung') {
         card = el('section', { class: 'card ns ns-done' },
           el('div', { class: 'ns-head' }, el('span', { class: 'ns-step' }, 'Nächster Schritt'), el('h2', {}, '✅ Auftrag fertig melden'),
             el('p', { class: 'muted' }, 'Wenn alles erledigt ist, meldest du hier die Fertigstellung. Danach bestätigt der Kunde Durchführung und Zahlung.')),
+          rv.rework_note ? A.alert('warn', el('b', {}, '🛠️ Zur Nacharbeit zurückgegeben: '), rv.rework_note) : null,
           doneBox());
       } else {
         const a2 = amountInput(); const m2 = el('div');
@@ -86,7 +120,7 @@
     }
     // Seltene Aktionen klein und weiter unten, damit niemand aus Versehen storniert
     const secondary = [];
-    if (role !== 'admin' && ['vergeben', 'in_bearbeitung'].includes(o.status)) secondary.push(el('button', { class: 'btn ghost sm danger-text', onclick: cancelDialog }, 'Auftrag stornieren'));
+    if (role !== 'admin' && !isMa && ['vergeben', 'in_bearbeitung'].includes(o.status)) secondary.push(el('button', { class: 'btn ghost sm danger-text', onclick: cancelDialog }, 'Auftrag stornieren'));
     if (role !== 'admin' && !['storniert', 'abgeschlossen', 'klaerung'].includes(o.status)) secondary.push(el('button', { class: 'link small', onclick: disputeDialog }, 'Problem melden'));
 
     const tileC = (who, ok, okText, waitText) => el('div', { class: 'cf-tile ' + (ok ? 'ok' : 'wait') }, el('span', { class: 'cf-ico', 'aria-hidden': 'true' }, ok ? '✓' : '⏳'),
@@ -120,6 +154,7 @@
           A.employeeBox ? A.employeeBox(d) : null,
           A.orderExtras(d),
           el('div', { class: 'card stack' }, el('h2', {}, 'Bestätigungen'), confirmState),
+          A.officeBox(d),
           secondary.length ? el('div', { class: 'row ns-secondary' }, ...secondary) : null,
           A.reviewBox ? A.reviewBox(d) : null,
           el('div', { class: 'card stack' }, el('h3', {}, 'Anfrage'), A.requestFacts(d.request), A.requestDetails(d.request))),
@@ -139,5 +174,61 @@
             el('div', {}, el('span', {}, `USt. ${A.pct(k.vat_bp)}`), el('b', {}, A.eur(k.vat_cents))),
             k.invoice_number ? el('div', {}, el('span', {}, 'Rechnung'), el('b', {}, k.invoice_number)) : null,
             el('p', { class: 'small muted' }, k.status === 'voraussichtlich' ? 'Wird erst abrechenbar, wenn Durchführung und Bezahlung von beiden Seiten bestätigt sind.' : 'Die Rechnung der Agentur erhältst du gesondert.')) : null))));
+  });
+
+  // ---------- Fertiger Auftrag fürs Büro: Auftragsbogen und Exporte für Lexware Office, sevDesk & Co. ----------
+  A.officeBox = (d) => {
+    const o = d.order, rv = d.abnahme || {}, of = d.office;
+    if (d.role !== 'betrieb' || !of || rv.team_role === 'mitarbeiter') return null;
+    const done = ['fertig_gemeldet', 'bestaetigt', 'abgeschlossen'].includes(o.status);
+    const settings = () => {
+      if (!of.can_edit) return null;
+      const on = el('input', { type: 'checkbox', checked: of.export });
+      const mail = A.input('office_email', of.email || '', { type: 'email', placeholder: 'z. B. buero@deinbetrieb.de oder deine Beleg-E-Mail aus sevDesk' });
+      const m = el('div');
+      return el('details', { class: 'ns-later' }, el('summary', {}, '⚙️ Einstellungen fürs Büro'),
+        el('div', { class: 'stack' }, el('label', { class: 'check' }, on, el('span', {}, 'Fertigen Auftrag fürs Büro anbieten (Auftragsbogen und CSV-Exporte)')),
+          A.field('E-Mail vom Büro (optional)', mail, 'Damit „Ans Büro schicken“ die richtige Adresse vorschlägt.'), m,
+          el('div', {}, el('button', { class: 'btn ghost sm', type: 'button', onclick: async () => { try { await A.api('PUT', '/api/my/office-settings', { office_export: on.checked, office_email: mail.value }); A.toast('Gespeichert'); A.render(); } catch (e) { m.replaceChildren(A.alert('err', e.message)); } } }, 'Speichern'))));
+    };
+    if (!of.export) return of.can_edit ? el('section', { class: 'card stack' }, el('h2', {}, '🗂️ Fertiger Auftrag fürs Büro'), el('p', { class: 'small muted' }, 'Ist ausgeschaltet.'), settings()) : null;
+    if (!done) return el('section', { class: 'card stack of-box' }, el('h2', {}, '🗂️ Fertiger Auftrag fürs Büro'),
+      el('p', { class: 'small muted' }, 'Sobald die Fertigstellung gemeldet ist, bekommst du hier den Auftragsbogen und die Daten für Lexware Office, sevDesk & Co.'), settings());
+    const summary = `Fertiger Auftrag MHL-${o.id}: ${A.serviceText(d.request)} · ${d.request.vehicle}\nKunde: ${d.customer_contact ? d.customer_contact.name : ''}\nBetrag: ${A.eur(o.provider_paid_cents ?? o.gross_cents)}\nAuftragsbogen und CSV-Dateien liegen im MHL-Dienstleisterbereich unter Auftrag #${o.id}.`;
+    return el('section', { class: 'card stack of-box' },
+      el('div', { class: 'row between' }, el('h2', {}, '🗂️ Fertiger Auftrag fürs Büro'), rv.approved_by ? el('span', { class: 'chip green' }, `✓ abgenommen von ${rv.approved_by}`) : null),
+      el('p', { class: 'small muted' }, 'Für die Rechnung und Buchhaltung: Auftragsbogen als PDF für die Belege, Kunde und Auftrag als CSV-Datei. Lexware Office und sevDesk importieren CSV-Dateien, die Spalten ordnest du beim Import einmal per Auswahl zu.'),
+      el('div', { class: 'of-actions' },
+        el('a', { class: 'of-act-btn', href: `#/auftrag/${o.id}/bogen` }, el('span', { class: 'of-act-ico' }, '📄'), el('span', {}, el('b', {}, 'Auftragsbogen'), el('span', { class: 'small' }, 'Drucken oder als PDF speichern'))),
+        el('a', { class: 'of-act-btn', href: `/api/orders/${o.id}/export?type=auftrag`, download: `MHL-${o.id}-Auftrag.csv` }, el('span', { class: 'of-act-ico' }, '📊'), el('span', {}, el('b', {}, 'Auftrag als CSV'), el('span', { class: 'small' }, 'Netto, USt., Brutto, Leistung'))),
+        el('a', { class: 'of-act-btn', href: `/api/orders/${o.id}/export?type=kunde`, download: `MHL-${o.id}-Kunde.csv` }, el('span', { class: 'of-act-ico' }, '👤'), el('span', {}, el('b', {}, 'Kunde als CSV'), el('span', { class: 'small' }, 'Für den Kontakt-Import'))),
+        el('a', { class: 'of-act-btn', href: `mailto:${encodeURIComponent(of.email || '')}?subject=${encodeURIComponent(`Fertiger Auftrag MHL-${o.id}`)}&body=${encodeURIComponent(summary)}` }, el('span', { class: 'of-act-ico' }, '✉️'), el('span', {}, el('b', {}, 'Ans Büro schicken'), el('span', { class: 'small' }, of.email ? of.email : 'E-Mail-Programm öffnen')))),
+      el('p', { class: 'small muted' }, 'Tipp: Den Auftragsbogen als PDF kannst du in Lexware Office und sevDesk als Beleg hochladen oder an deine Beleg-E-Mail-Adresse schicken.'),
+      settings());
+  };
+
+  A.route('/auftrag/:id/bogen', async ({ id }) => {
+    const d = await A.get('/api/orders/' + encodeURIComponent(id));
+    const o = d.order, off = d.offer, r = d.request, cc = d.company_contact, cu = d.customer_contact || {}, rv = d.abnahme || {};
+    const vat = o.gross_cents - o.net_cents;
+    const row = (k, v) => el('tr', {}, el('th', {}, k), el('td', {}, v || '–'));
+    return el('div', { class: 'bogen-page' },
+      el('div', { class: 'bogen-tools no-print' }, el('a', { class: 'btn ghost sm', href: '#/auftrag/' + o.id }, '← Zurück zum Auftrag'), el('button', { class: 'btn primary sm', type: 'button', onclick: () => window.print() }, '🖨️ Drucken / als PDF speichern')),
+      el('article', { class: 'bogen' },
+        el('header', {}, el('div', {}, el('h1', {}, 'Auftragsbogen'), el('p', {}, `Auftrag MHL-${o.id}`)),
+          el('div', { class: 'bogen-firm' }, el('b', {}, cc.name), el('br'), cc.street, el('br'), `${cc.plz} ${cc.city}`, el('br'), cc.phone, el('br'), cc.email)),
+        el('section', {}, el('h2', {}, 'Kunde'), el('p', {}, el('b', {}, cu.name || ''), el('br'), cu.address || '', el('br'), `${cu.plz || ''} ${cu.city || ''}`, el('br'), [cu.phone, cu.email].filter(Boolean).join(' · '))),
+        el('section', {}, el('h2', {}, 'Auftrag'), el('table', {},
+          row('Leistung', A.serviceText(r)), row('Fahrzeug', r.vehicle), row('Leistungsumfang', off.scope),
+          row('Ausführungsort', off.location === 'mobil' ? 'Mobil beim Kunden' : 'Im Betrieb'),
+          row('Termin', o.scheduled_start ? `${A.date(o.scheduled_start)}, ${o.scheduled_start.slice(11, 16)}–${(o.scheduled_end || '').slice(11, 16)} Uhr` : off.appointment),
+          row('Beauftragt am', A.date(o.created_at)), row('Fertig gemeldet am', o.done_reported_at ? A.date(o.done_reported_at) : ''),
+          row('Ausgeführt von', d.employee ? d.employee.name : ''), row('Abgenommen von', rv.approved_by ? `${rv.approved_by}${rv.approved_at ? ' am ' + A.date(rv.approved_at) : ''}` : ''))),
+        el('section', {}, el('h2', {}, 'Betrag'), el('table', { class: 'bogen-sum' },
+          row('Netto', A.eur(o.net_cents)), row(off.provider_vat_bp ? `USt. ${A.pct(off.provider_vat_bp)}` : 'USt.', off.provider_vat_bp ? A.eur(vat) : 'keine (Kleinunternehmer, § 19 UStG)'),
+          el('tr', { class: 'total' }, el('th', {}, 'Gesamt (brutto)'), el('td', {}, A.eur(o.gross_cents))),
+          row('Zahlung erhalten', o.provider_paid_cents != null ? A.eur(o.provider_paid_cents) : 'noch offen'))),
+        el('footer', {}, el('p', {}, 'Dieser Auftragsbogen ist ein Leistungsnachweis und keine Rechnung. Die Rechnung erstellst du in deinem Buchhaltungsprogramm.'),
+          el('div', { class: 'bogen-sign' }, el('span', {}, 'Abnahme / Unterschrift'), el('span', {}, 'Datum')))));
   });
 })();

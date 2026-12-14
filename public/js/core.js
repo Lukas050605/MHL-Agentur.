@@ -182,8 +182,8 @@ window.App = (() => {
         el('button', { class: 'link', onclick: async () => { await A.post('/api/auth/logout'); await A.loadMe(); A.go('#/'); } }, 'Abmelden'));
     } else if (role === 'betrieb') {
       // „Arbeit“: Angebote, Aufträge und Team auf einen Klick
-      const work = [['#/meine-angebote', 'Meine Angebote'], ['#/meine-auftraege', 'Meine Aufträge'], ['#/mitarbeiter', 'Mitarbeiter']];
-      const more = [['#/office', 'Office-Übersicht'], ...(teamRole === 'inhaber' ? [['#/team', 'Team & Zugänge']] : []), ...(teamRole === 'buero' ? [] : [['#/abos', 'Abos']]), ['#/gemerkt', 'Gemerkt'], ...(teamRole === 'buero' ? [] : [['#/leistungen', 'Meine Leistungen'], ['#/profil', 'Stammdaten']])];
+      const work = [['#/gemerkt', 'Gemerkt'], ['#/meine-angebote', 'Meine Angebote'], ['#/meine-auftraege', 'Meine Aufträge'], ['#/mitarbeiter', 'Mitarbeiter']];
+      const more = [['#/office', 'Office-Übersicht'], ...(teamRole === 'inhaber' ? [['#/team', 'Team & Zugänge']] : []), ...(['buero', 'teamleiter'].includes(teamRole) ? [] : [['#/abos', 'Abos']]), ...(['buero', 'teamleiter'].includes(teamRole) ? [] : [['#/leistungen', 'Meine Leistungen'], ['#/profil', 'Stammdaten']])];
       const inMore = more.some(([h]) => ('#' + path).startsWith(h));
       const inWork = work.some(([h]) => ('#' + path).startsWith(h));
       items.push(iconLink('#/kalender', 'Übersicht', 'home'), iconLink('#/auftraege', 'Aufträge', 'doc'),
