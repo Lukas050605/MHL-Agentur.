@@ -729,3 +729,49 @@ test('Eigene Leistungen: Kategorien anlegen (sofort für alle), Beschreibung, �
   assert.equal((await client().get('/api/meta')).body.services[lackX], 'Felgen-Smart-Repair');
   assert.equal((await ad.post('/api/admin/custom-services/' + lackX, { label: 'Politur und Lackaufbereitung' })).status, 409);
 });
+
+test('Benachrichtigungen: neues Angebot, Annahme, Absage, Nachricht, Termin – nur für die Betroffenen', async () => {
+  const kunde = await register('kunde');
+  const gewinner = await provider();
+  const verlierer = await provider();
+  const { body: { id: rid } } = await kunde.post('/api/requests', REQ);
+  const o1 = (await gewinner.post(`/api/requests/${rid}/offers`, OFFER)).body.id;
+  await verlierer.post(`/api/requests/${rid}/offers`, { ...OFFER, price: '99' });
+
+  let n = (await kunde.get('/api/notifications')).body;
+  assert.equal(n.unread, 2);
+  assert.equal(n.items[0].kind, 'neues_angebot');
+  assert.equal(n.items[0].link, '#/anfrage/' + rid);
+  assert.ok(n.items[0].body.includes('99,00 €'));
+
+  const acc = await kunde.post(`/api/offers/${o1}/accept`, { accept_terms: true, acknowledge_intermediary: true });
+  assert.equal(acc.status, 200, JSON.stringify(acc.body));
+  const oid = acc.body.order_id;
+  const g = (await gewinner.get('/api/notifications')).body;
+  assert.equal(g.unread, 1);
+  assert.equal(g.items[0].kind, 'angebot_angenommen');
+  assert.equal(g.items[0].link, '#/auftrag/' + oid);
+  assert.equal((await verlierer.get('/api/notifications')).body.items[0].kind, 'angebot_abgelehnt');
+
+  // Nachrichten: pro Auftrag nur eine ungelesene Meldung
+  await gewinner.post(`/api/orders/${oid}/messages`, { body: 'Hallo, passt Samstag?' });
+  await gewinner.post(`/api/orders/${oid}/messages`, { body: 'Oder lieber Montag?' });
+  n = (await kunde.get('/api/notifications')).body;
+  const msgs = n.items.filter((x) => x.kind === 'nachricht');
+  assert.equal(msgs.length, 1);
+  assert.ok(msgs[0].body.includes('Montag'));
+  // Termin
+  assert.equal((await gewinner.put(`/api/orders/${oid}/schedule`, { start: '2027-01-09T09:00', end: '2027-01-09T12:00' })).status, 200);
+  assert.equal((await kunde.get('/api/notifications')).body.items[0].kind, 'termin');
+
+  // gelesen markieren: einzeln und alle; fremde IDs bleiben unberührt
+  const c1 = (await kunde.get('/api/notifications/count')).body;
+  assert.ok(c1.unread >= 3 && c1.last > 0);
+  await verlierer.post('/api/notifications/read', { id: n.items[0].id }); // fremde Benachrichtigung
+  assert.equal((await kunde.get('/api/notifications/count')).body.unread, c1.unread);
+  await kunde.post('/api/notifications/read', { id: n.items[0].id });
+  assert.equal((await kunde.get('/api/notifications/count')).body.unread, c1.unread - 1);
+  await kunde.post('/api/notifications/read', { id: 'all' });
+  assert.equal((await kunde.get('/api/notifications/count')).body.unread, 0);
+  assert.equal((await client().get('/api/notifications')).status, 401);
+});

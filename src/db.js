@@ -372,6 +372,19 @@ function openDb(dataDir) {
   // Je Leistung eigene Kurzbeschreibung und „ab“-Preis des Dienstleisters; Reihenfolge = Reihenfolge in companies.services
   addCol('companies', 'service_details', "TEXT NOT NULL DEFAULT '{}'");
 
+  // Benachrichtigungen in der Plattform (Glocke oben). E-Mail folgt, sobald ein Mailversand eingerichtet ist.
+  db.exec(`CREATE TABLE IF NOT EXISTS notifications (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL DEFAULT '',
+    link TEXT NOT NULL DEFAULT '',
+    read_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS notifications_user ON notifications(user_id, id)');
+
   db.tx = (fn) => {
     db.exec('BEGIN IMMEDIATE');
     try { const r = fn(); db.exec('COMMIT'); return r; }
