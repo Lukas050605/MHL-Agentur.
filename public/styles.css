@@ -1014,3 +1014,31 @@ html[data-theme=dark] .svc-list li { border-color: var(--line-2); }
 
 /* Anfrage-Detail für Betriebe: eine Spalte, Angebot unter der Anfrage */
 .job-detail { max-width: 860px; }
+
+/* Termin-Kalender im Angebot */
+.tp-field { display: flex; gap: 8px; align-items: stretch; }
+.tp-field input { flex: 1; min-width: 0; cursor: pointer; }
+.tp-field .btn { min-height: auto; padding: 0 14px; font-size: 18px; }
+.tp-dialog { max-width: min(560px, calc(100vw - 16px)); }
+.tp { display: grid; gap: 10px; }
+.tp-job { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 12px 14px; border-radius: 12px; border: 2px dashed var(--green); background: var(--green-bg); color: var(--green-ink); cursor: grab; touch-action: none; user-select: none; }
+.tp-job:active { cursor: grabbing; }
+.tp-month { display: flex; justify-content: space-between; align-items: center; }
+.tp-month .btn { min-height: 40px; padding: 0 14px; font-size: 20px; }
+.tp-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.tp-wd { text-align: center; font-size: 12px; font-weight: 700; color: var(--ink-2); padding: 4px 0; }
+.tp-day { position: relative; aspect-ratio: 1 / 1; min-height: 40px; border-radius: 10px; border: 2px solid var(--line); background: transparent; color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; display: grid; place-items: center; }
+.tp-day:disabled { opacity: .35; cursor: not-allowed; }
+.tp-day.today { border-color: var(--ink-2); }
+.tp-day.on { border-color: var(--green); background: var(--green); color: #fff; }
+.tp-day.drop { border-color: var(--green); background: var(--green-bg); transform: scale(1.08); }
+.tp-day:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
+.tp-dot { position: absolute; bottom: 4px; left: 50%; transform: translateX(-50%); min-width: 7px; height: 7px; border-radius: 999px; background: #f59e0b; font-size: 0; }
+.tp-day.on .tp-dot { background: #fff; }
+.tp-busy { margin: 0; padding-left: 18px; }
+.tp-times .f { flex: 1; }
+.tp-times input { width: 100%; }
+.tp-ghost { position: fixed; left: 0; top: 0; z-index: 1000; pointer-events: none; padding: 8px 12px; border-radius: 10px; background: var(--green); color: #fff; font-weight: 700; box-shadow: 0 8px 24px rgba(0,0,0,.3); max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html[data-theme=dark] .tp-day { border-color: var(--line-2); }
+html[data-theme=dark] input[type=time] { background: #0F1619; color: var(--ink); border-color: var(--line-2); color-scheme: dark; }
+input[type=time] { min-height: 48px; padding: 0 12px; border-radius: 10px; border: 2px solid var(--line); font: inherit; }
