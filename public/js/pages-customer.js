@@ -198,21 +198,34 @@
     if (A.me.role !== 'kunde') { A.go(A.homeFor()); return el('div'); }
     const m = A.meta;
     const bereich = { mobil: 'mobil', halle: 'halle', lack: 'lack' }[q.get('bereich')] || 'mobil';
-    const radius = ['10', '25', '50', '100'].includes(q.get('radius')) ? q.get('radius') : '25';
+    const rq = parseInt(q.get('radius'), 10);
+    const radius = String(rq >= 1 && rq <= 300 ? rq : 25);
     const adresse = q.get('adresse') || '';
     const plz = (adresse.match(/\b\d{5}\b/) || [])[0] || '';
     const msg = el('div');
+    // Umkreis frei eintippbar (1–300 km), Schnellwahl füllt das Feld
+    const radiusInput = A.input('radius', radius, { type: 'number', min: 1, max: 300, step: 1, inputmode: 'numeric', 'aria-label': 'Umkreis in Kilometern', 'aria-describedby': 'radius-hint' });
+    const quick = ['10', '25', '50', '100'].map((v) => el('button', { type: 'button', class: 'rq' + (v === radius ? ' on' : ''), 'aria-pressed': v === radius ? 'true' : 'false',
+      onclick: () => { radiusInput.value = v; syncQuick(); } }, v + ' km'));
+    const syncQuick = () => quick.forEach((b) => { const on = b.textContent === radiusInput.value + ' km'; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+    radiusInput.addEventListener('input', syncQuick);
+    const radiusField = el('fieldset', {}, el('legend', {}, 'Umkreis'),
+      el('div', { class: 'radius-row' }, el('label', { class: 'radius-in' }, radiusInput, el('span', { 'aria-hidden': 'true' }, 'km'))),
+      el('p', { class: 'small muted', id: 'radius-hint' }, 'Zahl eintippen (1–300 km) oder schnell wählen:'),
+      el('div', { class: 'radius-quick' }, ...quick));
     const form = el('form', { class: 'card pad-lg stack', novalidate: true },
       A.field('Deine Adresse', A.input('adresse', adresse, { autocomplete: 'street-address', placeholder: 'z. B. Hauptstraße 1, 61169 Friedberg', required: true }), 'Wichtig ist die Postleitzahl. Die Adresse bleibt privat.'),
       A.radios('bereich', m.areas, bereich, 'Was brauchst du?', { mobil: 'Der Profi kommt zu dir', halle: 'Du bringst das Auto hin', lack: 'Kratzer, Delle, Smart Repair' }),
-      A.radios('radius', { 10: '10 km', 25: '25 km', 50: '50 km', 100: '100 km' }, radius, 'Umkreis'),
+      radiusField,
       msg,
       el('button', { class: 'btn primary', type: 'submit' }, 'Aufbereiter finden'));
     form.addEventListener('submit', (ev) => {
       ev.preventDefault();
       const f = A.formData(form);
       if (!/\b\d{5}\b/.test(f.adresse || '')) { msg.replaceChildren(A.alert('err', 'Bitte gib eine Adresse mit 5-stelliger Postleitzahl an.')); return; }
-      A.go('#/start?' + new URLSearchParams({ adresse: f.adresse.trim(), bereich: f.bereich || 'mobil', radius: f.radius || '25' }));
+      const km = Number(f.radius);
+      if (!Number.isInteger(km) || km < 1 || km > 300) { msg.replaceChildren(A.alert('err', 'Bitte gib als Umkreis eine ganze Zahl zwischen 1 und 300 km ein.')); radiusInput.focus(); return; }
+      A.go('#/start?' + new URLSearchParams({ adresse: f.adresse.trim(), bereich: f.bereich || 'mobil', radius: String(km) }));
     });
 
     let results = null;
@@ -231,7 +244,7 @@
           : el('div', { class: 'card stack' },
             el('p', {}, 'In deiner Nähe haben wir noch keinen passenden Betrieb. Stell trotzdem eine Anfrage, dann sehen sie alle Betriebe in deiner Region.'),
             el('div', { class: 'row' },
-              radius !== '100' && !r.notices.length ? el('a', { class: 'btn ghost', href: '#/start?' + new URLSearchParams({ adresse, bereich, radius: '100' }) }, 'Umkreis auf 100 km erweitern') : null,
+              Number(radius) < 100 && !r.notices.length ? el('a', { class: 'btn ghost', href: '#/start?' + new URLSearchParams({ adresse, bereich, radius: '100' }) }, 'Umkreis auf 100 km erweitern') : null,
               el('a', { class: 'btn primary', href: newReq }, 'Trotzdem Anfrage stellen'))),
         el('p', { class: 'small muted' }, 'Deine Kontaktdaten bekommt ein Betrieb erst, wenn du sein Angebot annimmst. Die Vermittlung ist für dich kostenlos.'));
     }
