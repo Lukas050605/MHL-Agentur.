@@ -60,43 +60,120 @@
     ];
   };
 
-  // Öffentliche Seite „Partner werden“
-  A.route('/partner', async () => {
-    const info = await A.get('/api/partner/info');
+  // ================= Öffentliche Seite „Partner werden“: drei Modelle zur Wahl =================
+  // 1) Valu-Abos verkaufen → Rabatt aufs MHL-Abo · 2) Abo: feste Monatsgebühr, keine Provision · 3) Provision: keine Grundgebühr, MHL verdient anteilig mit
+  const MODELS = (info) => {
+    const pct = (bp) => String(bp / 100).replace('.', ',') + ' %';
+    const rate = info.commission_bp || 1500;
+    const ex = 12000; // Rechenbeispiel: 120 € netto
+    const plansTxt = info.plans.filter((p) => p.key !== 'abo3').map((p) => `${p.name}: ${p.price_cents != null ? A.eur(p.price_cents) + ' / Monat' : 'Preis folgt'}`).join(' · ');
+    return [
+      { key: 'valu', no: '01', icon: I.users, color: 'blue', title: 'Valu-Abos verkaufen', claim: 'Empfehlen statt zahlen', short: 'Du verkaufst das CAR CARE VALU Pflege-Abo und dein MHL-Abo wird günstiger, bis es gar nichts mehr kostet.',
+        fit: ['Du kennst viele Autofahrer, Firmen oder Fuhrparks', 'Du redest gern mit Leuten und verkaufst nebenbei', 'Du willst dein MHL-Abo auf 0 € drücken'],
+        steps: [['Werbe-Link holen', 'Nach der Anmeldung bekommst du deinen persönlichen Link und Code.'], ['Valu-Abo empfehlen', 'Teil den Link per WhatsApp, Instagram oder im Gespräch. Wer darüber anfragt, gehört zu dir.'], ['Kunde schließt ab', 'Der Kunde zählt, sobald sein Pflege-Abo läuft und die erste Zahlung da ist.'], ['Rabatt steigt automatisch', 'Je mehr aktive Valu-Kunden, desto höher dein Rabatt aufs MHL-Abo.']],
+        cost: el('div', { class: 'pw-tiers' }, info.tiers.map((t) => el('div', {}, el('b', {}, t.pct + ' %'), el('span', {}, `ab ${t.min} Valu-Kunde${t.min === 1 ? '' : 'n'}`)))),
+        costNote: 'Rabatt auf dein MHL-Abo, solange deine Valu-Kunden ihr Abo behalten. Es wird kein Geld ausgezahlt.',
+        example: `Du hast 5 aktive Valu-Kunden. Dein MHL-Abo kostet dann nur noch die Hälfte. Bei 10 Kunden zahlst du gar nichts mehr.`,
+        faq: [['Wann zählt ein Kunde?', 'Sobald sein CAR CARE VALU Pflege-Abo abgeschlossen und die erste Zahlung eingegangen ist. Kündigt er, zählt er ab dann nicht mehr.'], ['Brauche ich ein Gewerbe?', 'Ja. Als Dienstleister bei MHL bist du automatisch dabei, als reiner Vertriebspartner brauchst du ein angemeldetes Gewerbe.'], ['Sehe ich die Kontaktdaten?', 'Du siehst Name bzw. Firma, das gewählte Abo und den Stand. Kontaktdaten bleiben bei CAR CARE VALU.']] },
+      { key: 'abo', no: '02', icon: I.tag, color: 'green', title: 'Abo-Modell', claim: 'Fester Preis, 0 % Provision', short: 'Du zahlst eine feste Monatsgebühr. Alles, was du über MHL verdienst, bleibt komplett bei dir.',
+        fit: ['Du hast regelmäßig Aufträge und willst planbare Kosten', 'Du willst keine Provision pro Auftrag abgeben', 'Du willst alle Funktionen (Profilkarte, voller Kalender, unbegrenzt Anfragen)'],
+        steps: [['Als Dienstleister anmelden', 'Profil anlegen, Leistungen und Einsatzgebiet eintragen.'], ['Abo wählen', 'Basis oder Exklusiv. Die Agentur schaltet dein Abo frei.'], ['Aufträge holen', 'Anfragen swipen, Angebote abgeben, Aufträge erledigen.'], ['Komplett behalten', 'Keine Abgabe pro Auftrag. Du zahlst nur dein Abo.']],
+        cost: el('div', { class: 'pw-plans' }, info.plans.filter((p) => p.key !== 'abo3').map((p) => el('div', {}, el('b', {}, p.name), el('strong', {}, p.price_cents != null ? A.eur(p.price_cents) : 'Preis folgt'), el('span', { class: 'small' }, p.price_cents != null ? 'pro Monat' : 'wird noch festgelegt'), p.tagline ? el('span', { class: 'small' }, p.tagline) : null))),
+        costNote: 'Feste Monatsgebühr, keine Provision auf deine Aufträge. ' + (info.plans.some((p) => p.min_term_months) ? 'Mindestlaufzeit siehe Abo.' : ''),
+        example: `Du machst im Monat 10 Aufträge à 120 € netto = 1.200 €. Davon bleiben dir 1.200 €. Du zahlst nur dein Abo (${plansTxt}).`,
+        faq: [['Kann ich später wechseln?', 'Ja. Du kannst jederzeit zwischen Abo und Provision wechseln. Die Agentur stellt das für dich um.'], ['Kann ich das Abo mit Valu-Rabatt verbilligen?', 'Ja! Das Abo-Modell lässt sich mit Modell 01 kombinieren: Verkauf Valu-Abos und dein Abo wird günstiger.'], ['Was ist der Unterschied zwischen Basis und Exklusiv?', 'Basis: bis zu 10 Anfragen im Monat, eingeschränkte Funktionen. Exklusiv: unbegrenzt Anfragen und alle Funktionen.']] },
+      { key: 'provision', no: '03', icon: I.link, color: 'orange', title: 'Provisionsbasis', claim: '0 € Grundgebühr', short: 'Du zahlst nichts im Voraus. Nur wenn du über die Website einen Kunden findest, verdient MHL anteilig mit.',
+        fit: ['Du startest gerade und willst kein Risiko', 'Du hast nur ab und zu Zeit für Aufträge', 'Du willst MHL erst mal ausprobieren'],
+        steps: [['Kostenlos anmelden', 'Profil anlegen, Leistungen und Einsatzgebiet eintragen. Keine Gebühr.'], ['Anfragen ansehen', 'Swipe durch passende Anfragen und gib Angebote ab.'], ['Auftrag erledigen', 'Du machst den Job und der Kunde bezahlt dich direkt.'], ['MHL bekommt seinen Anteil', `Erst wenn beide Seiten Durchführung und Zahlung bestätigt haben, berechnet MHL ${pct(rate)} vom Netto-Auftragswert.`]],
+        cost: el('div', { class: 'pw-big' }, el('strong', {}, pct(rate)), el('span', {}, 'vom Netto-Auftragswert, nur bei vermittelten und erledigten Aufträgen')),
+        costNote: `Keine Grundgebühr, keine Mindestlaufzeit. Auf die Provision kommt ggf. ${pct(info.agency_vat_bp || 1900)} USt.`,
+        example: `Auftrag über ${A.eur(ex)} netto → MHL-Anteil ${A.eur(Math.round(ex * rate / 10000))}, dir bleiben ${A.eur(ex - Math.round(ex * rate / 10000))}. Kein Auftrag = 0 € Kosten.`,
+        faq: [['Wann wird die Provision fällig?', 'Erst wenn der Auftrag erledigt ist und Kunde und Betrieb die Zahlung bestätigt haben. Stornierte Aufträge kosten nichts.'], ['Gibt es Einschränkungen?', 'Im Provisionsmodell siehst du alle Anfragen und kannst Angebote abgeben. Einige Extras wie Profilkarte und voller Kalender gibt es nur im Abo.'], ['Lohnt sich irgendwann ein Abo?', 'Wenn du regelmäßig Aufträge machst, rechnet sich das Abo schnell. In deinem Bereich siehst du, wie viel Provision du bisher gezahlt hast.']] },
+    ];
+  };
+
+  const ctaFor = (m) => {
     const isProvider = A.me && A.me.role === 'betrieb', isPartner = A.me && A.me.role === 'partner';
-    const cta = isPartner ? el('a', { class: 'btn pp-go', href: '#/partnerbereich' }, 'Zu deinem Partnerbereich')
-      : isProvider ? el('a', { class: 'btn pp-go', href: '#/auftritt?seite=partner' }, 'Deinen Werbe-Link holen')
-        : el('a', { class: 'btn pp-go', href: '#/konto?tab=registrieren&rolle=partner' }, 'Jetzt Vertriebspartner werden »');
+    if (m.key === 'valu') return isPartner ? ['#/partnerbereich', 'Zu deinem Partnerbereich'] : isProvider ? ['#/auftritt?seite=partner', 'Deinen Werbe-Link holen'] : ['#/konto?tab=registrieren&rolle=partner', 'Jetzt Vertriebspartner werden'];
+    if (m.key === 'abo') return isProvider ? ['#/abos', 'Abo wählen'] : ['#/konto?tab=registrieren&rolle=betrieb', 'Als Dienstleister anmelden'];
+    return isProvider ? ['#/auftraege', 'Du bist schon dabei: Aufträge finden'] : ['#/konto?tab=registrieren&rolle=betrieb', 'Kostenlos als Dienstleister anmelden'];
+  };
+
+  const detail = (m) => {
+    const [href, label] = ctaFor(m);
+    return el('div', { class: 'pw-detail pw-' + m.color },
+      el('div', { class: 'pw-detail-head' }, el('span', { class: 'pw-no' }, m.no), el('div', {}, el('p', { class: 'pw-claim' }, m.claim), el('h2', {}, m.title)), el('span', { class: 'pw-ico' }, ico(m.icon, 30))),
+      el('p', { class: 'pw-short' }, m.short),
+      el('div', { class: 'pw-cols' },
+        el('section', {}, el('h3', {}, 'So funktioniert’s'), el('ol', { class: 'pw-steps' }, m.steps.map(([t, d], i) => el('li', { style: null }, el('span', { class: 'pw-step-no' }, String(i + 1)), el('div', {}, el('b', {}, t), el('span', {}, d)))))),
+        el('section', { class: 'stack' }, el('h3', {}, 'Was es kostet / was du bekommst'), m.cost, el('p', { class: 'small pw-muted' }, m.costNote),
+          el('div', { class: 'pw-example' }, el('b', {}, 'Rechenbeispiel'), el('span', {}, m.example)),
+          el('h3', {}, 'Passt zu dir, wenn …'), el('ul', { class: 'pw-fit' }, m.fit.map((f) => el('li', {}, ico(I.check, 18), el('span', {}, f)))))),
+      el('div', { class: 'pw-faq' }, m.faq.map(([q, a]) => el('details', {}, el('summary', {}, q), el('p', {}, a)))),
+      el('div', { class: 'pw-cta' }, el('a', { class: 'btn pp-go', href }, label + ' »')));
+  };
+
+  // Vollbild-Auswahl mit Animation
+  const chooser = (info, startKey) => {
+    const models = MODELS(info);
+    const ov = el('div', { class: 'pw-overlay', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Partnermodell wählen' });
+    const close = () => { ov.classList.add('out'); document.removeEventListener('keydown', onKey); setTimeout(() => { ov.remove(); document.body.classList.remove('pw-lock'); }, 300); };
+    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    const body = el('div', { class: 'pw-body' });
+    const tabs = el('div', { class: 'pw-tabs', role: 'tablist' });
+    const show = (key) => {
+      const m = models.find((x) => x.key === key);
+      tabs.querySelectorAll('button').forEach((b) => { const on = b.dataset.k === key; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
+      ov.classList.add('picked');
+      body.replaceChildren(detail(m));
+      if (window.matchMedia('(max-width: 900px)').matches) setTimeout(() => body.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+      try { history.replaceState(null, '', '#/partner?modell=' + key); } catch { /* egal */ }
+    };
+    models.forEach((m, i) => tabs.append(el('button', { type: 'button', role: 'tab', class: 'pw-card pw-' + m.color + ' d' + i, 'data-k': m.key, onclick: () => show(m.key) },
+      el('span', { class: 'pw-no' }, m.no), el('span', { class: 'pw-ico' }, ico(m.icon, 28)), el('b', {}, m.title), el('span', { class: 'pw-claim' }, m.claim), el('span', { class: 'pw-short small' }, m.short), el('span', { class: 'pw-more' }, 'Genau ansehen →'))));
+    ov.append(
+      el('div', { class: 'pw-burst', 'aria-hidden': 'true' }, [0, 1, 2, 3, 4, 5, 6, 7].map((i) => el('i', { class: 'r' + i }))),
+      el('button', { type: 'button', class: 'pw-close', 'aria-label': 'Schließen', onclick: close }, '✕'),
+      el('div', { class: 'pw-inner' },
+        el('p', { class: 'pw-kicker' }, 'MHL Partnerprogramm'),
+        el('h2', { class: 'pw-title' }, el('span', {}, 'Wie willst du'), ' ', el('span', { class: 'pw-grad' }, 'Partner werden?')),
+        el('p', { class: 'pw-sub' }, 'Drei Wege, ein Ziel: mehr Aufträge. Tipp auf ein Modell, dann erklären wir dir genau, wie es läuft.'),
+        tabs, body));
+    document.body.append(ov); document.body.classList.add('pw-lock');
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('hashchange', () => { if (document.body.contains(ov)) { ov.remove(); document.body.classList.remove('pw-lock'); } }, { once: true });
+    requestAnimationFrame(() => ov.classList.add('in'));
+    if (startKey) setTimeout(() => show(startKey), 650);
+    else setTimeout(() => tabs.querySelector('button')?.focus({ preventScroll: true }), 700);
+  };
+
+  A.route('/partner', async (_, q) => {
+    const info = await A.get('/api/partner/info');
+    const models = MODELS(info);
+    const go = (key) => chooser(info, key);
+    const startBtn = el('button', { type: 'button', class: 'btn pp-go pw-start', onclick: () => go(null) }, 'Partner werden »');
+    if (['valu', 'abo', 'provision'].includes(q.get('modell'))) setTimeout(() => go(q.get('modell')), 50);
     return el('div', { class: 'pp' },
       el('section', { class: 'pp-top' }, el('div', { class: 'pp-top-glow', 'aria-hidden': 'true' }),
         el('div', { class: 'wrap pp-top-grid' },
           el('div', {},
             el('p', { class: 'b2b-kicker' }, 'MHL Partnerprogramm'),
-            el('h1', {}, el('span', { class: 'b2b-l1' }, 'Gut im Verkaufen?'), el('span', { class: 'b2b-l2' }, 'Verkauf Valu-Abos – zahl bei MHL weniger.')),
-            el('p', { class: 'b2b-lead' }, 'Empfiehl das ', el('b', {}, 'CAR CARE VALU Pflege-Abo'), ' – regelmäßige mobile Fahrzeugpflege für Privatkunden und Firmen. Für jeden aktiven Valu-Abo-Kunden, den du bringst, steigt dein Rabatt auf dein MHL-Abo – bis zu ', el('b', {}, (info.tiers.length ? info.tiers[info.tiers.length - 1].pct : 100) + ' %'), '.'),
-            el('div', { class: 'row' }, cta)),
-          el('div', { class: 'pp-stack', 'aria-hidden': 'true' }, info.tiers.slice().reverse().map((t, i) => el('div', { class: 'pp-stack-row d' + i }, el('b', {}, t.pct + ' %'), el('span', {}, `ab ${t.min} Valu-Kunde${t.min === 1 ? '' : 'n'}`)))))),
+            el('h1', {}, el('span', { class: 'b2b-l1' }, 'Werde Partner.'), el('span', { class: 'b2b-l2' }, 'Du entscheidest, wie.')),
+            el('p', { class: 'b2b-lead' }, 'Verkauf Valu-Abos und zahl weniger, nimm ein festes Abo ohne Provision oder starte kostenlos auf Provisionsbasis. Für Aufbereiter, Lackierer und Vertriebsprofis.'),
+            el('div', { class: 'row' }, startBtn)),
+          el('div', { class: 'pw-preview' }, models.map((m, i) => el('button', { type: 'button', class: 'pw-mini pw-' + m.color + ' d' + i, onclick: () => go(m.key) },
+            el('span', { class: 'pw-no' }, m.no), el('div', {}, el('b', {}, m.title), el('span', {}, m.claim)), el('span', { class: 'pw-arrow', 'aria-hidden': 'true' }, '→')))))),
       el('section', { class: 'wrap pp-body stack' },
-        el('p', { class: 'au-eyebrow' }, 'So funktioniert’s'),
-        el('ol', { class: 'b2b-steps' },
-          [['Link holen', 'Nach der Registrierung bekommst du deinen persönlichen Werbe-Link und Code.'], ['Valu-Abo empfehlen', 'Teil den Link mit Bekannten, Kunden und Firmen. Wer darüber das CAR CARE VALU Pflege-Abo anfragt, gehört zu dir.'], ['Rabatt sichern', 'Sobald dein Kunde sein Valu-Abo abschließt und die erste Zahlung da ist, zählt er für deine Rabattstufe bei MHL.']]
-            .map(([t, d], i) => el('li', {}, el('span', { class: 'b2b-step-no' }, String(i + 1)), el('b', {}, t), el('span', {}, d)))),
-        el('p', { class: 'au-eyebrow' }, 'Wer mitmachen kann'),
-        el('div', { class: 'b2b-uc' },
-          el('div', { class: 'b2b-uc-card' }, el('span', { class: 'b2b-uc-ico' }, ico(I.brush, 26)), el('b', {}, 'Dienstleister bei MHL'), el('span', {}, 'Du findest deinen Werbe-Link direkt in deinem Dienstleisterbereich unter „Partnerprogramm“.')),
-          el('div', { class: 'b2b-uc-card' }, el('span', { class: 'b2b-uc-ico' }, ico(I.brief, 26)), el('b', {}, 'Vertriebspartner mit Gewerbe'), el('span', {}, 'Du machst selbst keine Aufbereitung, kennst aber viele Betriebe? Melde dich als Vertriebspartner an.'))),
-        el('p', { class: 'au-eyebrow' }, 'Dein Rabatt gilt auf diese MHL-Abos'),
-        el('div', { class: 'b2b-uc' }, info.plans.map((p) => el('a', { class: 'b2b-uc-card', href: '#/abos' }, el('span', { class: 'b2b-uc-ico' }, ico(I.tag, 26)), el('b', {}, p.name), el('span', {}, p.tagline || ''), el('span', { class: 'b2b-uc-try' }, p.active ? priceText(p) : 'Startet bald')))),
-        el('div', { class: 'pp-valu card' }, el('div', {}, el('b', {}, 'Was du verkaufst: das CAR CARE VALU Pflege-Abo'), el('p', { class: 'muted' }, 'Alltagspflege statt teurer Einmal-Aufbereitung: Innenreinigung oder Innen + Außen im festen Rhythmus, mobil vor Ort in Limeshain und der Wetterau – für Privatkunden und Firmenflotten.')),
-          el('a', { class: 'btn ghost', href: '#/valu' }, 'Valu-Seite ansehen')),
-        el('p', { class: 'au-eyebrow' }, 'Gut zu wissen'),
-        el('div', { class: 'pp-faq' },
-          [['Wann zählt ein Kunde?', 'Sobald sein CAR CARE VALU Pflege-Abo abgeschlossen und die erste Zahlung eingegangen ist. Kündigt er, zählt er ab dann nicht mehr.'],
-            ['Bekomme ich Geld ausgezahlt?', 'Nein. Du bekommst Rabatt auf dein MHL-Abo (Basis, Exklusiv oder B2B), gestaffelt nach der Anzahl aktiver Valu-Kunden, die du gebracht hast.'],
-            ['Sehe ich die Daten meiner Kunden?', 'Du siehst Namen bzw. Firma, das gewählte Abo und den Stand. Kontaktdaten bleiben bei CAR CARE VALU.'],
-            ['Brauche ich ein Gewerbe?', 'Als Vertriebspartner ja. Dienstleister bei MHL sind automatisch dabei.'],
-            ['Wo sehe ich meinen Stand?', 'In deinem Partnerbereich: Werbe-Link, Rabattstufe und alle, die du geworben hast.']]
-            .map(([q2, a]) => el('details', { class: 'card' }, el('summary', {}, q2), el('p', {}, a))))));
+        el('p', { class: 'au-eyebrow' }, 'Die drei Modelle im Vergleich'),
+        el('div', { class: 'pw-table-wrap' }, el('table', { class: 'pw-table' },
+          el('thead', {}, el('tr', {}, el('th', {}, ''), models.map((m) => el('th', {}, m.no + ' ' + m.title)))),
+          el('tbody', {},
+            el('tr', {}, el('th', {}, 'Grundgebühr'), el('td', {}, 'MHL-Abo, mit Rabatt bis 0 €'), el('td', {}, 'Feste Monatsgebühr'), el('td', {}, '0 €')),
+            el('tr', {}, el('th', {}, 'Pro Auftrag'), el('td', {}, 'je nach Abo'), el('td', {}, '0 % Provision'), el('td', {}, String((info.commission_bp || 1500) / 100).replace('.', ',') + ' % vom Netto')),
+            el('tr', {}, el('th', {}, 'Ideal für'), el('td', {}, 'Verkaufstalente'), el('td', {}, 'Betriebe mit vielen Aufträgen'), el('td', {}, 'Einsteiger')),
+            el('tr', {}, el('th', {}, ''), models.map((m) => el('td', {}, el('button', { type: 'button', class: 'link', onclick: () => go(m.key) }, 'Genau erklärt →'))))))),
+        el('p', { class: 'small muted' }, 'Modelle lassen sich kombinieren: Wer Valu-Abos verkauft, bekommt den Rabatt auf sein Abo. Wechseln ist jederzeit möglich.'),
+        el('div', { class: 'row' }, el('button', { type: 'button', class: 'btn primary', onclick: () => go(null) }, 'Partner werden'))));
   });
 
   A.route('/partnerbereich', async () => {

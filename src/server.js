@@ -880,7 +880,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     audit(req.user ? req.user.id : null, 'valu_lead', 'valu_lead', null, ref ? 'Partner ' + code : 'ohne Partner');
     return { ok: true, partner: !!ref };
   }));
-  app.get('/api/partner/info', h(() => ({ tiers: tiers(), plans: plans().map(publicPlan) })));
+  app.get('/api/partner/info', h(() => ({ tiers: tiers(), plans: plans().map(publicPlan), commission_bp: Number(db.setting('commission_bp')), agency_vat_bp: Number(db.setting('agency_vat_bp')) })));
   app.get('/api/abos', h(() => ({ plans: plans().map(publicPlan), commission_enabled: commissionOn() })));
   app.get('/api/my/abo', need('betrieb'), h((req) => {
     const sub = activeSub(req.user.id);

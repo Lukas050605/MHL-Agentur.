@@ -86,8 +86,9 @@ const errors = [];
 
   // Partnerprogramm: Vertriebspartner wirbt einen Dienstleister
   await logout();
-  await p.goto(BASE + '/#/partner'); await p.reload(); await p.waitForSelector('h1:has-text("Gut im Verkaufen")'); await shot('6-partner');
-  await p.click('a:has-text("Jetzt Vertriebspartner werden")'); await p.waitForSelector('h1:has-text("Vertriebspartner werden")');
+  await p.goto(BASE + '/#/partner'); await p.reload(); await p.waitForSelector('h1:has-text("Werde Partner")'); await shot('6-partner');
+  await p.click('.pw-start'); await p.click('.pw-card[data-k=valu]'); await p.waitForSelector('.pw-detail');
+  await p.click('.pw-detail a:has-text("Jetzt Vertriebspartner werden")'); await p.waitForSelector('h1:has-text("Vertriebspartner werden")');
   await p.fill('#f_name', 'Vera Partner'); await p.fill('#f_company_name', 'VP Vertrieb'); await p.fill('#f_email', 'vera@test.de'); await p.fill('#f_phone', '0170 4444444'); await p.fill('#f_password', 'testpasswort1');
   await p.click('button:has-text("Als Vertriebspartner registrieren")'); await p.waitForSelector('text=Vertriebspartner brauchen ein angemeldetes Gewerbe');
   await p.check('input[name=trade_confirmed]'); await p.check('input[name=accept_terms]'); await p.click('button:has-text("Als Vertriebspartner registrieren")');
