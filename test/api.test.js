@@ -748,7 +748,7 @@ test('Benachrichtigungen: neues Angebot, Annahme, Absage, Nachricht, Termin – 
   assert.equal(acc.status, 200, JSON.stringify(acc.body));
   const oid = acc.body.order_id;
   const g = (await gewinner.get('/api/notifications')).body;
-  assert.equal(g.unread, 1);
+  assert.equal(g.items.filter((x) => x.kind !== 'neue_anfrage').length, 1);
   assert.equal(g.items[0].kind, 'angebot_angenommen');
   assert.equal(g.items[0].link, '#/auftrag/' + oid);
   assert.equal((await verlierer.get('/api/notifications')).body.items[0].kind, 'angebot_abgelehnt');
@@ -830,4 +830,15 @@ test('Mitarbeiter: anlegen, Autos zuteilen, Kunde sieht Vornamen und bewertet de
   team = (await betrieb.get('/api/my/employees')).body;
   assert.equal(team.employees.length, 1);
   assert.equal(team.employees[0].active, false);
+});
+
+test('Neue Anfrage: passende Dienstleister bekommen eine Benachrichtigung, unpassende nicht', async () => {
+  const passt = await provider(); // bietet laut Testprofil die Leistungen aus REQ an
+  const lack = await provider();
+  await lack.put('/api/my/services', { items: [{ key: 'lack' }] });
+  const kunde = await register('kunde');
+  const { body: { id } } = await kunde.post('/api/requests', REQ);
+  const n = (await passt.get('/api/notifications')).body.items.find((x) => x.kind === 'neue_anfrage' && x.link === '#/job/' + id);
+  assert.ok(n, 'passender Betrieb wird benachrichtigt');
+  assert.ok(!(await lack.get('/api/notifications')).body.items.some((x) => x.link === '#/job/' + id));
 });

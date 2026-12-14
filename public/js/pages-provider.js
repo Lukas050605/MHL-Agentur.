@@ -18,8 +18,9 @@
 
   // ---------- Aufträge finden: Kartenstapel zum Swipen (rechts = merken, links = weg) ----------
   const reduceMotion = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  function swipeDeck(jobs, deck) {
+  function swipeDeck(jobs, deck, refetch) {
     let idx = 0;
+    const known = new Set(jobs.map((j) => j.id));
     const history = [];
     const live = el('p', { class: 'sr', 'aria-live': 'polite' });
     const stack = el('div', { class: 'deck', 'aria-label': 'Anfragen zum Durchwischen' });
@@ -47,8 +48,10 @@
       if (left <= 0) {
         stack.replaceChildren(el('div', { class: 'card empty deck-end stack' },
           el('h2', {}, 'Alles durchgeschaut'),
-          el('p', { class: 'muted' }, 'Für deine Filter gibt es gerade keine weiteren Anfragen. Neue Anfragen erscheinen hier automatisch.'),
+          el('p', { class: 'muted' }, 'Für deine Filter gibt es gerade keine weiteren Anfragen. Neue Anfragen erscheinen hier automatisch, sobald ein Kunde eine einstellt. Zusätzlich meldet sich die Glocke.'),
+          deck && (deck.bookmarked || deck.skipped || history.length) ? el('p', { class: 'small muted' }, 'Gemerkte und weggewischte Anfragen kommen nicht noch einmal in den Stapel. Gemerkte findest du unter „Gemerkt“ und in der Liste.') : null,
           el('div', { class: 'row' },
+            refetch ? el('button', { class: 'btn ghost', type: 'button', onclick: () => poll(true) }, '↻ Jetzt nach neuen suchen') : null,
             el('a', { class: 'btn primary', href: '#/gemerkt' }, 'Gemerkte ansehen'),
             el('button', { class: 'btn ghost', type: 'button', onclick: async () => { try { const r = await A.api('DELETE', '/api/my/skips'); A.toast(r.restored ? `${r.restored} Anfrage${r.restored === 1 ? '' : 'n'} wieder im Stapel` : 'Keine übersprungenen Anfragen'); A.render(); } catch (e) { A.toast(e.message); } } }, 'Übersprungene wieder anzeigen'))));
         counter.textContent = '';
@@ -118,8 +121,25 @@
       if (e.key === 'ArrowLeft') { e.preventDefault(); decide('left'); }
       if (e.key === 'ArrowRight') { e.preventDefault(); decide('right'); }
     };
+    // Neue Anfragen nachladen, ohne den Stapel neu zu starten: sie kommen direkt als nächste Karte
+    const poll = async (manual) => {
+      if (!refetch || busy) return;
+      try {
+        const r = await refetch();
+        const fresh = r.jobs.filter((j) => !known.has(j.id));
+        fresh.forEach((j) => known.add(j.id));
+        if (fresh.length) {
+          const wasEmpty = idx >= jobs.length;
+          // ist gerade eine Karte offen, bleibt sie oben; die neuen kommen direkt dahinter
+          jobs.splice(wasEmpty ? idx : idx + 1, 0, ...fresh);
+          A.toast(fresh.length === 1 ? '🆕 1 neue Anfrage im Stapel' : `🆕 ${fresh.length} neue Anfragen im Stapel`);
+          if (wasEmpty) render(); else counter.textContent = `${idx + 1} von ${jobs.length}`;
+        } else if (manual) A.toast('Gerade keine neuen Anfragen');
+      } catch (e) { if (manual) A.toast(e.message); }
+    };
+    const timer = setInterval(() => { if (document.visibilityState === 'visible') poll(false); }, 20000);
     document.addEventListener('keydown', onKey);
-    window.addEventListener('hashchange', () => document.removeEventListener('keydown', onKey), { once: true });
+    window.addEventListener('hashchange', () => { document.removeEventListener('keydown', onKey); clearInterval(timer); }, { once: true });
     render();
     return el('div', { class: 'swipe stack' }, counter, stack, controls, live,
       el('p', { class: 'small muted sw-hint' }, 'Nach rechts wischen = merken, nach links = weg. Am Computer gehen auch die Pfeiltasten.'),
@@ -165,7 +185,7 @@
       apiQ.set('stapel', '1');
       const box = el('div', {}, A.loading());
       A.get('/api/jobs?' + apiQ.toString()).then((r) => {
-        box.replaceChildren(swipeDeck(r.jobs, r.deck), ...r.notices.map((n) => el('p', { class: 'small muted sw-hint' }, n)));
+        box.replaceChildren(swipeDeck(r.jobs, r.deck, () => A.get('/api/jobs?' + apiQ.toString())), ...r.notices.map((n) => el('p', { class: 'small muted sw-hint' }, n)));
       }).catch((e) => box.replaceChildren(A.errorBox(e, () => A.render())));
       const active = Object.keys(f).filter((k) => !['ansicht', 'sort'].includes(k)).length;
       return A.page(el('div', { class: 'swipe-page stack' },

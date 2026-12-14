@@ -164,6 +164,27 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     return { ok: true };
   }));
 
+  // Neue Anfrage: passende Dienstleister per Glocke informieren (Leistung passt, mobil/Halle passt, im Umkreis falls Geodaten da sind)
+  const notifyMatchingProviders = (r) => {
+    if (!r) return;
+    let wanted = []; try { wanted = JSON.parse(r.services || '[]'); } catch { /* alt */ }
+    if (!wanted.length && r.service) wanted = [r.service];
+    const title = reqTitle(r);
+    for (const c of db.prepare('SELECT id, user_id, services, mobile, workshop, mobile_radius_km, lat, lng FROM companies').all()) {
+      let svc = []; try { svc = JSON.parse(c.services || '[]'); } catch { /* egal */ }
+      if (!wanted.some((x) => svc.includes(x))) continue;
+      const okLoc = r.location_pref === 'beides' || (r.location_pref === 'mobil' ? c.mobile : c.workshop);
+      if (!okLoc) continue;
+      let dist = null;
+      if (c.lat != null && r.lat != null) {
+        dist = haversineKm(c, r);
+        const max = r.location_pref === 'mobil' && !c.workshop ? (c.mobile_radius_km || 50) : Math.max(c.mobile_radius_km || 0, 50);
+        if (dist > max) continue;
+      }
+      notify(c.user_id, 'neue_anfrage', 'Neue passende Anfrage', `${title} · ${r.vehicle_make} ${r.vehicle_model} · ${r.plz.slice(0, 3)}xx ${r.city}${dist != null ? ` (ca. ${Math.round(dist)} km)` : ''}`, '#/job/' + r.id);
+    }
+  };
+
   // ================= Auth =================
   app.post('/api/auth/register', h((req, res) => {
     throttle('reg:' + req.ip);
@@ -330,6 +351,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
       .run(req.user.id, ...REQ_COLS.map((k) => r[k]));
     const id = Number(res.lastInsertRowid);
     audit(req.user.id, 'create', 'request', id);
+    notifyMatchingProviders(getRequest(id));
     return { id };
   }));
 
