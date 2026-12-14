@@ -24,6 +24,7 @@
 <script src="/js/pages-abos.js" defer></script>
 <script src="/js/pages-valu.js" defer></script>
 <script src="/js/pages-team.js" defer></script>
+<script src="/js/pages-office.js" defer></script>
 <script src="/js/notifications.js" defer></script>
 <script src="/js/start.js" defer></script>
 </head>
@@ -36,7 +37,10 @@
     </a>
     <button class="bell-btn" id="bellBtn" type="button" hidden aria-haspopup="dialog" aria-label="Benachrichtigungen" title="Benachrichtigungen"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="bell-count" hidden></span></button>
     <a class="user-chip" id="userChip" hidden></a>
+    <div class="top-tools">
+    <button class="team-btn" id="teamBtn" type="button" hidden aria-haspopup="dialog" aria-label="Team" title="Team – wer ist online?"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.5-5.5 6.5-5.5s5.5 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c2 .8 3.2 2.6 3.8 5.2"/></svg><span class="team-count" hidden></span></button>
     <button class="theme-btn" id="themeBtn" type="button" aria-label="Dunkles Design einschalten" title="Hell/Dunkel"><span class="ti-sun" aria-hidden="true"></span><span class="ti-moon" aria-hidden="true"></span></button>
+    </div>
     <button class="btn ghost sm menu-btn" id="menuBtn" aria-expanded="false" aria-controls="nav">Menü</button>
     <nav class="nav" id="nav" aria-label="Hauptnavigation"></nav>
   </div>

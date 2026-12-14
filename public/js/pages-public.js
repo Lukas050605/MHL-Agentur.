@@ -3,7 +3,7 @@
   const A = window.App, el = A.el;
 
   // ---------- Einstieg: Begrüßung → Anmelden/Registrieren → Auswahl ----------
-  const homeFor = () => (!A.me ? '#/konto' : !A.me.role_chosen ? '#/rolle' : A.me.role === 'admin' ? '#/verwaltung' : A.me.role === 'betrieb' ? '#/auftritt' : A.me.role === 'partner' ? '#/partnerbereich' : '#/start');
+  const homeFor = () => (!A.me ? '#/konto' : !A.me.role_chosen ? '#/rolle' : A.me.role === 'admin' ? '#/verwaltung' : A.me.role === 'betrieb' ? (A.me.team_role === 'mitarbeiter' ? '#/meine-auftraege' : '#/auftritt') : A.me.role === 'partner' ? '#/partnerbereich' : '#/start');
   A.homeFor = homeFor;
 
   A.route('/', () => {
