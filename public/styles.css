@@ -1244,3 +1244,7 @@ html[data-theme=dark] .ph-feat { border-color: var(--line-2); }
 html[data-theme=dark] .ph-steps li { border-color: var(--line-2); }
 @media (prefers-reduced-motion: reduce) { .ph-orb, .ph-feat, .ph-stat, .ph-hero h1, .ph-lead, .ph-kicker { animation: none !important; } }
 .ph-grad, .pw-grad { padding-bottom: .08em; }
+.calc .calc-budget b { color: #60A5FA; }
+.calc .calc-diff.over b, .calc .calc-diff.over span { color: #F59E0B; }
+.calc .calc-diff.ok b, .calc .calc-diff.ok span { color: var(--green); }
+html[data-theme=dark] .calc .calc-diff.ok b, html[data-theme=dark] .calc .calc-diff.ok span { color: #7BE8A9; }
