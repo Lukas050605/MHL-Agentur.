@@ -1104,3 +1104,17 @@ html[data-theme=dark] .chip.green { background: rgba(61,220,132,.16); color: #7B
 html[data-theme=dark] .chip.warn { background: rgba(245,158,11,.16); color: #F7C66B; }
 html[data-theme=dark] .chip.err { background: rgba(229,72,77,.16); color: #F59A9D; }
 html[data-theme=dark] .chip.blue { background: rgba(59,130,246,.18); color: #9CC3FF; }
+
+/* Umsatz Ist/Soll in der Begrüßung */
+.dh-rev { position: relative; flex: 1 1 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; }
+.dh-rev-box { display: grid; gap: 8px; padding: 14px 16px; border-radius: 16px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16); backdrop-filter: blur(4px); }
+.dh-rev-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; color: #DCE6FA; }
+.dh-rev-nums { display: flex; gap: 24px; }
+.dh-rev-nums div { display: grid; }
+.dh-rev-nums .small { color: #B9CCF5; }
+.dh-rev-nums strong { font-size: 22px; color: #fff; line-height: 1.2; }
+.dh-bar { display: block; height: 8px; border-radius: 999px; background: rgba(255,255,255,.16); overflow: hidden; }
+.dh-bar-in { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #3DDC84, #7BE8A9); transition: width .8s cubic-bezier(.2,.8,.2,1); }
+.dh-rev-foot, .dh-rev-note { color: #C9D7F5; margin: 0; }
+.dh-rev-note { grid-column: 1 / -1; }
+.dh-rev-note a { color: #fff; font-weight: 700; }

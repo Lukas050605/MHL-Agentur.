@@ -1355,6 +1355,26 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     notify(o.customer_id, 'termin', o.scheduled_start ? 'Termin geändert' : 'Termin steht fest', `${companyName(o.company_id)}: ${fmt(start)} bis ${fmt(end).slice(11)} Uhr`, '#/auftrag/' + o.id);
     return { ok: true };
   }));
+  // Umsatz Ist/Soll: diese Woche und 4 Wochen ab Wochenbeginn. Ist = fertig/bestätigt, Soll = Ist + geplante offene Aufträge (nach Termin)
+  app.get('/api/my/revenue', need('betrieb'), h((req) => {
+    const c = requireCompany(req);
+    const start = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.start || '')) ? String(req.query.start) : (() => { const d = new Date(); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); })();
+    const addDays = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+    const DONE = ['fertig_gemeldet', 'bestaetigt', 'abgeschlossen'], OPEN = ['vergeben', 'in_bearbeitung', 'klaerung'];
+    const rows = db.prepare(`SELECT id, status, gross_cents, provider_paid_cents, customer_paid_cents, scheduled_start FROM orders WHERE company_id = ? AND status <> 'storniert'`).all(c.id);
+    const amount = (o) => o.provider_paid_cents ?? o.customer_paid_cents ?? o.gross_cents;
+    const win = (days) => {
+      const end = addDays(start, days - 1);
+      const inWin = rows.filter((o) => o.scheduled_start && o.scheduled_start.slice(0, 10) >= start && o.scheduled_start.slice(0, 10) <= end);
+      const ist = inWin.filter((o) => DONE.includes(o.status));
+      const offen = inWin.filter((o) => OPEN.includes(o.status));
+      const istC = ist.reduce((s, o) => s + amount(o), 0), offenC = offen.reduce((s, o) => s + o.gross_cents, 0);
+      return { from: start, to: end, ist_cents: istC, soll_cents: istC + offenC, offen_cents: offenC, done: ist.length, open: offen.length };
+    };
+    const noDate = rows.filter((o) => OPEN.includes(o.status) && !o.scheduled_start);
+    return { week: win(7), four_weeks: win(28), unscheduled: { count: noDate.length, cents: noDate.reduce((s, o) => s + o.gross_cents, 0) } };
+  }));
+
   app.get('/api/my/calendar', need('betrieb'), h((req) => {
     const c = requireCompany(req);
     const from = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.from)) ? String(req.query.from) : new Date().toISOString().slice(0, 10);

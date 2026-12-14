@@ -842,3 +842,29 @@ test('Neue Anfrage: passende Dienstleister bekommen eine Benachrichtigung, unpas
   assert.ok(n, 'passender Betrieb wird benachrichtigt');
   assert.ok(!(await lack.get('/api/notifications')).body.items.some((x) => x.link === '#/job/' + id));
 });
+
+test('Umsatz Ist/Soll: erledigte zählen als Ist, geplante offene als Soll, stornierte gar nicht', async () => {
+  const kunde = await register('kunde');
+  const b = await provider();
+  const mk = async (price, day) => {
+    const { body: { id } } = await kunde.post('/api/requests', REQ);
+    const off = (await b.post(`/api/requests/${id}/offers`, { ...OFFER, price })).body.id;
+    const oid = (await kunde.post(`/api/offers/${off}/accept`, { accept_terms: true, acknowledge_intermediary: true })).body.order_id;
+    if (day) assert.equal((await b.put(`/api/orders/${oid}/schedule`, { start: `${day}T09:00`, end: `${day}T12:00` })).status, 200);
+    return oid;
+  };
+  const a = await mk('100', '2027-03-02'); // Woche 1, wird erledigt (95 € erhalten)
+  await mk('200', '2027-03-04');           // Woche 1, offen
+  await mk('300', '2027-03-20');           // Woche 3, offen
+  const s = await mk('400', '2027-03-03'); // storniert
+  await mk('50');                          // ohne Termin
+  await b.post(`/api/orders/${a}/report-done`, { payment_received: true, amount: '95' });
+  await b.post(`/api/orders/${a}/provider-payment`, { amount: '95' });
+  await b.post(`/api/orders/${s}/cancel`, { reason: 'abgesagt' });
+  const r = (await b.get('/api/my/revenue?start=2027-03-01')).body;
+  assert.equal(r.week.ist_cents, 9500);
+  assert.equal(r.week.soll_cents, 29500);
+  assert.equal(r.four_weeks.soll_cents, 59500);
+  assert.deepEqual(r.unscheduled, { count: 1, cents: 5000 });
+  assert.equal((await kunde.get('/api/my/revenue')).status, 403);
+});

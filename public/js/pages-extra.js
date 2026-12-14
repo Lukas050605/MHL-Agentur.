@@ -107,6 +107,8 @@
       A.get(`/api/my/calendar?from=${isoDay(first)}&to=${isoDay(last)}`), A.get('/api/my/orders'),
       A.get(`/api/my/calendar?from=${isoDay(now)}&to=${isoDay(in60)}`),
       A.get('/api/my/offers').catch(() => ({ offers: [] })), A.get('/api/jobs?stapel=1&matching=1&sort=new').catch(() => ({ total: 0 }))]);
+    const weekStart = (() => { const d = new Date(now); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return isoDay(d); })();
+    const rev = await A.get('/api/my/revenue?start=' + weekStart).catch(() => null);
     const shift = (n) => { const d = new Date(y, mo - 1 + n, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
     // Richtung des Monatswechsels merken (für die Gleit-Animation)
     let dir = '';
@@ -214,7 +216,21 @@
             : el('p', { class: 'dh-sub' }, deckR.total ? `${deckR.total} passende Anfrage${deckR.total === 1 ? '' : 'n'} warten auf dich.` : 'Heute ist es ruhig – Zeit fürs Portfolio?')),
         el('div', { class: 'dh-actions' },
           el('a', { class: 'btn dh-go', href: '#/auftraege' }, 'Aufträge swipen'),
-          el('a', { class: 'btn dh-ghost', href: '#/auftritt' }, 'Mein Auftritt'))),
+          el('a', { class: 'btn dh-ghost', href: '#/auftritt' }, 'Mein Auftritt')),
+        rev ? el('div', { class: 'dh-rev', role: 'group', 'aria-label': 'Umsatz Ist und Soll' },
+          [['Diese Woche', rev.week], ['Nächste 4 Wochen', rev.four_weeks]].map(([label, w]) => {
+            const pct = w.soll_cents ? Math.round((w.ist_cents / w.soll_cents) * 100) : 0;
+            const bar = el('span', { class: 'dh-bar-in' }); bar.style.width = pct + '%';
+            const dm = (s) => new Date(s + 'T12:00:00').toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
+            return el('div', { class: 'dh-rev-box' },
+              el('div', { class: 'dh-rev-head' }, el('b', {}, label), el('span', { class: 'small' }, `${dm(w.from)}–${dm(w.to)}`)),
+              el('div', { class: 'dh-rev-nums' },
+                el('div', {}, el('span', { class: 'small' }, 'Ist'), el('strong', {}, A.eur(w.ist_cents))),
+                el('div', {}, el('span', { class: 'small' }, 'Soll'), el('strong', {}, A.eur(w.soll_cents)))),
+              el('span', { class: 'dh-bar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct), 'aria-label': `${pct} % erreicht` }, bar),
+              el('span', { class: 'small dh-rev-foot' }, w.soll_cents ? `${pct} % erreicht · ${w.done} erledigt, ${w.open} offen (${A.eur(w.offen_cents)})` : 'Noch keine Aufträge mit Termin in diesem Zeitraum'));
+          }),
+          rev.unscheduled.count ? el('p', { class: 'small dh-rev-note' }, `+ ${rev.unscheduled.count} Auftrag${rev.unscheduled.count === 1 ? '' : 'e'} ohne Termin (${A.eur(rev.unscheduled.cents)}) – noch in keinem Zeitraum enthalten. `, el('a', { href: '#/meine-auftraege' }, 'Termin eintragen')) : null) : null),
       el('div', { class: 'dk' },
         tile('swipe', deckR.total || 0, 'Neue passende Anfragen', '#/auftraege', 't1'),
         tile('work', active.length, 'Laufende Aufträge', '#/meine-auftraege', 't2'),
