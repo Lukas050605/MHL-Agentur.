@@ -2,11 +2,12 @@
 // Team-Zugänge (mehrere Logins pro Dienstleister), Team-Symbol mit Online-Status, Einladung per Link und Office-Übersicht
 (() => {
   const A = window.App, el = A.el;
-  const ROLE = { inhaber: 'Inhaber', verwalter: 'Verwalter', buero: 'Büro', mitarbeiter: 'Mitarbeiter' };
+  const ROLE = { inhaber: 'Inhaber', verwalter: 'Verwalter', buero: 'Büro', teamleiter: 'Teamleiter', mitarbeiter: 'Mitarbeiter' };
   const ROLE_TXT = {
     verwalter: 'Darf alles wie du, nur keine Zugänge vergeben oder entfernen.',
     buero: 'Aufträge swipen, Angebote abgeben, Termine, Nachrichten und Team einteilen. Kein Abo, keine Zahlen, keine Stammdaten.',
-    mitarbeiter: 'Sieht nur seine zugeteilten Autos und Termine, kann Arbeit beginnen und fertig melden.',
+    teamleiter: 'Wie Büro, plus Abnahme: prüft fertige Autos der Mitarbeiter und meldet die Fertigstellung (z. B. Stationsleiter).',
+    mitarbeiter: 'Sieht nur seine zugeteilten Autos und Termine, beginnt die Arbeit und meldet sein Auto zur Abnahme.',
   };
   const tr = () => (A.me && A.me.team_role) || 'inhaber';
   A.teamRole = tr;
@@ -63,7 +64,7 @@
     const inviteBox = () => {
       const email = A.input('inv_email', '', { type: 'email', placeholder: 'buero@deinbetrieb.de', autocomplete: 'off' });
       const name = A.input('inv_name', '', { placeholder: 'z. B. Sandra (optional)' });
-      const role = A.radios('inv_role', { buero: 'Büro', mitarbeiter: 'Mitarbeiter', verwalter: 'Verwalter' }, 'buero', 'Rolle');
+      const role = A.radios('inv_role', { buero: 'Büro', teamleiter: 'Teamleiter', mitarbeiter: 'Mitarbeiter', verwalter: 'Verwalter' }, 'buero', 'Rolle');
       const roleHelp = el('p', { class: 'small muted' }, ROLE_TXT.buero);
       const empField = A.field('Welcher Mitarbeiter ist das?', A.select('inv_emp', empOpts, '', { placeholder: employees.length ? 'Bitte wählen' : 'Erst unter „Mitarbeiter“ anlegen' }), 'Damit er nur seine eigenen Autos sieht.');
       empField.hidden = true;
@@ -93,7 +94,7 @@
     const memberRow = (mm) => {
       const isOwner = mm.team_role === 'inhaber';
       const controls = can_manage && !isOwner ? el('div', { class: 'row' },
-        (() => { const s = el('select', { 'aria-label': 'Rolle ändern', class: 'tm-select' }, Object.entries({ verwalter: 'Verwalter', buero: 'Büro', mitarbeiter: 'Mitarbeiter' }).map(([k, v]) => el('option', { value: k, selected: mm.team_role === k }, v)));
+        (() => { const s = el('select', { 'aria-label': 'Rolle ändern', class: 'tm-select' }, Object.entries({ verwalter: 'Verwalter', buero: 'Büro', teamleiter: 'Teamleiter', mitarbeiter: 'Mitarbeiter' }).map(([k, v]) => el('option', { value: k, selected: mm.team_role === k }, v)));
           s.addEventListener('change', async () => {
             let employee_id;
             if (s.value === 'mitarbeiter' && !mm.employee_id) {

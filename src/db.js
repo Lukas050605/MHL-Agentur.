@@ -408,7 +408,7 @@ function openDb(dataDir) {
   db.exec(`CREATE TABLE IF NOT EXISTS company_members (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
-    team_role TEXT NOT NULL CHECK (team_role IN ('verwalter','buero','mitarbeiter')),
+    team_role TEXT NOT NULL CHECK (team_role IN ('verwalter','buero','teamleiter','mitarbeiter')),
     employee_id INTEGER REFERENCES employees(id) ON DELETE SET NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`);
@@ -418,7 +418,7 @@ function openDb(dataDir) {
     company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
     email TEXT NOT NULL COLLATE NOCASE,
     name TEXT NOT NULL DEFAULT '',
-    team_role TEXT NOT NULL CHECK (team_role IN ('verwalter','buero','mitarbeiter')),
+    team_role TEXT NOT NULL CHECK (team_role IN ('verwalter','buero','teamleiter','mitarbeiter')),
     employee_id INTEGER REFERENCES employees(id) ON DELETE SET NULL,
     invited_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     expires_at INTEGER NOT NULL,
@@ -426,6 +426,25 @@ function openDb(dataDir) {
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`);
   addCol('users', 'last_seen_at', 'TEXT');
+  // Rolle „Teamleiter / Stationsleiter“ nachrüsten (SQLite kann CHECK nicht ändern → Tabellen neu aufbauen)
+  for (const t of ['company_members', 'team_invites']) {
+    const sql = (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(t) || {}).sql || '';
+    if (sql && !sql.includes('teamleiter')) {
+      const fixed = sql.replace("('verwalter','buero','mitarbeiter')", "('verwalter','buero','teamleiter','mitarbeiter')").replace(/CREATE TABLE (IF NOT EXISTS )?\w+/, `CREATE TABLE ${t}_neu`);
+      db.exec('PRAGMA foreign_keys = OFF');
+      db.exec(`${fixed}; INSERT INTO ${t}_neu SELECT * FROM ${t}; DROP TABLE ${t}; ALTER TABLE ${t}_neu RENAME TO ${t};`);
+      db.exec('PRAGMA foreign_keys = ON');
+    }
+  }
+  // Abnahme durch Teamleiter und Büro-Export
+  addCol('orders', 'review_requested_at', 'TEXT');
+  addCol('orders', 'review_note', "TEXT NOT NULL DEFAULT ''");
+  addCol('orders', 'review_by', 'INTEGER');
+  addCol('orders', 'approved_by', 'INTEGER');
+  addCol('orders', 'approved_at', 'TEXT');
+  addCol('orders', 'rework_note', "TEXT NOT NULL DEFAULT ''");
+  addCol('companies', 'office_export', 'INTEGER NOT NULL DEFAULT 1');
+  addCol('companies', 'office_email', "TEXT NOT NULL DEFAULT ''");
 
   db.tx = (fn) => {
     db.exec('BEGIN IMMEDIATE');
