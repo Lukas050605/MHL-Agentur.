@@ -181,9 +181,15 @@ window.App = (() => {
       items.push(iconLink('#/meine-auftraege', 'Meine Autos', 'doc'), iconLink('#/kalender', 'Kalender', 'home'),
         el('button', { class: 'link', onclick: async () => { await A.post('/api/auth/logout'); await A.loadMe(); A.go('#/'); } }, 'Abmelden'));
     } else if (role === 'betrieb') {
-      const more = [['#/office', 'Office-Übersicht'], ...(teamRole === 'inhaber' ? [['#/team', 'Team & Zugänge']] : []), ...(teamRole === 'buero' ? [] : [['#/abos', 'Abos']]), ['#/gemerkt', 'Gemerkt'], ['#/meine-angebote', 'Meine Angebote'], ['#/meine-auftraege', 'Meine Aufträge'], ['#/mitarbeiter', 'Mitarbeiter'], ...(teamRole === 'buero' ? [] : [['#/leistungen', 'Meine Leistungen'], ['#/profil', 'Stammdaten']])];
+      // „Arbeit“: Angebote, Aufträge und Team auf einen Klick
+      const work = [['#/meine-angebote', 'Meine Angebote'], ['#/meine-auftraege', 'Meine Aufträge'], ['#/mitarbeiter', 'Mitarbeiter']];
+      const more = [['#/office', 'Office-Übersicht'], ...(teamRole === 'inhaber' ? [['#/team', 'Team & Zugänge']] : []), ...(teamRole === 'buero' ? [] : [['#/abos', 'Abos']]), ['#/gemerkt', 'Gemerkt'], ...(teamRole === 'buero' ? [] : [['#/leistungen', 'Meine Leistungen'], ['#/profil', 'Stammdaten']])];
       const inMore = more.some(([h]) => ('#' + path).startsWith(h));
-      items.push(iconLink('#/kalender', 'Übersicht', 'home'), iconLink('#/auftraege', 'Aufträge', 'doc'), iconLink('#/auftritt', 'Mein Auftritt', 'user'),
+      const inWork = work.some(([h]) => ('#' + path).startsWith(h));
+      items.push(iconLink('#/kalender', 'Übersicht', 'home'), iconLink('#/auftraege', 'Aufträge', 'doc'),
+        el('details', { class: 'nav-more nav-work' + (inWork ? ' active' : '') }, el('summary', {}, 'Arbeit'),
+          el('div', { class: 'nav-more-menu' }, work.map(([h, t]) => link(h, t)))),
+        iconLink('#/auftritt', 'Mein Auftritt', 'user'),
         el('details', { class: 'nav-more' + (inMore ? ' active' : '') }, el('summary', {}, 'Mehr'),
           el('div', { class: 'nav-more-menu' }, more.map(([h, t]) => link(h, t)),
             el('button', { class: 'link', onclick: async () => { await A.post('/api/auth/logout'); await A.loadMe(); A.go('#/'); } }, 'Abmelden'))));
@@ -192,6 +198,10 @@ window.App = (() => {
     if (role === 'admin') items.push(link('#/verwaltung', 'Verwaltung'), link('#/auftraege', 'Auftragsübersicht'));
     if (role && role !== 'betrieb') items.push(el('button', { class: 'link', onclick: async () => { await A.post('/api/auth/logout'); await A.loadMe(); A.go('#/'); } }, 'Abmelden'));
     nav.replaceChildren(...items);
+    document.body.classList.toggle('logged-in', !!role);
+    // immer nur ein Aufklapp-Menü offen
+    const drops = nav.querySelectorAll('details.nav-more');
+    drops.forEach((d) => d.addEventListener('toggle', () => { if (d.open) drops.forEach((x) => { if (x !== d) x.open = false; }); }));
     // Profil-Symbol oben rechts: führt immer zurück in den eigenen Bereich
     const chip = document.getElementById('userChip');
     if (chip) {
@@ -208,3 +218,6 @@ window.App = (() => {
   };
   return A;
 })();
+// Aufklapp-Menüs in der Navigation schließen, wenn man daneben tippt oder Esc drückt
+document.addEventListener('click', (e) => { document.querySelectorAll('#nav details.nav-more[open]').forEach((d) => { if (!d.contains(e.target)) d.open = false; }); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.querySelectorAll('#nav details.nav-more[open]').forEach((d) => { d.open = false; d.querySelector('summary')?.focus(); }); });
