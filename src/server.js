@@ -164,6 +164,27 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     return { ok: true };
   }));
 
+  // Neue Anfrage: passende Dienstleister per Glocke informieren (Leistung passt, mobil/Halle passt, im Umkreis falls Geodaten da sind)
+  const notifyMatchingProviders = (r) => {
+    if (!r) return;
+    let wanted = []; try { wanted = JSON.parse(r.services || '[]'); } catch { /* alt */ }
+    if (!wanted.length && r.service) wanted = [r.service];
+    const title = reqTitle(r);
+    for (const c of db.prepare('SELECT id, user_id, services, mobile, workshop, mobile_radius_km, lat, lng FROM companies').all()) {
+      let svc = []; try { svc = JSON.parse(c.services || '[]'); } catch { /* egal */ }
+      if (!wanted.some((x) => svc.includes(x))) continue;
+      const okLoc = r.location_pref === 'beides' || (r.location_pref === 'mobil' ? c.mobile : c.workshop);
+      if (!okLoc) continue;
+      let dist = null;
+      if (c.lat != null && r.lat != null) {
+        dist = haversineKm(c, r);
+        const max = r.location_pref === 'mobil' && !c.workshop ? (c.mobile_radius_km || 50) : Math.max(c.mobile_radius_km || 0, 50);
+        if (dist > max) continue;
+      }
+      notify(c.user_id, 'neue_anfrage', 'Neue passende Anfrage', `${title} · ${r.vehicle_make} ${r.vehicle_model} · ${r.plz.slice(0, 3)}xx ${r.city}${dist != null ? ` (ca. ${Math.round(dist)} km)` : ''}`, '#/job/' + r.id);
+    }
+  };
+
   // ================= Auth =================
   app.post('/api/auth/register', h((req, res) => {
     throttle('reg:' + req.ip);
@@ -330,6 +351,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
       .run(req.user.id, ...REQ_COLS.map((k) => r[k]));
     const id = Number(res.lastInsertRowid);
     audit(req.user.id, 'create', 'request', id);
+    notifyMatchingProviders(getRequest(id));
     return { id };
   }));
 
@@ -858,7 +880,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     audit(req.user ? req.user.id : null, 'valu_lead', 'valu_lead', null, ref ? 'Partner ' + code : 'ohne Partner');
     return { ok: true, partner: !!ref };
   }));
-  app.get('/api/partner/info', h(() => ({ tiers: tiers(), plans: plans().map(publicPlan) })));
+  app.get('/api/partner/info', h(() => ({ tiers: tiers(), plans: plans().map(publicPlan), commission_bp: Number(db.setting('commission_bp')), agency_vat_bp: Number(db.setting('agency_vat_bp')) })));
   app.get('/api/abos', h(() => ({ plans: plans().map(publicPlan), commission_enabled: commissionOn() })));
   app.get('/api/my/abo', need('betrieb'), h((req) => {
     const sub = activeSub(req.user.id);
@@ -1333,13 +1355,33 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     notify(o.customer_id, 'termin', o.scheduled_start ? 'Termin geändert' : 'Termin steht fest', `${companyName(o.company_id)}: ${fmt(start)} bis ${fmt(end).slice(11)} Uhr`, '#/auftrag/' + o.id);
     return { ok: true };
   }));
+  // Umsatz Ist/Soll: diese Woche und 4 Wochen ab Wochenbeginn. Ist = fertig/bestätigt, Soll = Ist + geplante offene Aufträge (nach Termin)
+  app.get('/api/my/revenue', need('betrieb'), h((req) => {
+    const c = requireCompany(req);
+    const start = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.start || '')) ? String(req.query.start) : (() => { const d = new Date(); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); })();
+    const addDays = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+    const DONE = ['fertig_gemeldet', 'bestaetigt', 'abgeschlossen'], OPEN = ['vergeben', 'in_bearbeitung', 'klaerung'];
+    const rows = db.prepare(`SELECT id, status, gross_cents, provider_paid_cents, customer_paid_cents, scheduled_start FROM orders WHERE company_id = ? AND status <> 'storniert'`).all(c.id);
+    const amount = (o) => o.provider_paid_cents ?? o.customer_paid_cents ?? o.gross_cents;
+    const win = (days) => {
+      const end = addDays(start, days - 1);
+      const inWin = rows.filter((o) => o.scheduled_start && o.scheduled_start.slice(0, 10) >= start && o.scheduled_start.slice(0, 10) <= end);
+      const ist = inWin.filter((o) => DONE.includes(o.status));
+      const offen = inWin.filter((o) => OPEN.includes(o.status));
+      const istC = ist.reduce((s, o) => s + amount(o), 0), offenC = offen.reduce((s, o) => s + o.gross_cents, 0);
+      return { from: start, to: end, ist_cents: istC, soll_cents: istC + offenC, offen_cents: offenC, done: ist.length, open: offen.length };
+    };
+    const noDate = rows.filter((o) => OPEN.includes(o.status) && !o.scheduled_start);
+    return { week: win(7), four_weeks: win(28), unscheduled: { count: noDate.length, cents: noDate.reduce((s, o) => s + o.gross_cents, 0) } };
+  }));
+
   app.get('/api/my/calendar', need('betrieb'), h((req) => {
     const c = requireCompany(req);
     const from = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.from)) ? String(req.query.from) : new Date().toISOString().slice(0, 10);
     const to = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.to)) ? String(req.query.to) : '9999-12-31';
     const orders = db.prepare(`SELECT o.id, o.status, o.scheduled_start, o.scheduled_end, r.service, r.services, r.city, r.plz, r.vehicle_make, r.vehicle_model, of.location
       FROM orders o JOIN requests r ON r.id = o.request_id JOIN offers of ON of.id = o.offer_id
-      WHERE o.company_id = ? AND o.status NOT IN ('storniert') AND o.scheduled_start IS NOT NULL AND substr(o.scheduled_start,1,10) BETWEEN ? AND ? ORDER BY o.scheduled_start`).all(c.id, from, to);
+      WHERE o.company_id = ? AND o.scheduled_start IS NOT NULL AND substr(o.scheduled_start,1,10) BETWEEN ? AND ? ORDER BY o.scheduled_start`).all(c.id, from, to);
     const unscheduled = db.prepare(`SELECT o.id, o.status, r.service, r.services, r.city, of.appointment FROM orders o JOIN requests r ON r.id = o.request_id JOIN offers of ON of.id = o.offer_id
       WHERE o.company_id = ? AND o.status IN ('vergeben','in_bearbeitung') AND o.scheduled_start IS NULL ORDER BY o.id`).all(c.id);
     const entries = db.prepare('SELECT * FROM calendar_entries WHERE company_id = ? AND substr(starts_at,1,10) BETWEEN ? AND ? ORDER BY starts_at').all(c.id, from, to);

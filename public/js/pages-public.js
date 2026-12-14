@@ -193,7 +193,66 @@
   });
 
   // ---------- Infoseite (frühere Startseite) ----------
+  // ---------- Startseite für Dienstleister: ihre Werkzeuge statt Kunden-Werbung ----------
+  const SVG = {
+    swipe: '<rect x="6" y="3" width="12" height="18" rx="2.5"/><path d="M2 9l2 3-2 3M22 9l-2 3 2 3"/>',
+    bell: '<path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+    cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="M8 14h2M14 14h2M8 17h2"/>',
+    chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+    team: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.5-5.5 6.5-5.5s5.5 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c2 .8 3.2 2.6 3.8 5.2"/>',
+    list: '<path d="M9 6h12M9 12h12M9 18h12"/><path d="M4 6h.01M4 12h.01M4 18h.01"/>',
+    star: '<path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/>',
+    gift: '<rect x="3" y="8" width="18" height="13" rx="2"/><path d="M12 8v13M3 12h18"/><path d="M12 8S10 3 7.5 4.5 9 8 12 8zM12 8s2-5 4.5-3.5S15 8 12 8z"/>',
+  };
+  const svg = (k, size = 26) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('width', size); s.setAttribute('height', size); s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', '2'); s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = SVG[k]; return s; };
+  const providerHome = () => {
+    const stat = (cls, label) => { const b = el('b', {}, '…'); return [el('div', { class: 'ph-stat ' + cls }, b, el('span', {}, label)), b]; };
+    const [s1, n1] = stat('c1', 'passende Anfragen im Stapel'), [s2, n2] = stat('c2', 'laufende Aufträge'), [s3, n3] = stat('c3', 'Umsatz Ist diese Woche'), [s4, n4] = stat('c4', 'neue Meldungen');
+    const weekStart = (() => { const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
+    Promise.all([
+      A.get('/api/jobs?stapel=1&matching=1&sort=new').then((r) => { n1.textContent = String(r.total); }).catch(() => { n1.textContent = '–'; }),
+      A.get('/api/my/orders').then((r) => { n2.textContent = String(r.orders.filter((o) => ['vergeben', 'in_bearbeitung', 'fertig_gemeldet', 'klaerung'].includes(o.status)).length); }).catch(() => { n2.textContent = '–'; }),
+      A.get('/api/my/revenue?start=' + weekStart).then((r) => { n3.textContent = A.eur(r.week.ist_cents); }).catch(() => { n3.textContent = '–'; }),
+      A.get('/api/notifications/count').then((r) => { n4.textContent = String(r.unread); }).catch(() => { n4.textContent = '–'; }),
+    ]);
+    const feat = (i, ico, color, title, text, href, cta) => el('a', { class: 'ph-feat ' + color + ' d' + i, href },
+      el('span', { class: 'ph-ico' }, svg(ico)), el('b', {}, title), el('span', { class: 'ph-text' }, text), el('span', { class: 'ph-go' }, cta + ' →'));
+    const step = (n, t, d) => el('li', {}, el('span', { class: 'ph-step-no' }, n), el('div', {}, el('b', {}, t), el('span', {}, d)));
+    const name = (A.company && A.company.name) || (A.me.name || '').split(' ')[0];
+    return el('div', { class: 'ph' },
+      el('section', { class: 'ph-hero' }, el('div', { class: 'ph-orb o1', 'aria-hidden': 'true' }), el('div', { class: 'ph-orb o2', 'aria-hidden': 'true' }),
+        el('div', { class: 'wrap ph-hero-in' },
+          el('p', { class: 'ph-kicker' }, 'Dein Dienstleister-Cockpit'),
+          el('h1', {}, el('span', {}, 'Mehr Aufträge.'), el('span', { class: 'ph-grad' }, 'Weniger Papierkram.')),
+          el('p', { class: 'ph-lead' }, `${name ? name + ', hier' : 'Hier'} läuft alles zusammen: Anfragen swipen, Angebote mit Termin abgeben, Team einteilen und deinen Umsatz im Blick behalten.`),
+          el('div', { class: 'row' }, el('a', { class: 'btn ph-btn', href: '#/auftraege' }, 'Aufträge swipen'), el('a', { class: 'btn ph-ghost', href: '#/kalender' }, 'Zur Übersicht')),
+          el('div', { class: 'ph-stats' }, s1, s2, s3, s4))),
+      el('section', { class: 'wrap ph-body' },
+        el('p', { class: 'au-eyebrow' }, 'Deine Werkzeuge'),
+        el('h2', { class: 'ph-h2' }, 'Alles, was dein Betrieb braucht'),
+        el('div', { class: 'ph-grid' },
+          feat(0, 'swipe', 'blue', 'Aufträge swipen', 'Rechts merken, links weg. Neue Anfragen landen automatisch im Stapel.', '#/auftraege', 'Loslegen'),
+          feat(1, 'bell', 'orange', 'Glocke & Meldungen', 'Neue passende Anfrage, Angebot angenommen, Termin, Nachricht: du verpasst nichts.', '#/kalender', 'Ansehen'),
+          feat(2, 'cal', 'green', 'Termin per Kalender', 'Beim Angebot Tag antippen oder den Auftrag reinziehen. Deine Termine siehst du direkt.', '#/kalender', 'Kalender'),
+          feat(3, 'chart', 'purple', 'Umsatz Ist / Soll', 'Was diese Woche und in 4 Wochen reinkommt, berechnet aus deinen Aufträgen.', '#/kalender', 'Zahlen ansehen'),
+          feat(4, 'team', 'blue', 'Mitarbeiter', 'Team anlegen, Autos zuteilen, Kunden bewerten die Arbeit deiner Leute.', '#/mitarbeiter', 'Team öffnen'),
+          feat(5, 'list', 'green', 'Meine Leistungen', 'Eigene Kategorien, Beschreibung, „ab“-Preis und Reihenfolge, so wie du arbeitest.', '#/leistungen', 'Gestalten'),
+          feat(6, 'star', 'orange', 'Dein Auftritt', 'Portfolio, Vorher-Nachher, Bewertungen und Profilkarte. Damit dich Kunden wählen.', '#/auftritt', 'Auftritt'),
+          feat(7, 'gift', 'purple', 'Partnerprogramm', 'Valu-Abos verkaufen und dein MHL-Abo bis auf 0 € drücken, oder anderes Modell wählen.', '#/partner', 'Modelle ansehen'))),
+      el('section', { class: 'wrap ph-body' },
+        el('p', { class: 'au-eyebrow' }, 'So läuft’s für dich'),
+        el('ol', { class: 'ph-steps' },
+          step('1', 'Swipen', 'Passende Anfragen aus deiner Region durchsehen und merken.'),
+          step('2', 'Angebot abgeben', 'Preis, Umfang und Termin aus dem Kalender. Fertig in einer Minute.'),
+          step('3', 'Auftrag erledigen', 'Kunde nimmt an, du teilst einem Mitarbeiter zu, ihr stimmt euch per Nachricht ab.'),
+          step('4', 'Bestätigen & bewerten lassen', 'Beide bestätigen, du bekommst eine Bewertung. Dein Ranking steigt.'))),
+      el('section', { class: 'wrap ph-body' }, el('div', { class: 'ph-cta' },
+        el('div', {}, el('b', {}, 'Bereit für den nächsten Auftrag?'), el('span', {}, 'Im Stapel warten Anfragen auf dich.')),
+        el('a', { class: 'btn ph-btn', href: '#/auftraege' }, 'Jetzt swipen »'))));
+  };
+
   A.route('/so-funktionierts', () => {
+    if (A.me && A.me.role === 'betrieb') return providerHome();
     const area = (key, icon, eyebrow, title, text, cta) => el('a', { class: 'card pad-lg', href: '#/anfrage/neu?bereich=' + key },
       el('span', { class: 'icon' }, A.icon(icon)), el('span', { class: 'eyebrow' }, eyebrow), el('h3', {}, title), el('span', { class: 'muted' }, text), el('strong', { class: 'small' }, cta + ' →'));
     const step = (n, t, d) => el('div', { class: 'card stack' }, el('span', { class: 'step-no' }, n), el('h3', {}, t), el('p', { class: 'muted' }, d));

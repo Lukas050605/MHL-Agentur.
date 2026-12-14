@@ -18,8 +18,9 @@
 
   // ---------- Aufträge finden: Kartenstapel zum Swipen (rechts = merken, links = weg) ----------
   const reduceMotion = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  function swipeDeck(jobs, deck) {
+  function swipeDeck(jobs, deck, refetch) {
     let idx = 0;
+    const known = new Set(jobs.map((j) => j.id));
     const history = [];
     const live = el('p', { class: 'sr', 'aria-live': 'polite' });
     const stack = el('div', { class: 'deck', 'aria-label': 'Anfragen zum Durchwischen' });
@@ -47,8 +48,10 @@
       if (left <= 0) {
         stack.replaceChildren(el('div', { class: 'card empty deck-end stack' },
           el('h2', {}, 'Alles durchgeschaut'),
-          el('p', { class: 'muted' }, 'Für deine Filter gibt es gerade keine weiteren Anfragen. Neue Anfragen erscheinen hier automatisch.'),
+          el('p', { class: 'muted' }, 'Für deine Filter gibt es gerade keine weiteren Anfragen. Neue Anfragen erscheinen hier automatisch, sobald ein Kunde eine einstellt. Zusätzlich meldet sich die Glocke.'),
+          deck && (deck.bookmarked || deck.skipped || history.length) ? el('p', { class: 'small muted' }, 'Gemerkte und weggewischte Anfragen kommen nicht noch einmal in den Stapel. Gemerkte findest du unter „Gemerkt“ und in der Liste.') : null,
           el('div', { class: 'row' },
+            refetch ? el('button', { class: 'btn ghost', type: 'button', onclick: () => poll(true) }, '↻ Jetzt nach neuen suchen') : null,
             el('a', { class: 'btn primary', href: '#/gemerkt' }, 'Gemerkte ansehen'),
             el('button', { class: 'btn ghost', type: 'button', onclick: async () => { try { const r = await A.api('DELETE', '/api/my/skips'); A.toast(r.restored ? `${r.restored} Anfrage${r.restored === 1 ? '' : 'n'} wieder im Stapel` : 'Keine übersprungenen Anfragen'); A.render(); } catch (e) { A.toast(e.message); } } }, 'Übersprungene wieder anzeigen'))));
         counter.textContent = '';
@@ -118,8 +121,25 @@
       if (e.key === 'ArrowLeft') { e.preventDefault(); decide('left'); }
       if (e.key === 'ArrowRight') { e.preventDefault(); decide('right'); }
     };
+    // Neue Anfragen nachladen, ohne den Stapel neu zu starten: sie kommen direkt als nächste Karte
+    const poll = async (manual) => {
+      if (!refetch || busy) return;
+      try {
+        const r = await refetch();
+        const fresh = r.jobs.filter((j) => !known.has(j.id));
+        fresh.forEach((j) => known.add(j.id));
+        if (fresh.length) {
+          const wasEmpty = idx >= jobs.length;
+          // ist gerade eine Karte offen, bleibt sie oben; die neuen kommen direkt dahinter
+          jobs.splice(wasEmpty ? idx : idx + 1, 0, ...fresh);
+          A.toast(fresh.length === 1 ? '🆕 1 neue Anfrage im Stapel' : `🆕 ${fresh.length} neue Anfragen im Stapel`);
+          if (wasEmpty) render(); else counter.textContent = `${idx + 1} von ${jobs.length}`;
+        } else if (manual) A.toast('Gerade keine neuen Anfragen');
+      } catch (e) { if (manual) A.toast(e.message); }
+    };
+    const timer = setInterval(() => { if (document.visibilityState === 'visible') poll(false); }, 20000);
     document.addEventListener('keydown', onKey);
-    window.addEventListener('hashchange', () => document.removeEventListener('keydown', onKey), { once: true });
+    window.addEventListener('hashchange', () => { document.removeEventListener('keydown', onKey); clearInterval(timer); }, { once: true });
     render();
     return el('div', { class: 'swipe stack' }, counter, stack, controls, live,
       el('p', { class: 'small muted sw-hint' }, 'Nach rechts wischen = merken, nach links = weg. Am Computer gehen auch die Pfeiltasten.'),
@@ -165,7 +185,7 @@
       apiQ.set('stapel', '1');
       const box = el('div', {}, A.loading());
       A.get('/api/jobs?' + apiQ.toString()).then((r) => {
-        box.replaceChildren(swipeDeck(r.jobs, r.deck), ...r.notices.map((n) => el('p', { class: 'small muted sw-hint' }, n)));
+        box.replaceChildren(swipeDeck(r.jobs, r.deck, () => A.get('/api/jobs?' + apiQ.toString())), ...r.notices.map((n) => el('p', { class: 'small muted sw-hint' }, n)));
       }).catch((e) => box.replaceChildren(A.errorBox(e, () => A.render())));
       const active = Object.keys(f).filter((k) => !['ansicht', 'sort'].includes(k)).length;
       return A.page(el('div', { class: 'swipe-page stack' },
@@ -219,7 +239,7 @@
     const job = el('div', { class: 'tp-job', role: 'button', tabindex: '0', 'aria-label': 'Diesen Auftrag auf einen Tag ziehen' }, '⠿ ', el('b', {}, title), el('span', { class: 'small' }, ' auf einen Tag ziehen'));
 
     const itemsOn = (day) => [
-      ...busy.orders.filter((o) => (o.scheduled_start || '').slice(0, 10) === day).map((o) => ({ t: (o.scheduled_start || '').slice(11, 16), label: 'Auftrag: ' + A.serviceText(o) })),
+      ...busy.orders.filter((o) => o.status !== 'storniert' && (o.scheduled_start || '').slice(0, 10) === day).map((o) => ({ t: (o.scheduled_start || '').slice(11, 16), label: 'Auftrag: ' + A.serviceText(o) })),
       ...busy.entries.filter((e) => (e.starts_at || '').slice(0, 10) === day).map((e) => ({ t: (e.starts_at || '').slice(11, 16), label: e.title })),
     ].sort((a, b) => a.t.localeCompare(b.t));
 
@@ -462,6 +482,37 @@
           A.field('„ab“-Preis in € (optional)', price, 'Nur als Orientierung für Kunden.')));
     };
 
+    const countH = el('h2', {});
+    // Eigene Leistung erstellen: Name, Bereich, Beschreibung und „ab“-Preis in einem Schritt
+    const createDialog = () => {
+      const name = A.input('cd_name', '', { maxlength: 40, placeholder: 'z. B. Ozonbehandlung, Motorwäsche, Scheinwerfer aufbereiten', autocomplete: 'off' });
+      const area = A.radios('cd_area', areaName, 'pflege', 'Bereich');
+      const desc = el('textarea', { rows: 2, maxlength: 200, placeholder: 'Was ist drin? z. B. Geruchsentfernung mit Ozongerät, ca. 2 Stunden' });
+      const price = A.input('cd_price', '', { inputmode: 'decimal', placeholder: 'z. B. 49' });
+      const m = el('div');
+      const save = async () => {
+        m.replaceChildren();
+        try {
+          const r = await A.post('/api/services/custom', { label: name.value, area: (d.querySelector('input[name=cd_area]:checked') || {}).value || 'pflege' });
+          A.meta = await A.get('/api/meta');
+          if (!r.existed) data.mine++;
+          const ex = items.find((x) => x.key === r.key);
+          if (ex) { if (desc.value) ex.desc = desc.value; if (price.value) ex.price = price.value; }
+          else items.push({ key: r.key, desc: desc.value, price: price.value });
+          markDirty(); d.close(); draw();
+          A.toast(r.existed ? `„${r.label}“ gab es schon und ist jetzt bei dir drin. Speichern nicht vergessen!` : `„${r.label}“ erstellt. Speichern nicht vergessen!`);
+          listBox.lastElementChild?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        } catch (e) { m.replaceChildren(A.alert('err', e.message)); }
+      };
+      name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
+      const d = A.dialog('Eigene Leistung erstellen', [
+        el('p', { class: 'small muted' }, 'Deine Leistung fehlt in der Liste? Leg sie hier an. Sie ist sofort für alle Kunden im Anfrage-Formular wählbar.'),
+        A.field('Name der Leistung', name), area,
+        A.field('Kurzbeschreibung (optional)', desc), A.field('„ab“-Preis in € (optional)', price), m,
+        el('div', { class: 'row' }, el('button', { type: 'button', class: 'btn primary', onclick: save }, 'Erstellen'), el('button', { type: 'button', class: 'btn ghost', onclick: () => d.close() }, 'Abbrechen'))]);
+      setTimeout(() => name.focus(), 50);
+    };
+
     const drawAdd = () => {
       const chosen = new Set(items.map((x) => x.key));
       const group = (area) => {
@@ -495,6 +546,7 @@
     };
 
     const draw = () => {
+      countH.textContent = `Deine Leistungen (${items.length})`;
       listBox.replaceChildren(...(items.length ? items.map(row)
         : [A.alert('warn', 'Noch keine Leistung ausgewählt. Wähle unten mindestens eine aus, sonst findest du keine passenden Aufträge.')]));
       drawAdd();
@@ -516,7 +568,7 @@
     return A.page(el('div', { class: 'stack narrow' },
       el('div', { class: 'row between' }, el('h1', {}, 'Meine Leistungen'), A.company ? el('a', { href: '#/firma/' + A.company.id }, 'So sehen Kunden das') : null),
       el('p', { class: 'muted' }, 'Gestalte deinen Bereich selbst: Wähle aus, was du anbietest, lege eigene Kategorien an, ergänze Beschreibung und „ab“-Preis und bestimme die Reihenfolge auf deinem Profil. Die Leistungen bestimmen auch, welche Anfragen zu dir passen.'),
-      el('h2', {}, `Deine Leistungen (${items.length})`), listBox, sticky, addBox));
+      el('div', { class: 'row between' }, countH, el('button', { type: 'button', class: 'btn primary', onclick: createDialog }, '+ Eigene Leistung erstellen')), listBox, sticky, addBox));
   });
 
   // ---------- Unternehmensprofil ----------
