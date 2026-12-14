@@ -775,3 +775,59 @@ test('Benachrichtigungen: neues Angebot, Annahme, Absage, Nachricht, Termin – 
   assert.equal((await kunde.get('/api/notifications/count')).body.unread, 0);
   assert.equal((await client().get('/api/notifications')).status, 401);
 });
+
+test('Mitarbeiter: anlegen, Autos zuteilen, Kunde sieht Vornamen und bewertet den Mitarbeiter', async () => {
+  const kunde = await register('kunde');
+  const betrieb = await provider();
+  const fremd = await provider();
+  // anlegen
+  assert.equal((await betrieb.post('/api/my/employees', { name: 'K' })).status, 400);
+  const kevin = (await betrieb.post('/api/my/employees', { name: 'Kevin Schmidt', role_title: 'Aufbereiter', phone: '0151 222' })).body.id;
+  const lena = (await betrieb.post('/api/my/employees', { name: 'Lena Wolf' })).body.id;
+  assert.equal((await kunde.post('/api/my/employees', { name: 'Hacker' })).status, 403);
+
+  const { body: { id: rid } } = await kunde.post('/api/requests', REQ);
+  const off = (await betrieb.post(`/api/requests/${rid}/offers`, OFFER)).body.id;
+  const oid = (await kunde.post(`/api/offers/${off}/accept`, { accept_terms: true, acknowledge_intermediary: true })).body.order_id;
+
+  let team = (await betrieb.get('/api/my/employees')).body;
+  assert.equal(team.employees.length, 2);
+  assert.equal(team.unassigned.length, 1);
+  assert.equal(team.unassigned[0].vehicle, 'VW Touran');
+
+  // fremder Betrieb darf weder zuteilen noch fremde Mitarbeiter nutzen
+  assert.equal((await fremd.put(`/api/orders/${oid}/employee`, { employee_id: kevin })).status, 404);
+  const fremdEmp = (await fremd.post('/api/my/employees', { name: 'Fremder Mann' })).body.id;
+  assert.equal((await betrieb.put(`/api/orders/${oid}/employee`, { employee_id: fremdEmp })).status, 404);
+  assert.equal((await betrieb.put(`/api/orders/${oid}/employee`, { employee_id: kevin })).status, 200);
+  team = (await betrieb.get('/api/my/employees')).body;
+  assert.equal(team.unassigned.length, 0);
+  assert.equal(team.employees.find((e) => e.id === kevin).orders[0].id, oid);
+
+  // Kunde sieht nur den Vornamen, keine Telefonnummer; Benachrichtigung
+  const view = (await kunde.get('/api/orders/' + oid)).body;
+  assert.deepEqual(view.employee, { name: 'Kevin', role_title: 'Aufbereiter' });
+  assert.ok(!JSON.stringify(view).includes('0151 222'));
+  assert.equal((await kunde.get('/api/notifications')).body.items[0].kind, 'mitarbeiter');
+  // umteilen
+  assert.equal((await betrieb.put(`/api/orders/${oid}/employee`, { employee_id: lena })).status, 200);
+  assert.equal((await betrieb.put(`/api/orders/${oid}/employee`, { employee_id: kevin })).status, 200);
+
+  // abschließen und bewerten
+  await betrieb.post(`/api/orders/${oid}/report-done`, { payment_received: true, amount: '119,00' });
+  await kunde.post(`/api/orders/${oid}/customer-confirm`, { work_done: true, amount: '119,00' });
+  assert.equal((await kunde.post(`/api/orders/${oid}/review`, { stars: 4, employee_stars: 9 })).status, 400);
+  assert.equal((await kunde.post(`/api/orders/${oid}/review`, { stars: 4, employee_stars: 5 })).status, 200);
+  team = (await betrieb.get('/api/my/employees')).body;
+  const k = team.employees.find((e) => e.id === kevin);
+  assert.deepEqual(k.rating, { avg: 5, count: 1 });
+  assert.equal(k.done, 1);
+  assert.equal(k.orders.length, 0);
+
+  // entfernen: mit Verlauf nur deaktiviert, ohne Verlauf gelöscht
+  assert.equal((await betrieb.del('/api/my/employees/' + kevin)).body.archived, true);
+  assert.equal((await betrieb.del('/api/my/employees/' + lena)).body.archived, false);
+  team = (await betrieb.get('/api/my/employees')).body;
+  assert.equal(team.employees.length, 1);
+  assert.equal(team.employees[0].active, false);
+});

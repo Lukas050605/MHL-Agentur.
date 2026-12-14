@@ -385,6 +385,22 @@ function openDb(dataDir) {
   )`);
   db.exec('CREATE INDEX IF NOT EXISTS notifications_user ON notifications(user_id, id)');
 
+  // Mitarbeiter eines Dienstleisters: Aufträge zuteilen, Kunden bewerten die Arbeit des Mitarbeiters
+  db.exec(`CREATE TABLE IF NOT EXISTS employees (
+    id INTEGER PRIMARY KEY,
+    company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    role_title TEXT NOT NULL DEFAULT '',
+    phone TEXT NOT NULL DEFAULT '',
+    color TEXT NOT NULL DEFAULT '',
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS employees_company ON employees(company_id)');
+  addCol('orders', 'employee_id', 'INTEGER REFERENCES employees(id) ON DELETE SET NULL');
+  addCol('reviews', 'employee_id', 'INTEGER REFERENCES employees(id) ON DELETE SET NULL');
+  addCol('reviews', 'employee_stars', 'INTEGER');
+
   db.tx = (fn) => {
     db.exec('BEGIN IMMEDIATE');
     try { const r = fn(); db.exec('COMMIT'); return r; }

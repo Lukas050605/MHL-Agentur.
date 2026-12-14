@@ -5,7 +5,7 @@
   const btn = () => document.getElementById('bellBtn');
   let lastSeen = null; // höchste bekannte ungelesene ID
   let timer = null;
-  const ICON = { angebot_angenommen: '🎉', neues_angebot: '💶', nachricht: '💬', termin: '📅', fertig_gemeldet: '✅', kunde_bestaetigt: '✅', zahlung_bestaetigt: '✅', bewertung: '⭐', storniert: '⚠️', klaerung: '⚠️', angebot_abgelehnt: '📭', anfrage_zurueckgezogen: '📭', angebot_zurueckgezogen: '📭', anfrage_geaendert: '✏️', auftrag_begonnen: '🔧', abo: '🏷️' };
+  const ICON = { angebot_angenommen: '🎉', neues_angebot: '💶', nachricht: '💬', termin: '📅', fertig_gemeldet: '✅', kunde_bestaetigt: '✅', zahlung_bestaetigt: '✅', bewertung: '⭐', storniert: '⚠️', klaerung: '⚠️', angebot_abgelehnt: '📭', anfrage_zurueckgezogen: '📭', angebot_zurueckgezogen: '📭', anfrage_geaendert: '✏️', auftrag_begonnen: '🔧', abo: '🏷️', mitarbeiter: '👤' };
   const ago = (s) => {
     const t = new Date(s.replace(' ', 'T') + 'Z'), m = Math.round((Date.now() - t) / 60000);
     if (m < 1) return 'gerade eben'; if (m < 60) return `vor ${m} Min.`;
