@@ -103,21 +103,30 @@
     const [y, mo] = ym.split('-').map(Number);
     const first = new Date(y, mo - 1, 1), last = new Date(y, mo, 0);
     const in60 = new Date(now.getTime() + 60 * 864e5);
-    const [{ orders, entries, unscheduled }, myOrders, upcoming, offersR, deckR] = await Promise.all([
+    const [{ orders: allOrders, entries: allEntries, unscheduled, team = [] }, myOrders, upcoming, offersR, deckR] = await Promise.all([
       A.get(`/api/my/calendar?from=${isoDay(first)}&to=${isoDay(last)}`), A.get('/api/my/orders'),
       A.get(`/api/my/calendar?from=${isoDay(now)}&to=${isoDay(in60)}`),
       A.get('/api/my/offers').catch(() => ({ offers: [] })), A.get('/api/jobs?stapel=1&matching=1&sort=new').catch(() => ({ total: 0 }))]);
     const weekStart = (() => { const d = new Date(now); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return isoDay(d); })();
     const rev = await A.get('/api/my/revenue?start=' + weekStart).catch(() => null);
+    // Filter nach Mitarbeiter: alle · einzelner Mitarbeiter · ohne Zuteilung
+    const ma = q.get('ma') || '';
+    const pick = (empId) => !ma || (ma === 'ohne' ? !empId : String(empId) === ma);
+    const orders = allOrders.filter((o) => pick(o.employee_id));
+    const entries = allEntries.filter((e) => !ma || (ma === 'ohne' ? !e.employee_id : !e.employee_id || String(e.employee_id) === ma));
+    const maLink = (v) => { const p = new URLSearchParams(); if (q.get('monat')) p.set('monat', q.get('monat')); if (v) p.set('ma', v); return '#/kalender' + (p.toString() ? '?' + p : ''); };
+    const activeTeam = team.filter((t) => t.active);
+    const empChip = (name, color) => { if (!name) return null; const s = el('span', { class: 'cal-emp', title: name }, A.initials(name)); if (/^#[0-9A-Fa-f]{6}$/.test(color || '')) s.style.background = color; return s; };
     const shift = (n) => { const d = new Date(y, mo - 1 + n, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
+    const monLink = (m) => '#/kalender?monat=' + m + (ma ? '&ma=' + ma : '');
     // Richtung des Monatswechsels merken (für die Gleit-Animation)
     let dir = '';
     try { const prev = sessionStorage.getItem('mhl_cal_ym'); if (prev && prev !== ym) dir = prev < ym ? 'next' : 'prev'; sessionStorage.setItem('mhl_cal_ym', ym); } catch { /* egal */ }
     const byDay = {};
     // Erledigte und stornierte Aufträge bleiben zum Nachvollziehen im Kalender, aber ausgegraut
     const stateOf = (s) => (['bestaetigt', 'abgeschlossen'].includes(s) ? 'done' : s === 'storniert' ? 'cancelled' : '');
-    for (const o of orders) (byDay[o.scheduled_start.slice(0, 10)] ||= []).push({ kind: 'order', state: stateOf(o.status), status: o.status, start: o.scheduled_start, end: o.scheduled_end, title: `${A.serviceText(o)} · ${o.vehicle_make} ${o.vehicle_model}`, sub: `${o.location === 'mobil' ? 'Mobil' : 'Im Betrieb'} · ${o.city} · ${A.label('requestStatus', o.status)}`, href: '#/auftrag/' + o.id });
-    for (const e of entries) (byDay[e.starts_at.slice(0, 10)] ||= []).push({ kind: 'entry', start: e.starts_at, end: e.ends_at, title: e.title, sub: e.note, id: e.id });
+    for (const o of orders) (byDay[o.scheduled_start.slice(0, 10)] ||= []).push({ kind: 'order', emp: o.employee_name, empColor: o.employee_color, state: stateOf(o.status), status: o.status, start: o.scheduled_start, end: o.scheduled_end, title: `${A.serviceText(o)} · ${o.vehicle_make} ${o.vehicle_model}`, sub: `${o.location === 'mobil' ? 'Mobil' : 'Im Betrieb'} · ${o.city} · ${A.label('requestStatus', o.status)}`, href: '#/auftrag/' + o.id });
+    for (const e of entries) (byDay[e.starts_at.slice(0, 10)] ||= []).push({ kind: 'entry', emp: e.employee_name, empColor: e.employee_color, start: e.starts_at, end: e.ends_at, title: e.title, sub: e.note, id: e.id });
 
     // Monatsraster (Mo–So)
     const cells = [];
@@ -130,7 +139,7 @@
       const wd = (lead + day - 1) % 7;
       const cell = el('div', { class: 'cal-cell' + (key === today ? ' today' : '') + (key < today ? ' past' : '') + (wd >= 5 ? ' weekend' : '') + (items.length ? ' busy' : '') },
         el('div', { class: 'cal-day' }, el('span', {}, day), items.length ? el('span', { class: 'cal-dots', 'aria-label': `${items.length} Termin${items.length === 1 ? '' : 'e'}` }, items.slice(0, 3).map((it) => el('i', { class: it.kind + (it.state ? ' ' + it.state : '') }))) : null),
-        items.map((it) => it.href ? el('a', { class: 'cal-item order' + (it.state ? ' ' + it.state : ''), href: it.href, title: A.label('requestStatus', it.status) }, it.state === 'done' ? '✓ ' : it.state === 'cancelled' ? '✕ ' : '', it.start.slice(11, 16), ' ', it.title) : el('span', { class: 'cal-item entry' }, it.start.slice(11, 16), ' ', it.title)));
+        items.map((it) => it.href ? el('a', { class: 'cal-item order' + (it.state ? ' ' + it.state : ''), href: it.href, title: A.label('requestStatus', it.status) }, it.state === 'done' ? '✓ ' : it.state === 'cancelled' ? '✕ ' : '', empChip(it.emp, it.empColor), it.start.slice(11, 16), ' ', it.title) : el('span', { class: 'cal-item entry' }, empChip(it.emp, it.empColor), it.start.slice(11, 16), ' ', it.title)));
       cell.style.setProperty('--i', String(lead + day - 1)); // Reihenfolge fürs Einploppen (CSSOM, CSP-konform)
       cells.push(cell);
     }
@@ -138,7 +147,7 @@
     const days = Object.keys(byDay).sort();
     const agenda = days.length ? days.map((k) => el('div', { class: 'card stack' }, el('h3', {}, new Date(k + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: 'long' })),
       byDay[k].sort((a, b) => a.start.localeCompare(b.start)).map((it) => el('div', { class: 'row between agenda-item' + (it.state ? ' ' + it.state : '') },
-        el('div', {}, el('b', {}, `${it.start.slice(11, 16)}–${it.end.slice(11, 16)} `), it.href ? el('a', { href: it.href }, it.title) : it.title, it.sub ? el('div', { class: 'small muted' }, it.sub) : null),
+        el('div', {}, el('b', {}, `${it.start.slice(11, 16)}–${it.end.slice(11, 16)} `), empChip(it.emp, it.empColor), it.href ? el('a', { href: it.href }, it.title) : it.title, it.emp ? el('span', { class: 'small muted' }, ' · ' + it.emp) : null, it.sub ? el('div', { class: 'small muted' }, it.sub) : null),
         it.kind === 'entry' ? el('button', { class: 'link small', onclick: async () => { if (confirm('Eintrag löschen?')) { await A.api('DELETE', '/api/my/calendar/' + it.id); A.render(); } } }, 'löschen') : el('span', { class: 'chip ' + (it.state === 'done' ? '' : it.state === 'cancelled' ? 'err' : 'green') }, it.state ? (it.state === 'done' ? '✓ ' : '') + A.label('requestStatus', it.status) : 'Auftrag')))))
       : [el('div', { class: 'card empty' }, el('p', { class: 'muted' }, 'Keine Termine in diesem Monat.'))];
 
@@ -146,10 +155,11 @@
     const ef = el('form', { class: 'stack', novalidate: true },
       A.field('Titel', A.input('title', '', { placeholder: 'z. B. Urlaub, Werkstatt belegt' })),
       el('div', { class: 'form-grid' }, A.field('Datum', A.input('day', '', { type: 'date' })), A.field('Von', A.input('from', '08:00', { type: 'time' })), A.field('Bis', A.input('to', '17:00', { type: 'time' }))),
+      activeTeam.length ? A.field('Für Mitarbeiter (optional)', A.select('employee_id', Object.fromEntries(activeTeam.map((t) => [String(t.id), t.name])), ma && ma !== 'ohne' ? ma : '', { placeholder: 'Ganzer Betrieb' })) : null,
       A.field('Notiz (optional)', A.input('note', '')), em, el('button', { class: 'btn ghost sm', type: 'submit' }, 'Eintragen'));
     ef.addEventListener('submit', async (ev) => {
       ev.preventDefault(); const f = A.formData(ef);
-      try { await A.post('/api/my/calendar', { title: f.title, start: `${f.day}T${f.from}`, end: `${f.day}T${f.to}`, note: f.note }); A.render(); }
+      try { await A.post('/api/my/calendar', { title: f.title, start: `${f.day}T${f.from}`, end: `${f.day}T${f.to}`, note: f.note, employee_id: f.employee_id || undefined }); A.render(); }
       catch (e) { em.replaceChildren(A.alert('err', e.message)); }
     });
     const active = myOrders.orders.filter((o) => ['vergeben', 'in_bearbeitung', 'fertig_gemeldet', 'klaerung'].includes(o.status));
@@ -242,7 +252,11 @@
         unscheduled.map((u) => el('p', {}, el('a', { href: '#/auftrag/' + u.id }, `#${u.id} ${A.serviceText(u)} · ${u.city}`), el('span', { class: 'small muted' }, ` – laut Angebot: ${u.appointment}`)))) : null,
       el('div', { class: 'row between', id: 'kal' },
         el('h2', {}, 'Kalender ', el('span', { class: 'cal-month ' + dir }, first.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' }))),
-        el('div', { class: 'row' }, el('a', { class: 'btn ghost sm', href: '#/kalender?monat=' + shift(-1) }, '← Vormonat'), el('a', { class: 'btn ghost sm', href: '#/kalender' }, 'Heute'), el('a', { class: 'btn ghost sm', href: '#/kalender?monat=' + shift(1) }, 'Nächster →'))),
+        el('div', { class: 'row' }, el('a', { class: 'btn ghost sm', href: monLink(shift(-1)) }, '← Vormonat'), el('a', { class: 'btn ghost sm', href: '#/kalender' + (ma ? '?ma=' + ma : '') }, 'Heute'), el('a', { class: 'btn ghost sm', href: monLink(shift(1)) }, 'Nächster →'))),
+      activeTeam.length ? el('nav', { class: 'cal-filter', 'aria-label': 'Nach Mitarbeiter filtern' },
+        el('a', { class: !ma ? 'on' : '', href: maLink(''), 'aria-current': !ma ? 'true' : null }, 'Alle', el('span', { class: 'cnt' }, String(allOrders.length))),
+        activeTeam.map((t) => { const n = allOrders.filter((o) => o.employee_id === t.id).length; const a = el('a', { class: ma === String(t.id) ? 'on' : '', href: maLink(String(t.id)), 'aria-current': ma === String(t.id) ? 'true' : null }, empChip(t.name, t.color), t.name, el('span', { class: 'cnt' }, String(n))); return a; }),
+        el('a', { class: ma === 'ohne' ? 'on' : '', href: maLink('ohne'), 'aria-current': ma === 'ohne' ? 'true' : null }, 'Ohne Mitarbeiter', el('span', { class: 'cnt' }, String(allOrders.filter((o) => !o.employee_id).length)))) : null,
       el('div', { class: 'cal ' + (dir ? 'slide-' + dir : 'pop'), role: 'grid', 'aria-label': 'Monatskalender' }, ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((w) => el('div', { class: 'cal-head' }, w)), cells),
       el('div', { class: 'layout' }, el('div', { class: 'main stack' }, el('h2', {}, 'Termine im Überblick'), ...agenda),
         el('aside', { class: 'card stack' }, el('h3', {}, 'Eigenen Eintrag hinzufügen'), el('p', { class: 'small muted' }, 'Für Blockzeiten, Urlaub oder Termine außerhalb der Plattform. Nur für dich sichtbar.'), ef))));

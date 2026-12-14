@@ -474,6 +474,9 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
       vat_mode: c.vat_mode,
       self_declared: { insurance: c.self_insurance, trade: c.self_trade },
       verified: ver, examples,
+      // Team für den Wunsch-Mitarbeiter: nur Vorname, Rolle und Bewertung
+      team: db.prepare('SELECT id, name, role_title FROM employees WHERE company_id = ? AND active = 1 ORDER BY name COLLATE NOCASE').all(c.id)
+        .map((e) => ({ id: e.id, name: String(e.name).trim().split(/\s+/)[0], role_title: e.role_title, rating: empRating(e.id) })),
     };
   }
 
@@ -1054,6 +1057,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
   app.post('/api/offers/:id/accept', need('kunde'), h((req) => {
     const b = req.body || {};
     if (!truthy(b.accept_terms) || !truthy(b.acknowledge_intermediary)) throw bad('Bitte bestätige die Hinweise zur Beauftragung');
+    let wish = null;
     const id = db.tx(() => {
       const o = db.prepare('SELECT * FROM offers WHERE id = ?').get(Number(req.params.id));
       if (!o) throw notFound();
@@ -1064,10 +1068,17 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
       const res = db.prepare(`INSERT INTO orders (request_id, offer_id, company_id, customer_id, gross_cents, net_cents, provider_vat_bp, commission_bp, agency_vat_bp, status, terms_accepted_at)
         VALUES (?,?,?,?,?,?,?,?,?,'vergeben',datetime('now'))`).run(r.id, o.id, o.company_id, r.customer_id, o.gross_cents, o.net_cents, o.provider_vat_bp, o.commission_bp, o.agency_vat_bp);
       const orderId = Number(res.lastInsertRowid);
+      // Wunsch-Mitarbeiter: wird direkt zugeteilt, der Betrieb kann umteilen
+      if (b.wish_employee_id !== undefined && b.wish_employee_id !== null && b.wish_employee_id !== '') {
+        wish = db.prepare('SELECT * FROM employees WHERE id = ? AND company_id = ? AND active = 1').get(Number(b.wish_employee_id), o.company_id);
+        if (!wish) throw bad('Dieser Mitarbeiter ist nicht verfügbar');
+        db.prepare('UPDATE orders SET wish_employee_id = ?, employee_id = ? WHERE id = ?').run(wish.id, wish.id, orderId);
+        sysMsg(orderId, `Der Kunde wünscht sich ${firstName(wish.name)} für diesen Auftrag.`);
+      }
       db.prepare("UPDATE offers SET status = 'angenommen' WHERE id = ?").run(o.id);
       const losers = db.prepare("SELECT company_id FROM offers WHERE request_id = ? AND id <> ? AND status = 'offen'").all(r.id, o.id);
       db.prepare("UPDATE offers SET status = 'abgelehnt' WHERE request_id = ? AND id <> ? AND status = 'offen'").run(r.id, o.id);
-      notify(companyUserId(o.company_id), 'angebot_angenommen', 'Dein Angebot wurde angenommen! 🎉', `Der Kunde hat dich für „${reqTitle(r)}“ (${formatCents(o.gross_cents)}) beauftragt. Die Kontaktdaten sind jetzt freigegeben. Trag den Termin ein.`, '#/auftrag/' + orderId);
+      notify(companyUserId(o.company_id), 'angebot_angenommen', 'Dein Angebot wurde angenommen! 🎉', `Der Kunde hat dich für „${reqTitle(r)}“ (${formatCents(o.gross_cents)}) beauftragt. Die Kontaktdaten sind jetzt freigegeben. Trag den Termin ein.${wish ? ` Wunsch-Mitarbeiter: ${wish.name}.` : ''}`, '#/auftrag/' + orderId);
       for (const l of losers) notify(companyUserId(l.company_id), 'angebot_abgelehnt', 'Anderer Betrieb gewählt', `Für „${reqTitle(r)}“ hat sich der Kunde für ein anderes Angebot entschieden.`, '#/meine-angebote');
       db.prepare("UPDATE requests SET status = 'vergeben' WHERE id = ?").run(r.id);
       // voraussichtliche Provision – wird erst nach beidseitiger Bestätigung abrechenbar (nur wenn Provision gilt)
@@ -1149,6 +1160,8 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     const emp = o.employee_id ? db.prepare('SELECT id, name, role_title FROM employees WHERE id = ?').get(o.employee_id) : null;
     // Kunden sehen nur den Vornamen des Mitarbeiters
     out.employee = emp ? (role === 'kunde' ? { name: firstName(emp.name), role_title: emp.role_title } : emp) : null;
+    const wishE = o.wish_employee_id ? db.prepare('SELECT id, name FROM employees WHERE id = ?').get(o.wish_employee_id) : null;
+    out.wish_employee = wishE ? { id: wishE.id, name: role === 'kunde' ? firstName(wishE.name) : wishE.name } : null;
     if (role === 'betrieb') out.employees = db.prepare('SELECT id, name, role_title FROM employees WHERE company_id = ? AND active = 1 ORDER BY name COLLATE NOCASE').all(o.company_id);
     const rv = db.prepare('SELECT stars, strengths, comment, created_at, employee_stars FROM reviews WHERE order_id = ?').get(o.id);
     out.review = rv ? { ...rv, strengths: JSON.parse(rv.strengths) } : null;
@@ -1379,20 +1392,23 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     const c = requireCompany(req);
     const from = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.from)) ? String(req.query.from) : new Date().toISOString().slice(0, 10);
     const to = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.to)) ? String(req.query.to) : '9999-12-31';
-    const orders = db.prepare(`SELECT o.id, o.status, o.scheduled_start, o.scheduled_end, r.service, r.services, r.city, r.plz, r.vehicle_make, r.vehicle_model, of.location
-      FROM orders o JOIN requests r ON r.id = o.request_id JOIN offers of ON of.id = o.offer_id
+    const orders = db.prepare(`SELECT o.id, o.status, o.scheduled_start, o.scheduled_end, o.employee_id, o.wish_employee_id, e.name AS employee_name, e.color AS employee_color, r.service, r.services, r.city, r.plz, r.vehicle_make, r.vehicle_model, of.location
+      FROM orders o JOIN requests r ON r.id = o.request_id JOIN offers of ON of.id = o.offer_id LEFT JOIN employees e ON e.id = o.employee_id
       WHERE o.company_id = ? AND o.scheduled_start IS NOT NULL AND substr(o.scheduled_start,1,10) BETWEEN ? AND ? ORDER BY o.scheduled_start`).all(c.id, from, to);
     const unscheduled = db.prepare(`SELECT o.id, o.status, r.service, r.services, r.city, of.appointment FROM orders o JOIN requests r ON r.id = o.request_id JOIN offers of ON of.id = o.offer_id
       WHERE o.company_id = ? AND o.status IN ('vergeben','in_bearbeitung') AND o.scheduled_start IS NULL ORDER BY o.id`).all(c.id);
-    const entries = db.prepare('SELECT * FROM calendar_entries WHERE company_id = ? AND substr(starts_at,1,10) BETWEEN ? AND ? ORDER BY starts_at').all(c.id, from, to);
-    return { orders, entries, unscheduled };
+    const entries = db.prepare('SELECT ce.*, e.name AS employee_name, e.color AS employee_color FROM calendar_entries ce LEFT JOIN employees e ON e.id = ce.employee_id WHERE ce.company_id = ? AND substr(ce.starts_at,1,10) BETWEEN ? AND ? ORDER BY ce.starts_at').all(c.id, from, to);
+    const team = db.prepare('SELECT id, name, color, active FROM employees WHERE company_id = ? ORDER BY active DESC, name COLLATE NOCASE').all(c.id);
+    return { orders, entries, unscheduled, team };
   }));
   app.post('/api/my/calendar', need('betrieb'), h((req) => {
     const c = requireCompany(req);
     const b = req.body || {};
     const start = dt(b.start, 'Beginn'), end = dt(b.end, 'Ende');
     if (end <= start) throw bad('Ende muss nach dem Beginn liegen');
-    const r = db.prepare('INSERT INTO calendar_entries (company_id, title, starts_at, ends_at, note) VALUES (?,?,?,?,?)').run(c.id, str(b.title, 'Titel', { max: 120 }), start, end, str(b.note, 'Notiz', { max: 500, required: false }));
+    let empId = null;
+    if (b.employee_id !== undefined && b.employee_id !== null && b.employee_id !== '') empId = ownEmployee(c, b.employee_id).id;
+    const r = db.prepare('INSERT INTO calendar_entries (company_id, title, starts_at, ends_at, note, employee_id) VALUES (?,?,?,?,?,?)').run(c.id, str(b.title, 'Titel', { max: 120 }), start, end, str(b.note, 'Notiz', { max: 500, required: false }), empId);
     return { id: Number(r.lastInsertRowid) };
   }));
   app.delete('/api/my/calendar/:id', need('betrieb'), h((req) => {

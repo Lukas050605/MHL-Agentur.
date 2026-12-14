@@ -103,9 +103,10 @@ const errors = [];
   await b.fill('#f_day', '2026-12-10'); await b.fill('#f_from', '09:00'); await b.fill('#f_to', '12:00');
   await b.click('button:has-text("Termin in Kalender eintragen")'); await b.waitForSelector('text=Termin festgelegt');
   await b.goto(BASE + '/#/kalender?monat=2026-12'); await b.waitForSelector('.cal-item.order'); await noHScroll(b, 'kalender'); await shot(b, '10-kalender');
-  await b.goto(orderUrl); await b.reload(); await b.waitForSelector('text=Fertigstellung melden');
-  await b.check('label.check:has-text("bereits bezahlt") input'); await b.click('button:has-text("Fertigstellung melden")');
-  await b.waitForSelector('text=Zahlung 119,00 € bestätigt');
+  await b.goto(orderUrl); await b.reload(); await b.waitForSelector('button:has-text("Arbeit beginnen")'); await shot(b, '10b-naechster-schritt');
+  await b.click('button:has-text("Arbeit beginnen")'); await b.waitForSelector('text=Auftrag fertig melden');
+  await b.click('.ns-choice:has-text("Ja, Geld ist da")'); await b.click('button:has-text("Fertigstellung melden")');
+  await b.waitForSelector('text=Zahlung 119,00 € erhalten');
 
   // Kunde bestätigt
   await k.goto(orderUrl); await k.reload(); await k.waitForSelector('text=Durchführung und Bezahlung bestätigen');

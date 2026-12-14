@@ -868,3 +868,30 @@ test('Umsatz Ist/Soll: erledigte zählen als Ist, geplante offene als Soll, stor
   assert.deepEqual(r.unscheduled, { count: 1, cents: 5000 });
   assert.equal((await kunde.get('/api/my/revenue')).status, 403);
 });
+
+test('Wunsch-Mitarbeiter: Kunde wählt beim Beauftragen, wird direkt zugeteilt; Kalender liefert Mitarbeiter', async () => {
+  const kunde = await register('kunde');
+  const b = await provider();
+  const andere = await provider();
+  const kevin = (await b.post('/api/my/employees', { name: 'Kevin Schmidt', role_title: 'Aufbereiter' })).body.id;
+  const fremd = (await andere.post('/api/my/employees', { name: 'Fremd Person' })).body.id;
+  const { body: { id: rid } } = await kunde.post('/api/requests', REQ);
+  const off = (await b.post(`/api/requests/${rid}/offers`, OFFER)).body.id;
+  const offers = (await kunde.get('/api/requests/' + rid)).body.offers;
+  const team = offers.find((x) => x.id === off).company.team;
+  assert.deepEqual(team.map((t) => t.name), ['Kevin']);
+  assert.equal((await kunde.post(`/api/offers/${off}/accept`, { accept_terms: true, acknowledge_intermediary: true, wish_employee_id: fremd })).status, 400);
+  const acc = await kunde.post(`/api/offers/${off}/accept`, { accept_terms: true, acknowledge_intermediary: true, wish_employee_id: kevin });
+  assert.equal(acc.status, 200, JSON.stringify(acc.body));
+  const ord = (await b.get('/api/orders/' + acc.body.order_id)).body;
+  assert.equal(ord.employee.id, kevin);
+  assert.equal(ord.wish_employee.name, 'Kevin Schmidt');
+  assert.equal((await kunde.get('/api/orders/' + acc.body.order_id)).body.wish_employee.name, 'Kevin');
+  await b.put(`/api/orders/${acc.body.order_id}/schedule`, { start: '2027-02-03T09:00', end: '2027-02-03T11:00' });
+  assert.equal((await b.post('/api/my/calendar', { title: 'Urlaub Kevin', start: '2027-02-04T08:00', end: '2027-02-04T17:00', employee_id: kevin })).status, 200);
+  assert.equal((await b.post('/api/my/calendar', { title: 'X', start: '2027-02-04T08:00', end: '2027-02-04T17:00', employee_id: fremd })).status, 404);
+  const cal = (await b.get('/api/my/calendar?from=2027-02-01&to=2027-02-28')).body;
+  assert.equal(cal.orders[0].employee_name, 'Kevin Schmidt');
+  assert.equal(cal.entries[0].employee_name, 'Kevin Schmidt');
+  assert.equal(cal.team.length, 1);
+});
