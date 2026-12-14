@@ -345,7 +345,9 @@
     const locOptions = r.location_pref === 'beides' ? { mobil: 'Mobil beim Kunden', betrieb: 'Beim Betrieb (Halle/Werkstatt)' } : { [r.location_pref]: r.location_pref === 'mobil' ? 'Mobil beim Kunden' : 'Beim Betrieb (Halle/Werkstatt)' };
 
     const withCommission = !!A.meta.commissionEnabled;
-    const preview = el('div', { class: 'calc', 'aria-live': 'polite' }, el('p', { class: 'small muted' }, withCommission ? 'Gib einen Endpreis ein, um die Provision zu sehen.' : 'Keine Provision: Du zahlst nur dein MHL-Abo und behältst den ganzen Auftragswert.'));
+    const preview = el('div', { class: 'calc', 'aria-live': 'polite' },
+      el('div', { class: 'calc-budget' }, el('span', {}, 'Budget des Kunden'), el('b', {}, r.budget_cents != null ? A.eur(r.budget_cents) : 'keins angegeben')),
+      el('p', { class: 'small muted' }, withCommission ? 'Gib einen Endpreis ein, um die Provision zu sehen.' : 'Keine Provision: Du zahlst nur dein MHL-Abo und behältst den ganzen Auftragswert.'));
     const msg = el('div');
     const priceInput = A.input('price', '', { inputmode: 'decimal', placeholder: 'z. B. 119,00' });
     const feas = el('div', {}, A.checkbox('feasibility_confirmed', 'Ich habe die Angaben und Fotos geprüft und halte die Reparatur mobil für machbar. (Ohne diese Bestätigung bitte im Betrieb anbieten.)', false));
@@ -392,8 +394,14 @@
         if (!priceInput.value.trim()) return;
         try {
           const { calc: k, vat_mode } = await A.post('/api/offers/preview', { price: priceInput.value });
+          // Budget des Kunden zum Vergleich
+          const bud = r.budget_cents;
+          const diff = bud != null ? k.grossCents - bud : null;
           preview.replaceChildren(
-            el('div', {}, el('span', {}, 'Endpreis Kunde'), el('b', {}, A.eur(k.grossCents))),
+            el('div', { class: 'calc-budget' }, el('span', {}, 'Budget des Kunden'), el('b', {}, bud != null ? A.eur(bud) : 'keins angegeben')),
+            el('div', {}, el('span', {}, 'Dein Endpreis für den Kunden'), el('b', {}, A.eur(k.grossCents))),
+            diff != null ? el('div', { class: 'calc-diff ' + (diff > 0 ? 'over' : 'ok') }, el('span', {}, diff > 0 ? 'Über dem Budget' : diff < 0 ? 'Unter dem Budget' : 'Genau im Budget'),
+              el('b', {}, (diff > 0 ? '+' : diff < 0 ? '−' : '') + A.eur(Math.abs(diff)) + (bud ? ` (${diff > 0 ? '+' : diff < 0 ? '−' : ''}${Math.round(Math.abs(diff) / bud * 100)} %)` : ''))) : null,
             el('div', {}, el('span', {}, vat_mode === 'klein' ? 'Netto-Auftragswert (Kleinunternehmer: = Endpreis)' : `Netto-Auftragswert (ohne ${A.pct(k.providerVatBp)} USt.)`), el('b', {}, A.eur(k.netCents))),
             ...(withCommission ? [
               el('div', {}, el('span', {}, 'Provisionssatz'), el('b', {}, A.pct(k.commissionBp))),
