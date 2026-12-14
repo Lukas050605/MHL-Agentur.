@@ -135,7 +135,7 @@
       A.field('Umkreis', A.select('radius', { 10: '10 km', 25: '25 km', 50: '50 km', 100: '100 km' }, f.radius, { placeholder: 'Beliebig', disabled: !m.geoAvailable }), m.geoAvailable ? null : 'Erst verfügbar, wenn PLZ-Geodaten importiert sind.'),
       A.field('Ausführungsort', A.select('loc', { mobil: 'Mobile Aufträge', betrieb: 'Halle / Werkstatt' }, f.loc, { placeholder: 'Alle' })),
       A.checkbox('lack', 'Nur Lackschäden', f.lack === '1'),
-      A.field('Leistungsart', A.select('service', m.services, f.service, { placeholder: 'Alle Leistungen' })),
+      A.field('Leistungsart', A.select('service', A.serviceOptions(), f.service, { placeholder: 'Alle Leistungen' })),
       el('div', { class: 'form-grid' }, A.field('Budget ab €', A.input('budget_min', f.budget_min, { inputmode: 'decimal' })), A.field('bis €', A.input('budget_max', f.budget_max, { inputmode: 'decimal' }))),
       A.field('Kunde', A.select('customer_type', { privat: 'Privatkunde', flotte: 'Firmenflotte' }, f.customer_type, { placeholder: 'Alle' })),
       A.field('Rhythmus', A.select('recurrence', { einmalig: 'Einmalig', regelmaessig: 'Regelmäßig' }, f.recurrence, { placeholder: 'Alle' })),
@@ -268,10 +268,11 @@
       el('a', { href: '#/auftraege', class: 'small' }, '← Zur Übersicht'),
       el('div', { class: 'chips' }, A.locChip(r.location_pref), A.statusChip(r.status)),
       el('h1', {}, A.serviceText(r)),
-      el('div', { class: 'layout' },
-        el('div', { class: 'main stack' }, el('div', { class: 'card stack' }, A.requestFacts(r), A.requestDetails(r)),
-          el('div', { class: 'row' }, el('button', { class: 'btn ghost sm', onclick: () => toggleBookmark({ id: r.id, bookmarked: data.bookmarked }) }, data.bookmarked ? 'Gemerkt ✓' : 'Merken'), el('button', { class: 'link small', onclick: () => A.reportDialog('request', r.id) }, 'Anfrage melden'))),
-        el('aside', { class: 'card stack' }, el('h2', {}, 'Angebot abgeben'), offerBox))));
+      // Anfrage oben, „Angebot abgeben“ darunter in voller Breite
+      el('div', { class: 'stack job-detail' },
+        el('div', { class: 'card stack' }, A.requestFacts(r), A.requestDetails(r)),
+        el('div', { class: 'row' }, el('button', { class: 'btn ghost sm', onclick: () => toggleBookmark({ id: r.id, bookmarked: data.bookmarked }) }, data.bookmarked ? 'Gemerkt ✓' : 'Merken'), el('button', { class: 'link small', onclick: () => A.reportDialog('request', r.id) }, 'Anfrage melden')),
+        el('section', { class: 'card pad-lg stack', id: 'angebot' }, el('h2', {}, 'Angebot abgeben'), offerBox))));
   });
 
   A.route('/meine-angebote', async () => {
@@ -288,10 +289,104 @@
         : el('div', { class: 'card empty' }, el('p', { class: 'muted' }, 'Noch keine Angebote abgegeben.'), el('a', { class: 'btn primary', href: '#/auftraege' }, 'Aufträge finden'))));
   });
 
+  // ---------- Meine Leistungen: auswählen, eigene Kategorien, Beschreibung, „ab“-Preis, Reihenfolge ----------
+  A.route('/leistungen', async () => {
+    if (!A.me || A.me.role !== 'betrieb') { A.go('#/'); return el('div'); }
+    const data = await A.get('/api/my/services');
+    const toEuro = (c) => (c == null ? '' : String(c / 100).replace('.', ','));
+    // Arbeitskopie: [{ key, desc, price }]
+    let items = data.services.map((k) => ({ key: k, desc: data.details[k]?.desc || '', price: toEuro(data.details[k]?.price_cents) }));
+    let dirty = false;
+    const msg = el('div');
+    const listBox = el('div', { class: 'stack' });
+    const addBox = el('div', { class: 'stack' });
+    const saveBtn = el('button', { class: 'btn primary', type: 'button' }, 'Leistungen speichern');
+    const areaName = { pflege: 'Aufbereitung', lack: 'Lack & Smart Repair' };
+
+    const markDirty = () => { dirty = true; saveBtn.textContent = 'Änderungen speichern'; };
+    const move = (i, dir) => { const j = i + dir; if (j < 0 || j >= items.length) return; [items[i], items[j]] = [items[j], items[i]]; markDirty(); draw(); listBox.querySelectorAll('.svc-item')[j]?.querySelector(dir < 0 ? '.up' : '.down')?.focus(); };
+    const remove = (i) => { items.splice(i, 1); markDirty(); draw(); };
+    const add = (key) => { if (items.some((x) => x.key === key)) return; items.push({ key, desc: '', price: '' }); markDirty(); draw(); };
+
+    const row = (it, i) => {
+      const desc = el('textarea', { rows: 2, maxlength: 200, placeholder: 'z. B. Sitze, Teppiche und Kofferraum, inkl. Fleckenentfernung' }, it.desc);
+      const price = A.input('price_' + i, it.price, { inputmode: 'decimal', placeholder: 'z. B. 89' });
+      desc.addEventListener('input', () => { it.desc = desc.value; markDirty(); });
+      price.addEventListener('input', () => { it.price = price.value; markDirty(); });
+      return el('div', { class: 'card svc-item stack' },
+        el('div', { class: 'row between' },
+          el('div', { class: 'row' }, el('span', { class: 'svc-no' }, String(i + 1)), el('h3', {}, A.label('services', it.key)),
+            el('span', { class: 'chip' + (A.serviceArea(it.key) === 'lack' ? ' warn' : '') }, areaName[A.serviceArea(it.key)]),
+            A.isCustomService(it.key) ? el('span', { class: 'chip purple' }, 'Eigene Kategorie') : null),
+          el('div', { class: 'row svc-tools' },
+            el('button', { type: 'button', class: 'btn ghost sm up', 'aria-label': 'Nach oben', title: 'Nach oben', disabled: i === 0, onclick: () => move(i, -1) }, '↑'),
+            el('button', { type: 'button', class: 'btn ghost sm down', 'aria-label': 'Nach unten', title: 'Nach unten', disabled: i === items.length - 1, onclick: () => move(i, 1) }, '↓'),
+            el('button', { type: 'button', class: 'btn ghost sm', 'aria-label': 'Entfernen', title: 'Entfernen', onclick: () => remove(i) }, '✕'))),
+        el('div', { class: 'form-grid svc-fields' },
+          A.field('Kurzbeschreibung (optional)', desc, 'Max. 200 Zeichen. Erscheint auf deinem Profil.'),
+          A.field('„ab“-Preis in € (optional)', price, 'Nur als Orientierung für Kunden.')));
+    };
+
+    const drawAdd = () => {
+      const chosen = new Set(items.map((x) => x.key));
+      const group = (area) => {
+        const free = Object.entries(A.serviceOptions(area)).filter(([k]) => !chosen.has(k));
+        return el('div', { class: 'stack tight' }, el('p', { class: 'small muted' }, areaName[area]),
+          free.length ? el('div', { class: 'radius-quick' }, free.map(([k, v]) => el('button', { type: 'button', class: 'rq', onclick: () => add(k) }, '+ ' + v)))
+            : el('p', { class: 'small muted' }, 'Alles schon ausgewählt.'));
+      };
+      const name = A.input('neu_name', '', { maxlength: 40, placeholder: 'z. B. Ozonbehandlung, Motorwäsche, Scheinwerfer aufbereiten' });
+      const area = A.select('neu_area', areaName, 'pflege', { placeholder: 'Bereich wählen' });
+      const nMsg = el('div');
+      const create = el('button', { type: 'button', class: 'btn primary sm' }, 'Kategorie anlegen');
+      create.addEventListener('click', async () => {
+        nMsg.replaceChildren();
+        try {
+          const r = await A.post('/api/services/custom', { label: name.value, area: area.value });
+          A.meta = await A.get('/api/meta');
+          if (!r.existed) data.mine++;
+          add(r.key);
+          A.toast(r.existed ? `„${r.label}“ gab es schon und ist jetzt bei dir drin` : `„${r.label}“ angelegt und für alle Kunden wählbar`);
+        } catch (e) { nMsg.replaceChildren(A.alert('err', e.message)); }
+      });
+      name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); create.click(); } });
+      addBox.replaceChildren(
+        el('h2', {}, 'Leistung hinzufügen'), group('pflege'), group('lack'),
+        el('div', { class: 'card stack svc-new' },
+          el('h3', {}, 'Eigene Kategorie anlegen'),
+          el('p', { class: 'small muted' }, `Deine Leistung fehlt? Leg sie an. Sie erscheint sofort für alle Kunden im Anfrage-Formular und andere Dienstleister können sie auch wählen. Gibt es die Bezeichnung schon, wird die vorhandene genommen. Du hast ${data.mine} von ${data.limit} eigenen Kategorien angelegt.`),
+          el('div', { class: 'form-grid' }, A.field('Name der Leistung', name), A.field('Bereich', area)),
+          nMsg, el('div', {}, create)));
+    };
+
+    const draw = () => {
+      listBox.replaceChildren(...(items.length ? items.map(row)
+        : [A.alert('warn', 'Noch keine Leistung ausgewählt. Wähle unten mindestens eine aus, sonst findest du keine passenden Aufträge.')]));
+      drawAdd();
+    };
+
+    saveBtn.addEventListener('click', async () => {
+      msg.replaceChildren();
+      try {
+        await A.api('PUT', '/api/my/services', { items });
+        dirty = false; saveBtn.textContent = 'Leistungen speichern';
+        await A.loadMe(); A.toast('Leistungen gespeichert'); A.render();
+      } catch (e) { msg.replaceChildren(A.alert('err', e.message)); }
+    });
+    const guard = (e) => { if (dirty && !confirm('Du hast ungespeicherte Änderungen. Trotzdem verlassen?')) { e.preventDefault(); history.back(); } };
+    window.addEventListener('hashchange', guard, { once: true });
+    draw();
+
+    const sticky = el('div', { class: 'svc-save' }, msg, saveBtn);
+    return A.page(el('div', { class: 'stack narrow' },
+      el('div', { class: 'row between' }, el('h1', {}, 'Meine Leistungen'), A.company ? el('a', { href: '#/firma/' + A.company.id }, 'So sehen Kunden das') : null),
+      el('p', { class: 'muted' }, 'Gestalte deinen Bereich selbst: Wähle aus, was du anbietest, lege eigene Kategorien an, ergänze Beschreibung und „ab“-Preis und bestimme die Reihenfolge auf deinem Profil. Die Leistungen bestimmen auch, welche Anfragen zu dir passen.'),
+      el('h2', {}, `Deine Leistungen (${items.length})`), listBox, sticky, addBox));
+  });
+
   // ---------- Unternehmensprofil ----------
   A.route('/profil', async () => {
     const { company: c, files, verifications, complete } = await A.get('/api/my/company');
-    const m = A.meta;
     const msg = el('div');
     const radius = el('div', {}, A.field('Mobiles Einsatzgebiet: Umkreis in km', A.input('mobile_radius_km', c.mobile_radius_km ?? '', { type: 'number', min: 1, max: 300, inputmode: 'numeric' })));
     const wsBox = el('div', {}, A.field('Adresse der Halle/Werkstatt (falls abweichend)', A.input('workshop_address', c.workshop_address)));
@@ -301,7 +396,8 @@
         A.field('Straße und Hausnummer', A.input('street', c.street)), A.field('PLZ', A.input('plz', c.plz, { inputmode: 'numeric', maxlength: 5 })), A.field('Ort', A.input('city', c.city)),
         A.field('E-Mail für Aufträge', A.input('email', c.email, { type: 'email' })), A.field('Telefon', A.input('phone', c.phone, { type: 'tel' }))),
       el('p', { class: 'small muted' }, 'Anschrift, E-Mail und Telefon sind nicht öffentlich. Kunden sehen sie erst, wenn sie dich verbindlich beauftragen. Öffentlich sind Firmenname, Ort und PLZ-Bereich.'),
-      el('fieldset', {}, el('legend', {}, 'Angebotene Leistungen'), el('div', { class: 'choices' }, Object.entries(m.services).map(([k, v]) => el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'services', value: k, 'data-multi': '1', checked: c.services.includes(k) }), el('span', {}, v))))),
+      el('fieldset', {}, el('legend', {}, 'Angebotene Leistungen'), el('div', { class: 'chips' }, c.services.map((s) => el('span', { class: 'chip' }, A.label('services', s)))),
+        el('p', {}, el('a', { class: 'btn ghost sm', href: '#/leistungen' }, 'Leistungen gestalten'), ' ', el('span', { class: 'small muted' }, 'Auswählen, eigene Kategorien anlegen, Beschreibung, „ab“-Preis und Reihenfolge.'))),
       el('fieldset', {}, el('legend', {}, 'Wo arbeitest du?'), A.checkbox('mobile', 'Mobil beim Kunden', c.mobile), radius, A.checkbox('workshop', 'Halle / Werkstatt vorhanden', c.workshop), wsBox),
       A.radios('vat_mode', { regel: 'Umsatzsteuerpflichtig (19 %)', klein: 'Kleinunternehmer (§ 19 UStG)' }, c.vat_mode, 'Umsatzsteuer', { regel: 'Deine Endpreise enthalten 19 % USt.', klein: 'Keine USt. auf deinen Rechnungen; Netto = Endpreis' }),
       A.field('Beschreibung des Betriebs', el('textarea', { name: 'description', maxlength: 3000 }, c.description)),

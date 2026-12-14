@@ -180,8 +180,8 @@
 
     return [
       form,
-      el('section', { class: 'card stack' }, el('div', { class: 'row between' }, el('h2', {}, 'Leistungen & Einsatzgebiet'), el('a', { class: 'dl-edit', href: '#/profil' }, 'In den Stammdaten ändern')),
-        el('div', { class: 'chips' }, c.services.map((s) => el('span', { class: 'chip' }, A.label('services', s)))),
+      el('section', { class: 'card stack' }, el('div', { class: 'row between' }, el('h2', {}, 'Leistungen & Einsatzgebiet'), el('a', { class: 'dl-edit', href: '#/leistungen' }, 'Leistungen gestalten')),
+        A.serviceDetailList(c),
         el('p', {}, [d.area.mobile ? `Mobil im Umkreis von ${d.area.mobile_radius_km || '?'} km um ${d.area.plz} ${d.area.city}` : null, d.area.workshop ? 'Arbeiten in der eigenen Halle/Werkstatt' : null].filter(Boolean).join(' · ') || 'Noch kein Einsatzgebiet angegeben.')),
       el('section', { class: 'card stack' }, el('h2', {}, 'Bilder (' + c.gallery.length + ' von 12)'), A.photoNotice(),
         el('div', { class: 'form-grid' }, A.field('Bilder auswählen', gIn), A.field('Bildunterschrift (optional)', gLab)),

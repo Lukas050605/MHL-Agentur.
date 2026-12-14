@@ -37,15 +37,17 @@
 
     const form = el('form', { class: 'stack', id: 'wizardForm', novalidate: true });
     const sec = (n, ...kids) => el('section', { class: 'card pad-lg stack', 'data-step': n }, ...kids);
-    const services = (area) => (area === 'lack' ? { lack: m.services.lack } : Object.fromEntries(Object.entries(m.services).filter(([k]) => k !== 'lack')));
+    const services = (area) => A.serviceOptions(area === 'lack' ? 'lack' : 'pflege');
     const serviceBox = el('div');
     const renderServices = () => {
       const area = A.formData(form).area || d.area;
       if (!area) { serviceBox.replaceChildren(); return; }
-      const pre = area === 'lack' ? ['lack'] : (d.services || (d.service ? [d.service] : [])).filter((s) => s !== 'lack');
+      const had = d.services || (d.service ? [d.service] : []);
+      const pre = area === 'lack' ? ['lack', ...had.filter((s) => s !== 'lack' && A.serviceArea(s) === 'lack')] : had.filter((s) => A.serviceArea(s) !== 'lack');
+      const opts = services(area);
       serviceBox.replaceChildren(area === 'lack'
-        ? A.checks('services', services(area), pre, 'Welche Leistung möchtest du?')
-        : A.checks('services', services(area), pre, 'Welche Leistungen möchtest du?', '(mehrere möglich)'));
+        ? A.checks('services', opts, pre, 'Welche Leistung möchtest du?', Object.keys(opts).length > 1 ? '(Zusatzleistungen möglich)' : undefined)
+        : A.checks('services', opts, pre, 'Welche Leistungen möchtest du?', '(mehrere möglich)'));
     };
     const paintBox = el('div', { class: 'stack' },
       A.alert('warn', el('b', {}, 'Wichtig: '), 'Lackaufbereitung durch Polieren ist etwas anderes als eine Reparatur mit Lackierarbeiten. Ob eine Reparatur mobil möglich ist, bestätigt erst der Fachbetrieb in seinem Angebot. Anhand von Fotos gibt es keine automatische Reparatur- oder Preiszusage.'),

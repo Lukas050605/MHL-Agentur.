@@ -117,6 +117,25 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
   };
   const profileComplete = (c) => !!(c.name && c.contact_person && c.street && c.plz && c.city && c.email && c.phone && (c.mobile || c.workshop) && JSON.parse(c.services).length);
 
+  // ================= Leistungen: Standard + eigene Kategorien =================
+  const customRows = () => db.prepare('SELECT * FROM custom_services ORDER BY label COLLATE NOCASE').all();
+  // alle Bezeichnungen (auch ausgeblendete, damit alte Anfragen lesbar bleiben)
+  const allServices = () => { const o = { ...C.SERVICES }; for (const r of customRows()) o[r.key] = r.label; return o; };
+  // wählbar: Standard + nicht ausgeblendete eigene
+  const selectableServices = () => { const o = { ...C.SERVICES }; for (const r of customRows()) if (!r.hidden) o[r.key] = r.label; return o; };
+  const lackKeys = () => new Set(['lack', ...customRows().filter((r) => r.area === 'lack').map((r) => r.key)]);
+  const normLabel = (t) => t.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '');
+  const detailsOf = (c) => { try { const d = JSON.parse(c.service_details || '{}'); return d && typeof d === 'object' && !Array.isArray(d) ? d : {}; } catch { return {}; } };
+  // Leistungsliste eines Betriebs prüfen: wählbar oder schon vorhanden (falls die Verwaltung eine Kategorie inzwischen ausgeblendet hat)
+  const checkProviderServices = (list, current = []) => {
+    const sel = selectableServices();
+    const services = Array.isArray(list) ? [...new Set(list)] : [];
+    services.forEach((x) => { if (!(typeof x === 'string' && (Object.prototype.hasOwnProperty.call(sel, x) || current.includes(x)))) throw bad('Leistung: bitte auswählen'); });
+    if (!services.length) throw bad('Bitte mindestens eine Leistung auswählen');
+    if (services.length > 40) throw bad('Leistungen: höchstens 40');
+    return services;
+  };
+
   // ================= Auth =================
   app.post('/api/auth/register', h((req, res) => {
     throttle('reg:' + req.ip);
@@ -144,9 +163,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     // Dienstleister-Anmeldeformular: Angaben für Auftritt und Suche gleich mit speichern
     let pc = null;
     if (chosen && role === 'betrieb' && truthy(b.provider_form)) {
-      const services = Array.isArray(b.services) ? [...new Set(b.services)] : [];
-      services.forEach((x) => oneOf(x, C.SERVICES, 'Leistung'));
-      if (!services.length) throw bad('Bitte mindestens eine Leistung auswählen');
+      const services = checkProviderServices(b.services);
       const mobile = truthy(b.mobile), workshop = truthy(b.workshop);
       if (!mobile && !workshop) throw bad('Bitte angeben: mobil, mit Halle/Werkstatt oder beides');
       const plz = plzOf(b.plz); const g = geo(plz);
@@ -207,7 +224,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
   }));
 
   app.get('/api/meta', h(() => ({
-    areas: C.AREAS, services: C.SERVICES, locations: C.LOCATIONS, vehicleTypes: C.VEHICLE_TYPES, timeframes: C.TIMEFRAMES,
+    areas: C.AREAS, services: allServices(), customServices: customRows().map((r) => ({ key: r.key, label: r.label, area: r.area, hidden: !!r.hidden })), locations: C.LOCATIONS, vehicleTypes: C.VEHICLE_TYPES, timeframes: C.TIMEFRAMES,
     damageTypes: C.DAMAGE_TYPES, damageSizes: C.DAMAGE_SIZES, parts: C.PARTS, tristate: C.TRISTATE,
     requestStatus: C.REQUEST_STATUS, commissionStatus: C.COMMISSION_STATUS,
     providerTypes: C.PROVIDER_TYPES, strengths: C.STRENGTHS,
@@ -230,10 +247,16 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     let list = Array.isArray(b.services) ? b.services : (b.service ? [b.service] : []);
     list = [...new Set(list)];
     if (!list.length) throw bad('Leistung: bitte mindestens eine auswählen');
-    if (list.length > 11) throw bad('Leistung: zu viele ausgewählt');
-    list.forEach((s) => oneOf(s, C.SERVICES, 'Leistung'));
-    if (area === 'lack' && (list.length !== 1 || list[0] !== 'lack')) throw bad('Im Bereich Lackschäden bitte die Leistung „Lackschäden und Smart Repair“ wählen');
-    if (area !== 'lack' && list.includes('lack')) throw bad('Lackschäden bitte im Bereich „Lackschäden & Smart Repair“ anfragen');
+    if (list.length > 20) throw bad('Leistung: zu viele ausgewählt');
+    const selectable = selectableServices();
+    list.forEach((s) => oneOf(s, selectable, 'Leistung'));
+    const paintKeys = lackKeys();
+    if (area === 'lack') {
+      if (!list.every((x) => paintKeys.has(x))) throw bad('Im Bereich Lackschäden bitte nur Lack-Leistungen wählen');
+      // „Lackschäden und Smart Repair“ ist immer die Hauptleistung, eigene Lack-Kategorien kommen dazu
+      list = ['lack', ...list.filter((x) => x !== 'lack')];
+    }
+    if (area !== 'lack' && list.some((x) => paintKeys.has(x))) throw bad('Lackschäden bitte im Bereich „Lackschäden & Smart Repair“ anfragen');
     const service = list[0];
     const location_pref = oneOf(b.location_pref, C.LOCATIONS, 'Ausführungsort');
     const customer_type = oneOf(b.customer_type, { privat: 1, flotte: 1 }, 'Kundenart');
@@ -391,7 +414,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     const examples = pf.gallery.map((f) => f.id);
     return {
       provider_type: c.provider_type, logo: pf.logo, gallery: pf.gallery, before_after: pf.before_after, videos: safeVideos(c), rating: ratingOf(c.id),
-      id: c.id, name: c.name, city: c.city, plz_area: c.plz ? c.plz.slice(0, 3) + 'xx' : '', services: JSON.parse(c.services),
+      id: c.id, name: c.name, city: c.city, plz_area: c.plz ? c.plz.slice(0, 3) + 'xx' : '', services: JSON.parse(c.services), service_details: detailsOf(c),
       mobile: !!c.mobile, mobile_radius_km: c.mobile_radius_km, workshop: !!c.workshop, description: c.description,
       vat_mode: c.vat_mode,
       self_declared: { insurance: c.self_insurance, trade: c.self_trade },
@@ -484,7 +507,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     const locs = String(q.loc || '').split(',').filter((x) => ['mobil', 'betrieb'].includes(x));
     if (locs.length === 1) { where.push("(r.location_pref = ? OR r.location_pref = 'beides')"); args.push(locs[0]); }
     if (q.lack === '1') where.push("r.service = 'lack'");
-    if (q.service && C.SERVICES[q.service]) { where.push('(r.service = ? OR r.services LIKE ?)'); args.push(q.service, `%"${q.service}"%`); }
+    if (q.service && Object.prototype.hasOwnProperty.call(allServices(), q.service)) { where.push('(r.service = ? OR r.services LIKE ?)'); args.push(q.service, `%"${q.service}"%`); }
     if (q.customer_type && ['privat', 'flotte'].includes(q.customer_type)) { where.push('r.customer_type = ?'); args.push(q.customer_type); }
     if (q.recurrence && ['einmalig', 'regelmaessig'].includes(q.recurrence)) { where.push('r.recurrence = ?'); args.push(q.recurrence); }
     if (q.budget_min) { try { const v = parseEuroToCents(String(q.budget_min)); where.push('r.budget_cents >= ?'); args.push(v); } catch { throw bad('Budget ab: ungültiger Betrag'); } }
@@ -568,20 +591,71 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     return { jobs: rows.map((r) => ({ ...publicRequest(r, origin), bookmarked: true })) };
   }));
 
+  // ================= Meine Leistungen (Dienstleister gestaltet seinen Bereich selbst) =================
+  app.get('/api/my/services', need('betrieb'), h((req) => {
+    const c = requireCompany(req);
+    return { services: JSON.parse(c.services), details: detailsOf(c), mine: customRows().filter((r) => r.created_by === req.user.id).length, limit: 10 };
+  }));
+
+  app.put('/api/my/services', need('betrieb'), h((req) => {
+    const c = requireCompany(req);
+    const items = Array.isArray((req.body || {}).items) ? req.body.items : [];
+    const services = checkProviderServices(items.map((i) => i && i.key), JSON.parse(c.services));
+    const details = {};
+    for (const it of items) {
+      if (!services.includes(it.key) || details[it.key]) continue;
+      const desc = str(it.desc ?? '', 'Beschreibung', { max: 200, required: false });
+      let price_cents = null;
+      if (it.price !== undefined && it.price !== null && String(it.price).trim() !== '') {
+        const n = Number(String(it.price).trim().replace(/\./g, '').replace(',', '.'));
+        if (!Number.isFinite(n) || n < 0 || n > 100000) throw bad('„ab“-Preis: bitte einen Betrag zwischen 0 und 100.000 € angeben');
+        price_cents = Math.round(n * 100);
+      }
+      if (desc || price_cents !== null) details[it.key] = { desc, price_cents };
+    }
+    db.prepare("UPDATE companies SET services = ?, service_details = ?, updated_at = datetime('now') WHERE id = ?").run(JSON.stringify(services), JSON.stringify(details), c.id);
+    audit(req.user.id, 'update_services', 'company', c.id);
+    return { ok: true };
+  }));
+
+  // Eigene Kategorie anlegen: sofort für alle wählbar. Gleiche Bezeichnung = gleiche Kategorie (keine Doppelungen).
+  app.post('/api/services/custom', need('betrieb'), h((req) => {
+    requireCompany(req);
+    const b = req.body || {};
+    let label = str(b.label, 'Name der Leistung', { min: 3, max: 40 }).replace(/\s+/g, ' ');
+    if (!/^[\p{L}\p{N} &+\-/().,]+$/u.test(label) || /https?:|www\./i.test(label)) throw bad('Name der Leistung: bitte nur Buchstaben, Zahlen und einfache Zeichen verwenden');
+    label = label.charAt(0).toUpperCase() + label.slice(1);
+    const area = oneOf(b.area, { pflege: 1, lack: 1 }, 'Bereich');
+    const norm = normLabel(label);
+    if (norm.length < 3) throw bad('Name der Leistung ist zu kurz');
+    const std = Object.entries(C.SERVICES).find(([, v]) => normLabel(v) === norm);
+    if (std) return { key: std[0], label: std[1], area: std[0] === 'lack' ? 'lack' : 'pflege', existed: true };
+    const ex = db.prepare('SELECT * FROM custom_services WHERE norm = ?').get(norm);
+    if (ex) {
+      if (ex.hidden) throw bad('Diese Leistung wurde von der Verwaltung entfernt und kann nicht neu angelegt werden');
+      return { key: ex.key, label: ex.label, area: ex.area, existed: true };
+    }
+    const mine = db.prepare('SELECT COUNT(*) AS n FROM custom_services WHERE created_by = ?').get(req.user.id).n;
+    if (mine >= 10) throw bad('Du hast schon 10 eigene Leistungen angelegt. Für weitere melde dich bitte bei der Agentur.');
+    const key = 'eigen_' + crypto.randomBytes(5).toString('hex');
+    db.prepare('INSERT INTO custom_services (key, label, norm, area, created_by) VALUES (?,?,?,?,?)').run(key, label, norm, area, req.user.id);
+    audit(req.user.id, 'create', 'custom_service', null, label);
+    return { key, label, area, existed: false };
+  }));
+
   // ================= Unternehmensprofil =================
   app.get('/api/my/company', need('betrieb'), h((req) => {
     const c = requireCompany(req);
     const files = db.prepare("SELECT id, purpose, label, mime, created_at FROM files WHERE company_id = ? AND purpose IN ('work_example','proof') ORDER BY created_at").all(c.id);
     const ver = db.prepare('SELECT id, kind, note, checked_at, valid_until, revoked_at FROM verifications WHERE company_id = ? ORDER BY checked_at').all(c.id);
-    return { company: { ...c, services: JSON.parse(c.services), mobile: !!c.mobile, workshop: !!c.workshop }, files, verifications: ver, complete: profileComplete(c) };
+    return { company: { ...c, services: JSON.parse(c.services), service_details: detailsOf(c), mobile: !!c.mobile, workshop: !!c.workshop }, files, verifications: ver, complete: profileComplete(c) };
   }));
 
   app.put('/api/my/company', need('betrieb'), h((req) => {
     const c = requireCompany(req);
     const b = req.body || {};
-    const services = Array.isArray(b.services) ? [...new Set(b.services)] : [];
-    services.forEach((s) => oneOf(s, C.SERVICES, 'Leistung'));
-    if (!services.length) throw bad('Bitte mindestens eine Leistung auswählen');
+    // Leistungen werden unter „Meine Leistungen“ gepflegt; ohne Angabe bleiben sie unverändert
+    const services = b.services === undefined ? JSON.parse(c.services) : checkProviderServices(b.services, JSON.parse(c.services));
     const mobile = truthy(b.mobile), workshop = truthy(b.workshop);
     if (!mobile && !workshop) throw bad('Bitte angeben: mobil, mit Halle/Werkstatt oder beides');
     const plz = plzOf(b.plz);
@@ -1482,6 +1556,27 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
       db.prepare("UPDATE subscriptions SET status = 'beendet', ended_at = datetime('now') WHERE id = ?").run(sub.id);
     }
     audit(req.user.id, 'subscription_' + action, 'user', u.id, String(b.plan_key || ''));
+    return { ok: true };
+  }));
+  admin.get('/custom-services', h(() => {
+    const companies = db.prepare('SELECT services FROM companies').all().map((c) => { try { return JSON.parse(c.services); } catch { return []; } });
+    return { services: db.prepare('SELECT cs.*, u.email AS creator_email, u.name AS creator_name FROM custom_services cs LEFT JOIN users u ON u.id = cs.created_by ORDER BY cs.id DESC').all()
+      .map((r) => ({ ...r, hidden: !!r.hidden, used_by: companies.filter((l) => l.includes(r.key)).length })) };
+  }));
+  admin.post('/custom-services/:key', h((req) => {
+    const r = db.prepare('SELECT * FROM custom_services WHERE key = ?').get(String(req.params.key));
+    if (!r) throw new HttpError(404, 'Leistung nicht gefunden');
+    const b = req.body || {};
+    if (b.label !== undefined) {
+      const label = str(b.label, 'Bezeichnung', { min: 3, max: 40 }).replace(/\s+/g, ' ');
+      const norm = normLabel(label);
+      const clash = db.prepare('SELECT 1 FROM custom_services WHERE norm = ? AND key <> ?').get(norm, r.key) || Object.values(C.SERVICES).some((v) => normLabel(v) === norm);
+      if (clash) throw new HttpError(409, 'Diese Bezeichnung gibt es schon');
+      db.prepare('UPDATE custom_services SET label = ?, norm = ? WHERE key = ?').run(label, norm, r.key);
+    }
+    if (b.area !== undefined) db.prepare('UPDATE custom_services SET area = ? WHERE key = ?').run(oneOf(b.area, { pflege: 1, lack: 1 }, 'Bereich'), r.key);
+    if (b.hidden !== undefined) db.prepare('UPDATE custom_services SET hidden = ? WHERE key = ?').run(truthy(b.hidden) ? 1 : 0, r.key);
+    audit(req.user.id, 'update', 'custom_service', r.id, JSON.stringify(b).slice(0, 200));
     return { ok: true };
   }));
   admin.get('/audit', h(() => ({ audit: db.prepare('SELECT a.*, u.email FROM audit a LEFT JOIN users u ON u.id = a.user_id ORDER BY a.id DESC LIMIT 300').all() })));

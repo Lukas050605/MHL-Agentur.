@@ -358,6 +358,20 @@ function openDb(dataDir) {
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS subscriptions_one_active ON subscriptions(user_id) WHERE status = 'aktiv'");
   ins.run('partner_tiers', JSON.stringify([{ min: 1, pct: 10 }, { min: 3, pct: 25 }, { min: 5, pct: 50 }, { min: 10, pct: 100 }]));
 
+  // Eigene Leistungs-Kategorien, die Dienstleister anlegen (sofort für alle sichtbar; Verwaltung kann umbenennen/ausblenden)
+  db.exec(`CREATE TABLE IF NOT EXISTS custom_services (
+    id INTEGER PRIMARY KEY,
+    key TEXT NOT NULL UNIQUE,
+    label TEXT NOT NULL,
+    norm TEXT NOT NULL UNIQUE,
+    area TEXT NOT NULL CHECK (area IN ('pflege','lack')),
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    hidden INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`);
+  // Je Leistung eigene Kurzbeschreibung und „ab“-Preis des Dienstleisters; Reihenfolge = Reihenfolge in companies.services
+  addCol('companies', 'service_details', "TEXT NOT NULL DEFAULT '{}'");
+
   db.tx = (fn) => {
     db.exec('BEGIN IMMEDIATE');
     try { const r = fn(); db.exec('COMMIT'); return r; }
