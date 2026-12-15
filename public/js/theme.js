@@ -11,6 +11,15 @@
   };
   apply(get() || sys());
   if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { if (!get()) apply(sys()); });
+  // 3D-Effekte der Teamkarten (Neigen, Umdrehen): an/aus, im Browser gespeichert. Bei „Bewegung reduzieren“ standardmäßig aus.
+  const FX = 'mhl_3d';
+  const fxGet = () => { try { return localStorage.getItem(FX); } catch { return null; } };
+  const reducedM = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  document.documentElement.dataset.fx = fxGet() || (reducedM() ? 'off' : 'on');
+  window.MHLfx = {
+    on: () => document.documentElement.dataset.fx === 'on',
+    toggle() { const n = this.on() ? 'off' : 'on'; document.documentElement.dataset.fx = n; try { localStorage.setItem(FX, n); } catch { /* egal */ } return n === 'on'; },
+  };
   window.MHLTheme = {
     current: () => document.documentElement.dataset.theme,
     toggle() {

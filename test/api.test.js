@@ -824,6 +824,15 @@ test('Mitarbeiter: anlegen, Autos zuteilen, Kunde sieht Vornamen und bewertet de
   assert.deepEqual(k.rating, { avg: 5, count: 1 });
   assert.equal(k.done, 1);
   assert.equal(k.orders.length, 0);
+  // Tab „Bewertung“: Einzelbewertungen je Mitarbeiter, nur für den eigenen Betrieb
+  const er = (await betrieb.get('/api/my/employee-reviews')).body.reviews;
+  assert.equal(er.length, 1);
+  assert.equal(er[0].employee_id, kevin);
+  assert.equal(er[0].employee_stars, 5);
+  assert.equal(er[0].vehicle, 'VW Touran');
+  assert.ok(!JSON.stringify(er).includes('Geheimstraße'));
+  assert.equal((await fremd.get('/api/my/employee-reviews')).body.reviews.length, 0);
+  assert.equal((await kunde.get('/api/my/employee-reviews')).status, 403);
 
   // öffentliches Profil: Team erst nach Freigabe, nur Vorname, Rolle, Sterne – kein Telefon, kein Nachname
   const cid = (await betrieb.get('/api/my/company')).body.company.id;

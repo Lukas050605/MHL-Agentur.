@@ -1551,6 +1551,16 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     audit(req.user.id, history ? 'deactivate' : 'delete', 'employee', e.id);
     return { ok: true, archived: !!history };
   }));
+  // Einzelne Mitarbeiter-Bewertungen für den Betrieb (Tab „Bewertung“): neueste zuerst, ohne Kundendaten
+  app.get('/api/my/employee-reviews', need('betrieb'), h((req) => {
+    const c = requireCompany(req);
+    const rows = db.prepare(`SELECT rv.employee_id, rv.employee_stars, rv.stars, rv.strengths, rv.comment, rv.created_at, rv.order_id, r.service, r.services, r.vehicle_make, r.vehicle_model
+      FROM reviews rv JOIN orders o ON o.id = rv.order_id JOIN requests r ON r.id = o.request_id
+      WHERE rv.company_id = ? AND rv.hidden = 0 AND rv.employee_id IS NOT NULL AND rv.employee_stars IS NOT NULL ORDER BY rv.id DESC LIMIT 300`).all(c.id);
+    return { reviews: rows.map((x) => ({ employee_id: x.employee_id, employee_stars: x.employee_stars, stars: x.stars, strengths: JSON.parse(x.strengths || '[]'), comment: x.comment, created_at: x.created_at,
+      order_id: x.order_id, vehicle: `${x.vehicle_make} ${x.vehicle_model}`.trim(), services: servicesOf(x) })) };
+  }));
+
   // Foto eines Mitarbeiters hochladen (ersetzt ein altes) oder entfernen
   const dropEmpPhoto = (e) => {
     if (!e.photo_file_id) return;

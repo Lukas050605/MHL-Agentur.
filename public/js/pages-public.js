@@ -315,9 +315,9 @@
   A.teamBlock = (c) => {
     const team = c.team_public || [];
     if (!team.length || !A.teamCard) return null;
-    return el('section', { class: 'card stack' }, el('h2', {}, 'Unser Team'),
+    return el('section', { class: 'card stack tk-page' }, A.slashTitle ? A.slashTitle('h2', 'Unser Team') : el('h2', {}, 'Unser Team'),
       el('p', { class: 'small muted' }, 'Sterne vergeben Kunden nach bestätigten Aufträgen für die Arbeit des jeweiligen Mitarbeiters. Ein Abo hat darauf keinen Einfluss.'),
-      el('div', { class: 'tk-grid public' }, team.map((m) => A.teamCard(m))));
+      el('div', { class: 'tk-grid public' }, team.map((m, i) => { const c = A.teamCard(m); c.style.setProperty('--i', String(i)); return c; })));
   };
 
   A.route('/firma/:id', async ({ id }) => {

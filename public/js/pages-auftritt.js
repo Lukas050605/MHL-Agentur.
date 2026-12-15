@@ -344,6 +344,6 @@
       try { await A.post(`/api/orders/${d.order.id}/review`, { stars: Number(f.stars), employee_stars: f.employee_stars ? Number(f.employee_stars) : undefined, strengths: f.strengths || [], comment: f.comment }); A.toast('Danke für deine Bewertung!'); A.render(); }
       catch (e) { msg.replaceChildren(A.alert('err', e.message)); }
     });
-    return el('section', { class: 'card rv-card' }, el('h2', { class: 'rv-title' }, 'Auftrag bewerten'), el('div', { class: 'rv-grid' }, summary, form));
+    return el('section', { class: 'card rv-card' }, (A.slashTitle ? A.slashTitle('h2', 'Auftrag bewerten') : el('h2', {}, 'Auftrag bewerten')), el('div', { class: 'rv-grid' }, summary, form));
   };
 })();
