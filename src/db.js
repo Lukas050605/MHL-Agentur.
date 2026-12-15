@@ -403,6 +403,8 @@ function openDb(dataDir) {
   // Wunsch-Mitarbeiter des Kunden; Kalendereinträge (z. B. Urlaub) je Mitarbeiter
   addCol('orders', 'wish_employee_id', 'INTEGER REFERENCES employees(id) ON DELETE SET NULL');
   addCol('calendar_entries', 'employee_id', 'INTEGER REFERENCES employees(id) ON DELETE SET NULL');
+  // Mitarbeiter im öffentlichen Profil zeigen (Vorname, Rolle, Sterne) – Standard aus, Inhaber schaltet je Mitarbeiter ein
+  addCol('employees', 'show_in_profile', 'INTEGER NOT NULL DEFAULT 0');
 
   // Team-Zugänge: weitere Logins für einen Dienstleister (Verwalter, Büro, Mitarbeiter)
   db.exec(`CREATE TABLE IF NOT EXISTS company_members (

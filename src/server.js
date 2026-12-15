@@ -518,6 +518,9 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
       // Team für den Wunsch-Mitarbeiter: nur Vorname, Rolle und Bewertung
       team: db.prepare('SELECT id, name, role_title FROM employees WHERE company_id = ? AND active = 1 ORDER BY name COLLATE NOCASE').all(c.id)
         .map((e) => ({ id: e.id, name: String(e.name).trim().split(/\s+/)[0], role_title: e.role_title, rating: empRating(e.id) })),
+      // Team im öffentlichen Profil: nur Mitarbeiter, die der Inhaber freigegeben hat
+      team_public: db.prepare('SELECT id, name, role_title, color FROM employees WHERE company_id = ? AND active = 1 AND show_in_profile = 1 ORDER BY name COLLATE NOCASE').all(c.id)
+        .map((e) => ({ id: e.id, name: String(e.name).trim().split(/\s+/)[0], role_title: e.role_title, color: /^#[0-9A-Fa-f]{6}$/.test(e.color || '') ? e.color : '', rating: empRating(e.id) })),
     };
   }
 
@@ -1497,7 +1500,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     const done = db.prepare(`SELECT employee_id, COUNT(*) AS n FROM orders WHERE company_id = ? AND employee_id IS NOT NULL AND status IN ('bestaetigt','abgeschlossen') GROUP BY employee_id`).all(c.id);
     const emps = db.prepare('SELECT * FROM employees WHERE company_id = ? ORDER BY active DESC, name COLLATE NOCASE').all(c.id);
     return {
-      employees: emps.map((e) => ({ id: e.id, name: e.name, role_title: e.role_title, phone: e.phone, color: e.color, active: !!e.active,
+      employees: emps.map((e) => ({ id: e.id, name: e.name, role_title: e.role_title, phone: e.phone, color: e.color, active: !!e.active, show_in_profile: !!e.show_in_profile,
         rating: empRating(e.id), done: done.find((d) => d.employee_id === e.id)?.n || 0,
         orders: orders.filter((o) => o.employee_id === e.id).map(teamOrder) })),
       unassigned: orders.filter((o) => !o.employee_id).map(teamOrder),
@@ -1508,7 +1511,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     const v = empInput(req.body || {});
     const n = db.prepare('SELECT COUNT(*) AS n FROM employees WHERE company_id = ?').get(c.id).n;
     if (n >= 50) throw bad('Höchstens 50 Mitarbeiter');
-    const r = db.prepare('INSERT INTO employees (company_id, name, role_title, phone, color) VALUES (?,?,?,?,?)').run(c.id, v.name, v.role_title, v.phone, COLORS[n % COLORS.length]);
+    const r = db.prepare('INSERT INTO employees (company_id, name, role_title, phone, color, show_in_profile) VALUES (?,?,?,?,?,?)').run(c.id, v.name, v.role_title, v.phone, COLORS[n % COLORS.length], truthy((req.body || {}).show_in_profile) ? 1 : 0);
     audit(req.user.id, 'create', 'employee', Number(r.lastInsertRowid));
     return { id: Number(r.lastInsertRowid) };
   }));
@@ -1518,7 +1521,8 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     const b = req.body || {};
     const v = empInput({ name: b.name ?? e.name, role_title: b.role_title ?? e.role_title, phone: b.phone ?? e.phone });
     const active = b.active === undefined ? e.active : (truthy(b.active) ? 1 : 0);
-    db.prepare('UPDATE employees SET name = ?, role_title = ?, phone = ?, active = ? WHERE id = ?').run(v.name, v.role_title, v.phone, active, e.id);
+    const show = b.show_in_profile === undefined ? e.show_in_profile : (truthy(b.show_in_profile) ? 1 : 0);
+    db.prepare('UPDATE employees SET name = ?, role_title = ?, phone = ?, active = ?, show_in_profile = ? WHERE id = ?').run(v.name, v.role_title, v.phone, active, show, e.id);
     if (!active) db.prepare(`UPDATE orders SET employee_id = NULL WHERE employee_id = ? AND status IN ${ACTIVE_ORDER}`).run(e.id);
     audit(req.user.id, 'update', 'employee', e.id);
     return { ok: true };

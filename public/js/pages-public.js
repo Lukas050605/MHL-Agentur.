@@ -311,6 +311,23 @@
       ? el('div', { class: 'chips' }, c.verified.map((v) => el('span', { class: 'chip green' }, `✓ Geprüft durch die Agentur: ${{ gewerbe: 'Gewerbenachweis', versicherung: 'Versicherungsnachweis', sonstiges: 'Nachweis' }[v.kind]} (${A.date(v.checked_at)})`)))
       : el('p', { class: 'small muted' }, 'Noch keine Nachweise durch die Agentur geprüft.'));
 
+  // Öffentliches Team: nur freigegebene Mitarbeiter, Vorname + Rolle + Sterne (Anzahl immer dabei)
+  A.teamBlock = (c) => {
+    const team = c.team_public || [];
+    if (!team.length) return null;
+    return el('section', { class: 'card stack' }, el('h2', {}, 'Unser Team'),
+      el('p', { class: 'small muted' }, 'Sterne vergeben Kunden nach bestätigten Aufträgen für die Arbeit des jeweiligen Mitarbeiters.'),
+      el('ul', { class: 'team-public' }, team.map((m) => {
+        const av = el('span', { class: 'tm-avatar', 'aria-hidden': 'true' }, A.initials(m.name));
+        if (m.color) av.style.background = m.color;
+        return el('li', { class: 'team-member' }, av,
+          el('div', { class: 'stack tight' }, el('b', {}, m.name), m.role_title ? el('span', { class: 'small muted' }, m.role_title) : null,
+            m.rating && m.rating.count
+              ? el('span', { class: 'rating small' }, A.stars(m.rating.avg), el('b', {}, String(m.rating.avg).replace('.', ',')), el('span', { class: 'muted' }, `(${m.rating.count})`))
+              : el('span', { class: 'small muted' }, 'Noch keine Bewertung')));
+      })));
+  };
+
   A.route('/firma/:id', async ({ id }) => {
     const [{ company: c }, { reviews }] = await Promise.all([A.get('/api/companies/' + encodeURIComponent(id)), A.get('/api/companies/' + encodeURIComponent(id) + '/reviews')]);
     const own = A.me && A.company && A.company.id === c.id;
@@ -322,6 +339,7 @@
       el('div', { class: 'card stack' }, el('h2', {}, 'Leistungen & Einsatzgebiet'), A.serviceDetailList(c),
         el('p', { class: 'small muted' }, [c.mobile ? `Mobil im Umkreis von ${c.mobile_radius_km || '?'} km um ${c.city} (PLZ ${c.plz_area})` : null, c.workshop ? 'Arbeiten in der eigenen Halle/Werkstatt' : null].filter(Boolean).join(' · '))),
       ...A.portfolioBlocks(c),
+      A.teamBlock(c),
       el('section', { class: 'card stack' }, el('h2', {}, 'Kundenbewertungen'), A.ratingLine(c.rating, true), A.reviewList(reviews)),
       A.companyBadges(c),
       el('div', { class: 'card stack' }, el('h3', {}, 'Selbstauskunft des Betriebs'), el('p', { class: 'small muted' }, 'Diese Angaben wurden vom Betrieb selbst gemacht und von der Agentur nicht geprüft, sofern oben kein Prüfvermerk steht.'),

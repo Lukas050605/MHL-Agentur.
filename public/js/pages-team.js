@@ -17,17 +17,20 @@
     const name = A.input('emp_name', e ? e.name : '', { maxlength: 80, placeholder: 'z. B. Kevin Schmidt', autocomplete: 'off' });
     const role = A.input('emp_role', e ? e.role_title : '', { maxlength: 60, placeholder: 'z. B. Aufbereiter, Lackierer, Azubi' });
     const phone = A.input('emp_phone', e ? e.phone : '', { type: 'tel', maxlength: 40, placeholder: 'optional, nur für dich sichtbar' });
+    const showBox = A.checkbox('emp_show', 'Im öffentlichen Profil zeigen', e ? !!e.show_in_profile : false);
+    const show = showBox.querySelector('input');
     const m = el('div');
     const save = async () => {
       try {
-        const body = { name: name.value, role_title: role.value, phone: phone.value };
+        const body = { name: name.value, role_title: role.value, phone: phone.value, show_in_profile: show.checked };
         if (e) await A.api('PUT', '/api/my/employees/' + e.id, body); else await A.post('/api/my/employees', body);
         d.close(); A.toast(e ? 'Gespeichert' : 'Mitarbeiter hinzugefügt'); A.render();
       } catch (er) { m.replaceChildren(A.alert('err', er.message)); }
     };
     const d = A.dialog(e ? 'Mitarbeiter bearbeiten' : 'Mitarbeiter hinzufügen', [
       A.field('Name', name, 'Kunden sehen nur den Vornamen, wenn du den Mitarbeiter einem Auftrag zuteilst.'),
-      A.field('Aufgabe / Rolle (optional)', role), A.field('Telefon (optional)', phone), m,
+      A.field('Aufgabe / Rolle (optional)', role), A.field('Telefon (optional)', phone),
+      el('div', { class: 'stack tight' }, showBox, el('p', { class: 'small muted' }, 'Kunden sehen dann auf deiner Profilseite Vorname, Rolle und Sterne. Schalte das nur ein, wenn der Mitarbeiter einverstanden ist.')), m,
       el('div', { class: 'row' }, el('button', { class: 'btn primary', type: 'button', onclick: save }, e ? 'Speichern' : 'Hinzufügen'),
         el('button', { class: 'btn ghost', type: 'button', onclick: () => d.close() }, 'Abbrechen'))]);
     [name, role, phone].forEach((i) => i.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); save(); } }));
@@ -62,7 +65,13 @@
       el('div', { class: 'row between tm-head' },
         el('div', { class: 'row' },
           (() => { const a = el('span', { class: 'tm-avatar', 'aria-hidden': 'true' }, A.initials(e.name)); if (/^#[0-9A-Fa-f]{6}$/.test(e.color || '')) a.style.background = e.color; return a; })(),
-          el('div', { class: 'stack tight' }, el('h3', {}, e.name), el('span', { class: 'small muted' }, [e.role_title, e.phone].filter(Boolean).join(' · ') || 'Mitarbeiter'), empRating(e.rating))),
+          el('div', { class: 'stack tight' }, el('h3', {}, e.name), el('span', { class: 'small muted' }, [e.role_title, e.phone].filter(Boolean).join(' · ') || 'Mitarbeiter'), empRating(e.rating),
+            el('button', { class: 'tm-vis' + (e.show_in_profile ? ' on' : ''), type: 'button', 'aria-pressed': String(!!e.show_in_profile),
+              title: e.show_in_profile ? 'Kunden sehen diesen Mitarbeiter in deinem Profil. Tippen zum Ausblenden.' : 'Nicht im Profil sichtbar. Tippen zum Einblenden.',
+              onclick: async () => {
+                if (!e.show_in_profile && !confirm(`${e.name} im öffentlichen Profil zeigen? Kunden sehen dann Vorname, Rolle und Sterne. Bitte nur mit Einverständnis des Mitarbeiters.`)) return;
+                try { await A.api('PUT', '/api/my/employees/' + e.id, { show_in_profile: !e.show_in_profile }); A.toast(e.show_in_profile ? 'Im Profil ausgeblendet' : 'Im Profil sichtbar'); A.render(); } catch (er) { A.toast(er.message); }
+              } }, e.show_in_profile ? '👁 Im Profil sichtbar' : '🚫 Nicht im Profil'))),
         el('div', { class: 'row' },
           el('button', { class: 'btn ghost sm', type: 'button', onclick: () => empDialog(e) }, 'Bearbeiten'),
           el('button', { class: 'btn ghost sm', type: 'button', 'aria-label': 'Entfernen', title: 'Entfernen', onclick: async () => {

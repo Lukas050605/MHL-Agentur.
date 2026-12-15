@@ -824,12 +824,33 @@ test('Mitarbeiter: anlegen, Autos zuteilen, Kunde sieht Vornamen und bewertet de
   assert.equal(k.done, 1);
   assert.equal(k.orders.length, 0);
 
+  // öffentliches Profil: Team erst nach Freigabe, nur Vorname, Rolle, Sterne – kein Telefon, kein Nachname
+  const cid = (await betrieb.get('/api/my/company')).body.company.id;
+  assert.equal(k.show_in_profile, false);
+  assert.deepEqual((await client().get('/api/companies/' + cid)).body.company.team_public, []);
+  assert.equal((await fremd.put('/api/my/employees/' + kevin, { show_in_profile: true })).status, 404);
+  assert.equal((await betrieb.put('/api/my/employees/' + kevin, { show_in_profile: true })).status, 200);
+  let pub = (await client().get('/api/companies/' + cid)).body.company.team_public;
+  assert.equal(pub.length, 1);
+  assert.equal(pub[0].name, 'Kevin');
+  assert.equal(pub[0].role_title, 'Aufbereiter');
+  assert.deepEqual(pub[0].rating, { avg: 5, count: 1 });
+  assert.ok(!JSON.stringify(pub).includes('0151') && !JSON.stringify(pub).includes('Schmidt'));
+  // Bearbeiten ohne das Feld lässt die Freigabe stehen; ausschalten nimmt ihn wieder raus
+  assert.equal((await betrieb.put('/api/my/employees/' + kevin, { role_title: 'Teamleiter' })).status, 200);
+  assert.equal((await client().get('/api/companies/' + cid)).body.company.team_public[0].role_title, 'Teamleiter');
+  assert.equal((await betrieb.put('/api/my/employees/' + kevin, { show_in_profile: false })).status, 200);
+  assert.deepEqual((await client().get('/api/companies/' + cid)).body.company.team_public, []);
+  await betrieb.put('/api/my/employees/' + kevin, { show_in_profile: true });
+
   // entfernen: mit Verlauf nur deaktiviert, ohne Verlauf gelöscht
   assert.equal((await betrieb.del('/api/my/employees/' + kevin)).body.archived, true);
   assert.equal((await betrieb.del('/api/my/employees/' + lena)).body.archived, false);
   team = (await betrieb.get('/api/my/employees')).body;
   assert.equal(team.employees.length, 1);
   assert.equal(team.employees[0].active, false);
+  // entfernte Mitarbeiter verschwinden aus dem öffentlichen Profil
+  assert.deepEqual((await client().get('/api/companies/' + cid)).body.company.team_public, []);
 });
 
 test('Neue Anfrage: passende Dienstleister bekommen eine Benachrichtigung, unpassende nicht', async () => {
