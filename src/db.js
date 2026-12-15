@@ -405,6 +405,8 @@ function openDb(dataDir) {
   addCol('calendar_entries', 'employee_id', 'INTEGER REFERENCES employees(id) ON DELETE SET NULL');
   // Mitarbeiter im öffentlichen Profil zeigen (Vorname, Rolle, Sterne) – Standard aus, Inhaber schaltet je Mitarbeiter ein
   addCol('employees', 'show_in_profile', 'INTEGER NOT NULL DEFAULT 0');
+  // Foto je Mitarbeiter (Datei in files, kind = 'mitarbeiter'; Zugriff nur nach Rechteprüfung)
+  addCol('employees', 'photo_file_id', 'TEXT');
 
   // Team-Zugänge: weitere Logins für einen Dienstleister (Verwalter, Büro, Mitarbeiter)
   db.exec(`CREATE TABLE IF NOT EXISTS company_members (

@@ -286,28 +286,64 @@
   });
 
   // ---------- Bewertung im Auftrag (Kunde) ----------
+  const starPick = (name, prefix, label) => el('fieldset', { class: 'star-input' }, el('legend', { class: 'sr' }, label),
+    [5, 4, 3, 2, 1].map((n) => [el('input', { type: 'radio', name, value: String(n), id: prefix + n }),
+      el('label', { for: prefix + n, title: n + (n === 1 ? ' Stern' : ' Sterne') }, '★', el('span', { class: 'sr' }, n + (n === 1 ? ' Stern' : ' Sterne')))]));
+  const okIcon = () => el('span', { class: 'rv-ok', 'aria-hidden': 'true' }, '✓');
+
   A.reviewBox = (d) => {
+    const emp = d.employee;
     if (d.review) return el('div', { class: 'card stack' }, el('h3', {}, 'Deine Bewertung'), A.reviewList([d.review]),
-      d.review.employee_stars && d.employee ? el('p', { class: 'small' }, `${d.employee.name}: `, A.stars(d.review.employee_stars), ` ${d.review.employee_stars} / 5`) : null);
+      d.review.employee_stars && emp ? el('div', { class: 'row rv-emp-done' }, A.empAvatar ? A.empAvatar(emp, 'sm') : null,
+        el('span', {}, `${emp.name}: `), A.stars(d.review.employee_stars), el('b', {}, ` ${d.review.employee_stars} / 5`)) : null);
     if (!d.can_review) return null;
     const m = A.meta, msg = el('div');
-    const form = el('form', { class: 'card stack', novalidate: true },
-      el('h3', {}, 'Wie zufrieden warst du?'),
-      el('p', { class: 'small muted' }, 'Deine Bewertung erscheint ohne deinen Namen im Profil des Betriebs. Sie hilft anderen Kunden bei der Wahl.'),
-      el('fieldset', { class: 'star-input' }, el('legend', {}, 'Sterne'),
-        [5, 4, 3, 2, 1].map((n) => [el('input', { type: 'radio', name: 'stars', value: String(n), id: 'star' + n }), el('label', { for: 'star' + n, title: n + ' Sterne' }, '★', el('span', { class: 'sr' }, n + (n === 1 ? ' Stern' : ' Sterne')))])),
-      d.employee ? el('fieldset', { class: 'star-input' }, el('legend', {}, `Wie war die Arbeit von ${d.employee.name}?`, el('span', { class: 'legend-hint' }, ' (optional)')),
-        [5, 4, 3, 2, 1].map((n) => [el('input', { type: 'radio', name: 'employee_stars', value: String(n), id: 'estar' + n }), el('label', { for: 'estar' + n, title: n + ' Sterne' }, '★', el('span', { class: 'sr' }, n + (n === 1 ? ' Stern' : ' Sterne')))])) : null,
-      A.checks('strengths', m.strengths, [], 'Was war besonders gut?', '(optional, mehrere möglich)'),
-      A.field('Kommentar (optional)', el('textarea', { name: 'comment', maxlength: 1000 }), 'Bitte keine Namen oder Kontaktdaten.'),
-      msg, el('button', { class: 'btn primary', type: 'submit' }, 'Bewertung abgeben'));
+    const r = d.request || {};
+
+    // Links: worum es geht und warum bewertet werden darf
+    const summary = el('aside', { class: 'rv-summary' },
+      el('div', { class: 'row between' }, el('h3', {}, 'Dein Auftrag'), el('span', { class: 'chip green' }, '● Abgeschlossen')),
+      el('div', { class: 'row rv-car' }, el('span', { class: 'rv-car-ic', 'aria-hidden': 'true' }, '🚗'),
+        el('div', {}, el('b', {}, r.vehicle || 'Fahrzeug'), el('br'), el('span', { class: 'small muted' }, A.serviceText(r)))),
+      emp ? el('p', { class: 'small rv-by' }, '👤 Betreut von ', el('b', {}, emp.name)) : null,
+      el('ul', { class: 'rv-checks small' },
+        el('li', {}, okIcon(), 'Durchführung beidseitig bestätigt'),
+        el('li', {}, okIcon(), 'Zahlung beidseitig bestätigt')),
+      el('p', { class: 'small muted' }, '🔒 Pro Auftrag ist eine Bewertung möglich.'));
+
+    // Stärken als antippbare Chips
+    const chips = el('fieldset', { class: 'rv-chips' }, el('legend', {}, 'Was lief besonders gut?', el('span', { class: 'legend-hint' }, ' (optional)')),
+      el('div', { class: 'chips' }, Object.entries(m.strengths).map(([k, v]) => el('label', { class: 'chip-check' },
+        el('input', { type: 'checkbox', name: 'strengths', value: k, 'data-multi': '1' }), el('span', {}, v)))));
+
+    // Eigene Sterne für den Mitarbeiter
+    let empBox = null;
+    if (emp) {
+      const clear = el('button', { class: 'link small', type: 'button', hidden: true }, 'Entfernen');
+      const stars = starPick('employee_stars', 'estar', `Sterne für ${emp.name}`);
+      stars.addEventListener('change', () => { clear.hidden = false; });
+      clear.addEventListener('click', () => { stars.querySelectorAll('input').forEach((i) => { i.checked = false; }); clear.hidden = true; });
+      empBox = el('div', { class: 'rv-emp' },
+        el('div', { class: 'row' }, A.empAvatar ? A.empAvatar(emp, 'md') : null,
+          el('div', {}, el('b', { class: 'rv-emp-q' }, `Wie war die Arbeit von ${emp.name}?`), el('br'), el('span', { class: 'small muted' }, `Eigene Sterne für ${emp.name} · optional`))),
+        el('div', { class: 'row between' }, stars, clear));
+    }
+
+    const form = el('form', { class: 'rv-form stack', novalidate: true },
+      el('h3', {}, 'Wie zufrieden bist du mit dem Betrieb?'),
+      starPick('stars', 'star', 'Sterne für den Betrieb'),
+      chips,
+      A.field('Kommentar zum Betrieb (optional)', el('textarea', { name: 'comment', maxlength: 1000, placeholder: 'Was möchtest du anderen Kunden erzählen?' }), 'Bitte keine Namen oder Kontaktdaten.'),
+      empBox,
+      msg, el('button', { class: 'btn primary rv-submit', type: 'submit' }, 'Bewertung abgeben'),
+      el('p', { class: 'small muted' }, (emp ? `Die Sterne für ${emp.name} zählen nur für seine persönliche Teamkarte. ` : '') + 'Deine Bewertung erscheint ohne deinen Namen. Ein Abo hat keinen Einfluss auf Bewertungen.'));
     form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
       const f = A.formData(form);
-      if (!f.stars) { msg.replaceChildren(A.alert('err', 'Bitte 1 bis 5 Sterne wählen.')); return; }
+      if (!f.stars) { msg.replaceChildren(A.alert('err', 'Bitte 1 bis 5 Sterne für den Betrieb wählen.')); return; }
       try { await A.post(`/api/orders/${d.order.id}/review`, { stars: Number(f.stars), employee_stars: f.employee_stars ? Number(f.employee_stars) : undefined, strengths: f.strengths || [], comment: f.comment }); A.toast('Danke für deine Bewertung!'); A.render(); }
       catch (e) { msg.replaceChildren(A.alert('err', e.message)); }
     });
-    return form;
+    return el('section', { class: 'card rv-card' }, el('h2', { class: 'rv-title' }, 'Auftrag bewerten'), el('div', { class: 'rv-grid' }, summary, form));
   };
 })();

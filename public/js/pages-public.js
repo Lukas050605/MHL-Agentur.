@@ -311,21 +311,13 @@
       ? el('div', { class: 'chips' }, c.verified.map((v) => el('span', { class: 'chip green' }, `✓ Geprüft durch die Agentur: ${{ gewerbe: 'Gewerbenachweis', versicherung: 'Versicherungsnachweis', sonstiges: 'Nachweis' }[v.kind]} (${A.date(v.checked_at)})`)))
       : el('p', { class: 'small muted' }, 'Noch keine Nachweise durch die Agentur geprüft.'));
 
-  // Öffentliches Team: nur freigegebene Mitarbeiter, Vorname + Rolle + Sterne (Anzahl immer dabei)
+  // Öffentliches Team: nur freigegebene Mitarbeiter, Vorname + Rolle + Foto + Sterne (Anzahl immer dabei)
   A.teamBlock = (c) => {
     const team = c.team_public || [];
-    if (!team.length) return null;
+    if (!team.length || !A.teamCard) return null;
     return el('section', { class: 'card stack' }, el('h2', {}, 'Unser Team'),
-      el('p', { class: 'small muted' }, 'Sterne vergeben Kunden nach bestätigten Aufträgen für die Arbeit des jeweiligen Mitarbeiters.'),
-      el('ul', { class: 'team-public' }, team.map((m) => {
-        const av = el('span', { class: 'tm-avatar', 'aria-hidden': 'true' }, A.initials(m.name));
-        if (m.color) av.style.background = m.color;
-        return el('li', { class: 'team-member' }, av,
-          el('div', { class: 'stack tight' }, el('b', {}, m.name), m.role_title ? el('span', { class: 'small muted' }, m.role_title) : null,
-            m.rating && m.rating.count
-              ? el('span', { class: 'rating small' }, A.stars(m.rating.avg), el('b', {}, String(m.rating.avg).replace('.', ',')), el('span', { class: 'muted' }, `(${m.rating.count})`))
-              : el('span', { class: 'small muted' }, 'Noch keine Bewertung')));
-      })));
+      el('p', { class: 'small muted' }, 'Sterne vergeben Kunden nach bestätigten Aufträgen für die Arbeit des jeweiligen Mitarbeiters. Ein Abo hat darauf keinen Einfluss.'),
+      el('div', { class: 'tk-grid public' }, team.map((m) => A.teamCard(m))));
   };
 
   A.route('/firma/:id', async ({ id }) => {

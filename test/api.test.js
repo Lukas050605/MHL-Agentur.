@@ -806,7 +806,8 @@ test('Mitarbeiter: anlegen, Autos zuteilen, Kunde sieht Vornamen und bewertet de
 
   // Kunde sieht nur den Vornamen, keine Telefonnummer; Benachrichtigung
   const view = (await kunde.get('/api/orders/' + oid)).body;
-  assert.deepEqual(view.employee, { name: 'Kevin', role_title: 'Aufbereiter' });
+  assert.deepEqual(view.employee, { name: 'Kevin', role_title: 'Aufbereiter', color: view.employee.color, photo: null });
+  assert.match(view.employee.color, /^#[0-9A-F]{6}$/i);
   assert.ok(!JSON.stringify(view).includes('0151 222'));
   assert.equal((await kunde.get('/api/notifications')).body.items[0].kind, 'mitarbeiter');
   // umteilen
@@ -894,7 +895,7 @@ test('Wunsch-Mitarbeiter: Kunde wählt beim Beauftragen, wird direkt zugeteilt; 
   const kunde = await register('kunde');
   const b = await provider();
   const andere = await provider();
-  const kevin = (await b.post('/api/my/employees', { name: 'Kevin Schmidt', role_title: 'Aufbereiter' })).body.id;
+  const kevin = (await b.post('/api/my/employees', { name: 'Kevin Schmidt', role_title: 'Aufbereiter', show_in_profile: true })).body.id;
   const fremd = (await andere.post('/api/my/employees', { name: 'Fremd Person' })).body.id;
   const { body: { id: rid } } = await kunde.post('/api/requests', REQ);
   const off = (await b.post(`/api/requests/${rid}/offers`, OFFER)).body.id;
@@ -977,7 +978,7 @@ test('Team-Zugänge: Einladung per Link, Rollen-Rechte, Mitarbeiter sieht nur ei
 test('Abnahme: Mitarbeiter meldet zur Abnahme, Teamleiter gibt zur Nacharbeit oder nimmt ab; Büro-Export als CSV', async () => {
   const chef = await provider();
   const kunde = await register('kunde');
-  const kevin = (await chef.post('/api/my/employees', { name: 'Kevin Schmidt' })).body.id;
+  const kevin = (await chef.post('/api/my/employees', { name: 'Kevin Schmidt', show_in_profile: true })).body.id;
   const join = async (email, team_role, extra = {}) => {
     const t = (await chef.post('/api/my/team/invites', { email, team_role, ...extra })).body.token;
     const c = client(); assert.equal((await c.post(`/api/team-invite/${t}/accept`, { name: email.split('@')[0], password: 'sicheres-passwort', accept_terms: true })).status, 200); return c;
@@ -1019,4 +1020,53 @@ test('Abnahme: Mitarbeiter meldet zur Abnahme, Teamleiter gibt zur Nacharbeit od
   assert.equal((await chef.put('/api/my/office-settings', { office_export: false, office_email: 'buero@firma.test' })).status, 200);
   assert.equal((await chef.get(`/api/orders/${oid}/export?type=auftrag`)).status, 403);
   assert.deepEqual((await chef.get('/api/orders/' + oid)).body.office, { export: false, email: 'buero@firma.test', can_edit: true });
+});
+
+test('Mitarbeiterfoto: hochladen, Metadaten weg, nur Freigegebene öffentlich; Wunsch nur aus freigegebenem Team', async () => {
+  const b = await provider();
+  const fremd = await provider();
+  const kunde = await register('kunde');
+  const cid = (await b.get('/api/my/company')).body.company.id;
+  const amir = (await b.post('/api/my/employees', { name: 'Amir Yilmaz', role_title: 'Innenraum' })).body.id;
+  const ola = (await b.post('/api/my/employees', { name: 'Ola Nowak' })).body.id;
+  const fd = () => { const f = new FormData(); f.append('photo', new Blob([pngWithText()], { type: 'image/png' }), 'amir.png'); return f; };
+  assert.equal((await fremd.form(`/api/my/employees/${amir}/photo`, fd())).status, 404);
+  const bad = new FormData(); bad.append('photo', new Blob([Buffer.from('kein bild')]), 'x.txt');
+  assert.equal((await b.form(`/api/my/employees/${amir}/photo`, bad)).status, 400);
+  const up = await b.form(`/api/my/employees/${amir}/photo`, fd());
+  assert.equal(up.status, 200);
+  const photo = up.body.photo;
+  // nicht freigegeben: Foto weder öffentlich noch für fremde Betriebe, aber für den eigenen
+  assert.equal((await client().get('/api/files/' + photo)).status, 404);
+  assert.equal((await fremd.get('/api/files/' + photo)).status, 404);
+  const own = await b.get('/api/files/' + photo);
+  assert.equal(own.status, 200);
+  assert.ok(!String(own.text ?? '').includes('50.1,8.9'), 'GPS-Text muss entfernt sein');
+  // taucht nicht in der Portfolio-Dateiliste auf
+  assert.ok(!(await b.get('/api/my/company')).body.files.some((f) => f.id === photo));
+  // nicht freigegeben: nicht im Profil, nicht wählbar
+  assert.deepEqual((await client().get('/api/companies/' + cid)).body.company.team, []);
+  const { body: { id: rid } } = await kunde.post('/api/requests', REQ);
+  const off = (await b.post(`/api/requests/${rid}/offers`, OFFER)).body.id;
+  assert.equal((await kunde.post(`/api/offers/${off}/accept`, { accept_terms: true, acknowledge_intermediary: true, wish_employee_id: ola })).status, 400);
+  // freigeben: Foto öffentlich, im Team mit Foto und Farbe
+  await b.put('/api/my/employees/' + amir, { show_in_profile: true });
+  assert.equal((await client().get('/api/files/' + photo)).status, 200);
+  const team = (await client().get('/api/companies/' + cid)).body.company.team_public;
+  assert.equal(team.length, 1);
+  assert.equal(team[0].photo, photo);
+  assert.equal(team[0].name, 'Amir');
+  // Kunde wählt Amir, sieht ihn im Auftrag mit Foto – auch wenn er später ausgeblendet wird
+  const oid = (await kunde.post(`/api/offers/${off}/accept`, { accept_terms: true, acknowledge_intermediary: true, wish_employee_id: amir })).body.order_id;
+  assert.equal((await kunde.get('/api/orders/' + oid)).body.employee.photo, photo);
+  await b.put('/api/my/employees/' + amir, { show_in_profile: false });
+  assert.equal((await client().get('/api/files/' + photo)).status, 404);
+  assert.equal((await kunde.get('/api/files/' + photo)).status, 200);
+  // neues Foto ersetzt das alte, Entfernen löscht es
+  const up2 = (await b.form(`/api/my/employees/${amir}/photo`, fd())).body.photo;
+  assert.notEqual(up2, photo);
+  assert.equal((await b.get('/api/files/' + photo)).status, 404);
+  assert.equal((await b.del(`/api/my/employees/${amir}/photo`)).status, 200);
+  assert.equal((await b.get('/api/files/' + up2)).status, 404);
+  assert.equal((await b.get('/api/my/employees')).body.employees.find((e) => e.id === amir).photo, null);
 });

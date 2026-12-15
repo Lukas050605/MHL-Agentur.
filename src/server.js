@@ -515,12 +515,12 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
       vat_mode: c.vat_mode,
       self_declared: { insurance: c.self_insurance, trade: c.self_trade },
       verified: ver, examples,
-      // Team für den Wunsch-Mitarbeiter: nur Vorname, Rolle und Bewertung
-      team: db.prepare('SELECT id, name, role_title FROM employees WHERE company_id = ? AND active = 1 ORDER BY name COLLATE NOCASE').all(c.id)
-        .map((e) => ({ id: e.id, name: String(e.name).trim().split(/\s+/)[0], role_title: e.role_title, rating: empRating(e.id) })),
-      // Team im öffentlichen Profil: nur Mitarbeiter, die der Inhaber freigegeben hat
-      team_public: db.prepare('SELECT id, name, role_title, color FROM employees WHERE company_id = ? AND active = 1 AND show_in_profile = 1 ORDER BY name COLLATE NOCASE').all(c.id)
-        .map((e) => ({ id: e.id, name: String(e.name).trim().split(/\s+/)[0], role_title: e.role_title, color: /^#[0-9A-Fa-f]{6}$/.test(e.color || '') ? e.color : '', rating: empRating(e.id) })),
+      // Team im öffentlichen Profil und zur Wahl als Wunsch-Mitarbeiter: nur Mitarbeiter, die der Inhaber freigegeben hat.
+      // Nur Vorname, Rolle, Farbe, Foto und Bewertung – nie Nachname oder Telefon.
+      ...(() => {
+        const t = db.prepare('SELECT id, name, role_title, color, photo_file_id FROM employees WHERE company_id = ? AND active = 1 AND show_in_profile = 1 ORDER BY name COLLATE NOCASE').all(c.id).map(publicEmployee);
+        return { team: t, team_public: t };
+      })(),
     };
   }
 
@@ -748,7 +748,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
   // ================= Unternehmensprofil =================
   app.get('/api/my/company', need('betrieb'), h((req) => {
     const c = requireCompany(req);
-    const files = db.prepare("SELECT id, purpose, label, mime, created_at FROM files WHERE company_id = ? AND purpose IN ('work_example','proof') ORDER BY created_at").all(c.id);
+    const files = db.prepare("SELECT id, purpose, label, mime, created_at FROM files WHERE company_id = ? AND purpose IN ('work_example','proof') AND kind <> 'mitarbeiter' ORDER BY created_at").all(c.id);
     const ver = db.prepare('SELECT id, kind, note, checked_at, valid_until, revoked_at FROM verifications WHERE company_id = ? ORDER BY checked_at').all(c.id);
     return { company: { ...c, services: JSON.parse(c.services), service_details: detailsOf(c), mobile: !!c.mobile, workshop: !!c.workshop }, files, verifications: ver, complete: profileComplete(c) };
   }));
@@ -809,6 +809,16 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
 
   // ================= Dateien: Zugriff serverseitig geprüft =================
   function canReadFile(user, f) {
+    // Mitarbeiterfoto: öffentlich nur bei Freigabe fürs Profil, sonst nur für den eigenen Betrieb und Kunden, deren Auto der Mitarbeiter betreut
+    if (f.kind === 'mitarbeiter') {
+      const e = db.prepare('SELECT * FROM employees WHERE photo_file_id = ?').get(f.id);
+      if (!e) return false;
+      if (e.active && e.show_in_profile) return true;
+      if (!user) return false;
+      if (user.role === 'admin') return true;
+      if (user.role === 'betrieb') return companyOf(user.id)?.id === e.company_id;
+      return !!db.prepare('SELECT 1 FROM orders WHERE customer_id = ? AND employee_id = ?').get(user.id, e.id);
+    }
     if (f.purpose === 'work_example') return true; // Arbeitsbeispiele sind Teil des öffentlichen Profils
     if (!user) return false;
     if (user.role === 'admin' || f.owner_user_id === user.id) return true;
@@ -836,7 +846,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     if (f.purpose === 'request_photo' && getRequest(f.request_id)?.status !== 'offen') throw new HttpError(409, 'Fotos vergebener Aufträge bleiben zur Nachvollziehbarkeit erhalten');
     if (f.purpose === 'proof' && db.prepare('SELECT 1 FROM verifications WHERE file_id = ?').get(f.id)) throw new HttpError(409, 'Dieser Nachweis wurde bereits geprüft und bleibt gespeichert');
     const gone = f.pair ? db.prepare('SELECT id FROM files WHERE company_id = ? AND pair = ?').all(f.company_id, f.pair) : [f];
-    for (const g of gone) { db.prepare('DELETE FROM files WHERE id = ?').run(g.id); const p = filePath(uploadDir, g.id); if (p) fs.rmSync(p, { force: true }); }
+    for (const g of gone) { db.prepare('UPDATE employees SET photo_file_id = NULL WHERE photo_file_id = ?').run(g.id); db.prepare('DELETE FROM files WHERE id = ?').run(g.id); const p = filePath(uploadDir, g.id); if (p) fs.rmSync(p, { force: true }); }
     return { ok: true };
   }));
 
@@ -1114,7 +1124,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
       const orderId = Number(res.lastInsertRowid);
       // Wunsch-Mitarbeiter: wird direkt zugeteilt, der Betrieb kann umteilen
       if (b.wish_employee_id !== undefined && b.wish_employee_id !== null && b.wish_employee_id !== '') {
-        wish = db.prepare('SELECT * FROM employees WHERE id = ? AND company_id = ? AND active = 1').get(Number(b.wish_employee_id), o.company_id);
+        wish = db.prepare('SELECT * FROM employees WHERE id = ? AND company_id = ? AND active = 1 AND show_in_profile = 1').get(Number(b.wish_employee_id), o.company_id);
         if (!wish) throw bad('Dieser Mitarbeiter ist nicht verfügbar');
         db.prepare('UPDATE orders SET wish_employee_id = ?, employee_id = ? WHERE id = ?').run(wish.id, wish.id, orderId);
         sysMsg(orderId, `Der Kunde wünscht sich ${firstName(wish.name)} für diesen Auftrag.`);
@@ -1201,9 +1211,10 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
       customer_contact: role === 'kunde' ? null : { name: cust.name, email: cust.email, phone: cust.phone, address: r.address_private, plz: r.plz, city: r.city },
     };
     if (role !== 'kunde') out.commission = commissionOf(o.id);
-    const emp = o.employee_id ? db.prepare('SELECT id, name, role_title FROM employees WHERE id = ?').get(o.employee_id) : null;
-    // Kunden sehen nur den Vornamen des Mitarbeiters
-    out.employee = emp ? (role === 'kunde' ? { name: firstName(emp.name), role_title: emp.role_title } : emp) : null;
+    const emp = o.employee_id ? db.prepare('SELECT id, name, role_title, color, photo_file_id FROM employees WHERE id = ?').get(o.employee_id) : null;
+    // Kunden sehen nur den Vornamen des Mitarbeiters (dazu Rolle, Farbe und Foto)
+    out.employee = emp ? (role === 'kunde' ? { name: firstName(emp.name), role_title: emp.role_title, color: empColor(emp), photo: emp.photo_file_id || null }
+      : { id: emp.id, name: emp.name, role_title: emp.role_title, color: empColor(emp), photo: emp.photo_file_id || null }) : null;
     const wishE = o.wish_employee_id ? db.prepare('SELECT id, name FROM employees WHERE id = ?').get(o.wish_employee_id) : null;
     if (role === 'betrieb') {
       const nm = (id) => (id ? (db.prepare('SELECT name FROM users WHERE id = ?').get(id) || {}).name || '' : '');
@@ -1484,6 +1495,8 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     if (!e) throw new HttpError(404, 'Mitarbeiter nicht gefunden');
     return e;
   };
+  const empColor = (e) => (/^#[0-9A-Fa-f]{6}$/.test(e.color || '') ? e.color : '');
+  const publicEmployee = (e) => ({ id: e.id, name: firstName(e.name), role_title: e.role_title, color: empColor(e), photo: e.photo_file_id || null, rating: empRating(e.id) });
   const empRating = (id) => { const r = db.prepare('SELECT AVG(employee_stars) AS avg, COUNT(employee_stars) AS n FROM reviews WHERE employee_id = ? AND hidden = 0 AND employee_stars IS NOT NULL').get(id); return { avg: r.n ? Math.round(r.avg * 10) / 10 : null, count: r.n }; };
   const teamOrder = (o) => ({ id: o.id, status: o.status, vehicle: `${o.vehicle_make} ${o.vehicle_model}`.trim(), services: servicesOf(o), city: o.city, scheduled_start: o.scheduled_start, scheduled_end: o.scheduled_end, appointment: o.appointment, location: o.location });
   const empInput = (b) => ({
@@ -1500,7 +1513,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     const done = db.prepare(`SELECT employee_id, COUNT(*) AS n FROM orders WHERE company_id = ? AND employee_id IS NOT NULL AND status IN ('bestaetigt','abgeschlossen') GROUP BY employee_id`).all(c.id);
     const emps = db.prepare('SELECT * FROM employees WHERE company_id = ? ORDER BY active DESC, name COLLATE NOCASE').all(c.id);
     return {
-      employees: emps.map((e) => ({ id: e.id, name: e.name, role_title: e.role_title, phone: e.phone, color: e.color, active: !!e.active, show_in_profile: !!e.show_in_profile,
+      employees: emps.map((e) => ({ id: e.id, name: e.name, role_title: e.role_title, phone: e.phone, color: e.color, photo: e.photo_file_id || null, active: !!e.active, show_in_profile: !!e.show_in_profile,
         rating: empRating(e.id), done: done.find((d) => d.employee_id === e.id)?.n || 0,
         orders: orders.filter((o) => o.employee_id === e.id).map(teamOrder) })),
       unassigned: orders.filter((o) => !o.employee_id).map(teamOrder),
@@ -1534,10 +1547,38 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     db.prepare(`UPDATE orders SET employee_id = NULL WHERE employee_id = ? AND status IN ${ACTIVE_ORDER}`).run(e.id);
     const history = db.prepare('SELECT 1 FROM orders WHERE employee_id = ? UNION SELECT 1 FROM reviews WHERE employee_id = ?').get(e.id, e.id);
     if (history) db.prepare('UPDATE employees SET active = 0 WHERE id = ?').run(e.id);
-    else db.prepare('DELETE FROM employees WHERE id = ?').run(e.id);
+    else { dropEmpPhoto(e); db.prepare('DELETE FROM employees WHERE id = ?').run(e.id); }
     audit(req.user.id, history ? 'deactivate' : 'delete', 'employee', e.id);
     return { ok: true, archived: !!history };
   }));
+  // Foto eines Mitarbeiters hochladen (ersetzt ein altes) oder entfernen
+  const dropEmpPhoto = (e) => {
+    if (!e.photo_file_id) return;
+    db.prepare('DELETE FROM files WHERE id = ?').run(e.photo_file_id);
+    const p = filePath(uploadDir, e.photo_file_id); if (p) fs.rmSync(p, { force: true });
+  };
+  app.post('/api/my/employees/:id/photo', need('betrieb'), upload.array('photo', 1), h((req) => {
+    const c = requireCompany(req);
+    const e = ownEmployee(c, req.params.id);
+    const f = (req.files || [])[0];
+    if (!f) throw bad('Bitte ein Foto auswählen');
+    let s; try { s = storeUpload(uploadDir, f.buffer); } catch (er) { throw bad(er.message); }
+    db.tx(() => {
+      db.prepare("INSERT INTO files (id, owner_user_id, purpose, label, company_id, mime, size, kind) VALUES (?,?,'work_example','',?,?,?,'mitarbeiter')").run(s.id, req.user.id, c.id, s.mime, s.size);
+      db.prepare('UPDATE employees SET photo_file_id = ? WHERE id = ?').run(s.id, e.id);
+    });
+    dropEmpPhoto(e);
+    audit(req.user.id, 'update', 'employee', e.id, 'photo');
+    return { photo: s.id };
+  }));
+  app.delete('/api/my/employees/:id/photo', need('betrieb'), h((req) => {
+    const c = requireCompany(req);
+    const e = ownEmployee(c, req.params.id);
+    db.prepare('UPDATE employees SET photo_file_id = NULL WHERE id = ?').run(e.id);
+    dropEmpPhoto(e);
+    return { ok: true };
+  }));
+
   app.put('/api/orders/:id/employee', need('betrieb'), h((req) => {
     const { o } = loadOrder(req);
     if (!['vergeben', 'in_bearbeitung', 'fertig_gemeldet', 'klaerung'].includes(o.status)) throw new HttpError(409, 'In diesem Status kann kein Mitarbeiter mehr zugeteilt werden');
