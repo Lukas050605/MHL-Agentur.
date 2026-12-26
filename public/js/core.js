@@ -193,7 +193,7 @@ window.App = (() => {
   // Alles, was man selten braucht: am Computer unter „Mehr“, am Handy auf der Profil-Seite
   A.moreLinks = () => {
     const t = A.me.team_role || 'inhaber', office = ['buero', 'teamleiter'].includes(t);
-    return [['#/kalender', 'Kalender'], ['#/meine-angebote', 'Meine Angebote'], ['#/gemerkt', 'Gemerkte Anfragen'], ...(office ? [] : [['#/leistungen', 'Leistungen & Preise'], ['#/profil', 'Stammdaten']]),
+    return [['#/kalender', 'Kalender'], ['#/meine-angebote', 'Meine Angebote'], ['#/gemerkt', 'Gemerkte Anfragen'], ...(office ? [] : [['#/leistungen', 'Leistungen & Preise'], ['#/profil', 'Stammdaten'], ['#/zahlungen', 'Online-Zahlung']]),
       ['#/mitarbeiter', 'Mitarbeiter'], ['#/office', 'Büro-Übersicht'], ...(t === 'inhaber' ? [['#/team', 'Team-Zugänge']] : []), ...(office ? [] : [['#/abos', 'Preise']]), ['#/konto-sicherheit', 'Passwort & Konto']];
   };
   A.renderNav = (path) => {

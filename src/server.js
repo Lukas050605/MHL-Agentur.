@@ -10,6 +10,7 @@ const { calcOffer, calcFromTotal, calcIncluded, parseEuroToCents, formatCents } 
 const auth = require('./auth');
 const { storeUpload, filePath } = require('./uploads');
 const { parseNeed } = require('./match');
+const { mountWebhook, mountPayments } = require('./zahlung');
 
 class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 const bad = (m) => new HttpError(400, m);
@@ -57,7 +58,7 @@ function haversineKm(a, b) {
 }
 
 // mailer: { baseUrl, send({ to, subject, text }) } oder null. showResetLink: nur für die Browser-Testversion, dort gibt es keine Mails.
-function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = null, seedGeo = false, showResetLink = false, adminDeviceLock = false } = {}) {
+function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = null, seedGeo = false, showResetLink = false, adminDeviceLock = false, payments = null } = {}) {
   dataDir = dataDir || path.join(__dirname, '..', 'data');
   const db = openDb(dataDir);
   if (seedGeo) require('./geo-seed')(db);
@@ -83,6 +84,8 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     });
     next();
   });
+  let pay = null; // Online-Zahlung, siehe zahlung.js
+  mountWebhook(app, express, payments, { event: (ev) => pay.event(ev) });
   app.use('/api', express.json({ limit: '200kb' }));
   // CSRF-Schutz: schreibende API-Aufrufe brauchen einen eigenen Header (Browser senden ihn fremdseitig nicht ohne CORS-Freigabe)
   app.use('/api', (req, res, next) => {
@@ -182,7 +185,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     if (!mailer) return;
     Promise.resolve().then(() => mailer.send({ to, subject, text })).catch((e) => console.error('E-Mail konnte nicht gesendet werden:', e.code || e.message));
   };
-  const MAIL_KINDS = new Set(['neues_angebot', 'termin', 'fertig_gemeldet', 'neue_anfrage', 'direkte_anfrage', 'angebot_angenommen']); // diese Meldungen gehen zusätzlich per E-Mail raus
+  const MAIL_KINDS = new Set(['neues_angebot', 'termin', 'fertig_gemeldet', 'neue_anfrage', 'direkte_anfrage', 'angebot_angenommen', 'online_bezahlt']); // diese Meldungen gehen zusätzlich per E-Mail raus
   const notify = (userId, kind, title, body = '', link = '', fanOut = true) => {
     if (!userId) return;
     if (mailer && MAIL_KINDS.has(kind)) {
@@ -447,7 +450,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     requestStatus: C.REQUEST_STATUS, commissionStatus: C.COMMISSION_STATUS,
     providerTypes: C.PROVIDER_TYPES, strengths: C.STRENGTHS,
     commissionBp: commissionOn() ? Number(db.setting('commission_bp')) : 0, agencyVatBp: Number(db.setting('agency_vat_bp')), commissionEnabled: commissionOn(),
-    geoAvailable: geoAvailable(), mailEnabled: !!mailer, resetEnabled: !!mailer || showResetLink,
+    geoAvailable: geoAvailable(), mailEnabled: !!mailer, onlinePay: pay.meta(), resetEnabled: !!mailer || showResetLink,
     demo: process.env.DEMO_MODE === '1',
   })));
 
@@ -1385,6 +1388,8 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     }
   }
 
+  pay = mountPayments(app, payments, { db, need, HttpError, loadOrder, companyById, requireCompany, commissionOf, setOrderStatus, setCommission, markCleaned, notify, audit, sysMsg: (...a) => sysMsg(...a), orderLabel, companyUserId, formatCents, truthy });
+
   app.get('/api/orders/:id', need(), h((req) => {
     const { o, role } = loadOrder(req);
     const r = getRequest(o.request_id);
@@ -1392,7 +1397,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     const c = companyById(o.company_id);
     const cust = db.prepare('SELECT name, email, phone, photo_file_id FROM users WHERE id = ?').get(o.customer_id);
     const out = {
-      order: o, role, request: { ...publicRequest(r, null, true), plz: r.plz },
+      order: { ...o, stripe_session_id: undefined, stripe_payment_intent: undefined }, online_pay: pay.forOrder(o), role, request: { ...publicRequest(r, null, true), plz: r.plz },
       offer: customerOffer(offer, null, role !== 'kunde'),
       // Kontaktdaten nur für die Beteiligten dieses Auftrags (zweckgebunden)
       company_contact: { id: c.id, name: c.name, contact_person: c.contact_person, street: c.street, plz: c.plz, city: c.city, email: c.email, phone: c.phone, workshop_address: c.workshop_address, vat_mode: c.vat_mode },
@@ -1462,6 +1467,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
       db.prepare("UPDATE orders SET provider_paid_cents = ?, provider_paid_at = datetime('now') WHERE id = ?").run(parseEuroToCentsSafe((req.body || {}).amount), o.id);
       evaluateConfirmations(o.id);
     });
+    pay.closeCheckout(o.id);
     audit(req.user.id, 'provider_payment', 'order', o.id);
     notify(o.customer_id, 'zahlung_bestaetigt', 'Zahlung bestätigt', `${companyName(o.company_id)} hat den Zahlungseingang für „${orderLabel(o)}“ bestätigt.`, '#/auftrag/' + o.id);
     return { ok: true };
@@ -1477,6 +1483,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
       db.prepare("UPDATE orders SET customer_paid_cents = ?, customer_confirmed_at = datetime('now') WHERE id = ?").run(parseEuroToCentsSafe(b.amount), o.id);
       evaluateConfirmations(o.id);
     });
+    pay.closeCheckout(o.id);
     audit(req.user.id, 'customer_confirm', 'order', o.id);
     notify(companyUserId(o.company_id), 'kunde_bestaetigt', 'Kunde hat bestätigt', `Der Kunde hat Durchführung und Zahlung für „${orderLabel(o)}“ bestätigt.`, '#/auftrag/' + o.id);
     return { ok: true };
@@ -1487,6 +1494,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     if (['storniert', 'abgeschlossen', 'klaerung'].includes(o.status)) throw new HttpError(409, 'In diesem Status ist keine Klärung möglich');
     const reason = str((req.body || {}).reason, 'Beschreibung des Problems', { min: 10, max: 1000 });
     db.tx(() => { setOrderStatus(o, 'klaerung', { dispute_reason: `${req.user.role === 'kunde' ? 'Kunde' : 'Betrieb'}: ${reason}` }); setCommission(o.id, 'klaerung', 'Auftrag in Klärung'); });
+    pay.closeCheckout(o.id);
     audit(req.user.id, 'dispute', 'order', o.id, reason);
     notify(otherSide(o, req.user), 'klaerung', 'Problem gemeldet', `Zu „${orderLabel(o)}“ wurde ein Problem gemeldet. Die Agentur klärt das.`, '#/auftrag/' + o.id);
     return { ok: true };
@@ -2089,6 +2097,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
         markCleaned(o);
       }
     });
+    pay.closeCheckout(o.id);
     audit(req.user.id, 'resolve_' + action, 'order', o.id, note);
     return { ok: true };
   }));
@@ -2341,8 +2350,11 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
 if (require.main === module) {
   const port = Number(process.env.PORT || 3000);
   const { mailerFromEnv } = require('./mailer');
-  const app = createApp({ dataDir: process.env.DATA_DIR, secureCookies: process.env.SECURE_COOKIES === '1', adminDeviceLock: process.env.ADMIN_DEVICE_LOCK === '1', seedGeo: true, mailer: mailerFromEnv() });
+  const { paymentsFromEnv, ensureWebhook } = require('./stripe-client');
+  const payments = paymentsFromEnv();
+  const app = createApp({ dataDir: process.env.DATA_DIR, secureCookies: process.env.SECURE_COOKIES === '1', adminDeviceLock: process.env.ADMIN_DEVICE_LOCK === '1', seedGeo: true, mailer: mailerFromEnv(), payments });
   app.listen(port, () => console.log(`MHL Agentur läuft auf http://localhost:${port}`));
+  if (payments) ensureWebhook(payments, app.locals.db).then(() => console.log(`Online-Zahlung ist an (${payments.mode === 'live' ? 'echtes Geld' : 'Testmodus'}).`)).catch((e) => console.error('Online-Zahlung ist aus. Stripe meldet:', e.message));
 }
 
 module.exports = { createApp };

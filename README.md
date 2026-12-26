@@ -128,12 +128,24 @@ Wichtig:
   - Den Provisionssatz kann die Verwaltung ändern. Die Änderung gilt nur für künftige Angebote, der Satz wird je Angebot und Auftrag gespeichert.
   - CSV-Export und Protokoll sind enthalten.
 
+## Online-Zahlung einschalten (Stripe Connect)
+
+1. Stripe-Konto für die MHL Agentur anlegen und dort **Connect** einrichten (Plattform, Betriebe mit eigenem Konto).
+2. Bei Render unter **Environment** `STRIPE_SECRET_KEY` eintragen, erst `sk_test_…`, später `sk_live_…`. Nie ins Repository schreiben.
+3. Neu starten. Den Webhook legt der Server selbst an. Im Protokoll steht „Online-Zahlung ist an“.
+
+So läuft es: Der Betrieb verbindet sein eigenes Stripe-Konto unter `#/zahlungen`. Nach der Fertigmeldung zahlt der Kunde bei Stripe direkt an den Betrieb, die Vermittlung geht als `application_fee_amount` automatisch an MHL. Die Stripe-Gebühr trägt der Betrieb. Der Auftrag wird erst abgeschlossen, wenn Stripe die Zahlung bestätigt hat (signierter Webhook, dazu Nachfrage bei der Rückkehr).
+
+- Test und echt sind getrennt: Nach dem Wechsel auf `sk_live_…` verbindet sich jeder Betrieb neu.
+- Rückerstattungen macht der Betrieb in seinem Stripe-Konto. Die Verwaltung bekommt eine Meldung, die Vermittlung geht in Klärung und wird **nicht** automatisch zurückgezahlt.
+- Zieht die Plattform auf eine eigene Domain um, `PUBLIC_URL` anpassen. Der Webhook wird beim Start neu angelegt.
+
 ## Noch nicht aktiv (ehrlich gekennzeichnet)
 
 | Funktion | Was fehlt | Wie aktivieren |
 |---|---|---|
 | E-Mails (neues Angebot, Passwort vergessen) | Server und SMTP-Zugang | siehe „E-Mails einschalten“ |
-| Online-Zahlung | Zahlungsanbieter (z. B. Stripe Connect / Mollie) mit **echten Webhook-Bestätigungen** | Bezahlung läuft aktuell direkt beim Betrieb; es gibt bewusst keinen vorgetäuschten Bezahlknopf |
+| Online-Zahlung | `STRIPE_SECRET_KEY` | siehe „Online-Zahlung einschalten“. Ohne Schlüssel gibt es keinen Bezahlknopf |
 | PDF-Rechnungen der Agentur | Rechnungsvorlage mit deinen Firmendaten | Rechnungsnummer wird vergeben, Rechnung vorerst im Buchhaltungsprogramm schreiben |
 | Virenscan für Uploads | z. B. ClamAV auf dem Server | optional, empfohlen für Nachweis-PDFs |
 

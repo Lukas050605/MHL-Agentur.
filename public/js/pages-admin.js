@@ -134,7 +134,7 @@
         el('td', {}, el('a', { href: '#/auftrag/' + o.id }, o.id)), el('td', {}, A.serviceText(o)), el('td', {}, o.company_name), el('td', {}, o.customer_email),
         el('td', {}, A.eur(o.gross_cents), o.refund_cents ? el('div', { class: 'small' }, 'Erstattet: ' + A.eur(o.refund_cents)) : null),
         el('td', {}, A.statusChip(o.status), o.dispute_reason ? el('div', { class: 'small muted' }, o.dispute_reason) : null),
-        el('td', { class: 'small' }, `Betrieb: ${o.provider_paid_cents != null ? A.eur(o.provider_paid_cents) : '–'}`, el('br'), `Kunde: ${o.customer_paid_cents != null ? A.eur(o.customer_paid_cents) : '–'}`),
+        el('td', { class: 'small' }, `Betrieb: ${o.provider_paid_cents != null ? A.eur(o.provider_paid_cents) : '–'}`, el('br'), `Kunde: ${o.customer_paid_cents != null ? A.eur(o.customer_paid_cents) : '–'}`, o.paid_online_at ? [el('br'), '💳 online'] : null),
         el('td', {}, el('div', { class: 'stack' },
           ['klaerung', 'fertig_gemeldet', 'vergeben', 'in_bearbeitung'].includes(o.status) ? el('button', { class: 'link', onclick: () => prompt2('Als durchgeführt & bezahlt bestätigen', [['paid_amount', 'Tatsächlich gezahlter Gesamtpreis (€)', (o.gross_cents / 100).toFixed(2).replace('.', ',')], ['note', 'Klärungsvermerk (Beleg, Rücksprache …)', '', { textarea: true }]], (v) => A.post(`/api/admin/orders/${o.id}/resolve`, { action: 'bestaetigen', ...v })) }, 'Klären: bestätigen') : null,
           ['klaerung', 'fertig_gemeldet', 'vergeben', 'in_bearbeitung'].includes(o.status) ? el('button', { class: 'link', onclick: () => prompt2('Auftrag stornieren', [['note', 'Begründung', '', { textarea: true }]], (v) => A.post(`/api/admin/orders/${o.id}/resolve`, { action: 'stornieren', ...v })) }, 'Klären: stornieren') : null,
@@ -161,7 +161,9 @@
       const vat = A.select('agency_vat_bp', { 1900: '19 % (Agentur ist umsatzsteuerpflichtig)', 0: '0 % (Agentur ist Kleinunternehmer)' }, String(s.agency_vat_bp));
       const m = el('div');
       const on = el('input', { type: 'checkbox', checked: s.commission_enabled });
-      return el('div', { class: 'card pad-lg stack narrow' }, el('h3', {}, 'Vermittlung für künftige Angebote'),
+      const op = A.meta.onlinePay || {};
+      const payInfo = A.alert(op.enabled ? (op.test ? 'warn' : 'ok') : 'info', el('b', {}, 'Online-Zahlung: '), op.enabled ? (op.test ? 'an, im Testmodus. Es fließt kein echtes Geld.' : 'an. Deine Vermittlung landet automatisch in deinem Stripe-Konto.') : 'aus. Zum Einschalten bei Render STRIPE_SECRET_KEY eintragen.');
+      return el('div', { class: 'card pad-lg stack narrow' }, payInfo, el('h3', {}, 'Vermittlung für künftige Angebote'),
         el('label', { class: 'check' }, on, el('span', {}, el('b', {}, 'Vermittlung einschalten'), ' – kommt auf den Festpreis des Betriebs oben drauf, der Kunde zahlt sie. Abos erscheinen als „Bald verfügbar“, bis du sie unter „Abos & Partner“ auf buchbar stellst.')),
         A.field('Vermittlung in % vom Festpreis', pct), A.field('Umsatzsteuer auf die Vermittlung', vat),
         A.alert('info', 'Änderungen gelten nur für künftig abgegebene Angebote. Der beim Angebot gezeigte Satz wird gespeichert und gilt für den daraus entstehenden Auftrag.'), m,

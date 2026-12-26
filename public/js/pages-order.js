@@ -15,7 +15,9 @@
         : el('div', { class: 'card empty' }, el('p', { class: 'muted' }, 'Noch keine Aufträge.'))));
   });
 
-  A.route('/auftrag/:id', async ({ id }) => {
+  A.route('/auftrag/:id', async ({ id }, q) => {
+    const back = q && q.get('bezahlt') ? await A.payReturn(id) : null;
+    if (back) history.replaceState(null, '', '#/auftrag/' + encodeURIComponent(id));
     const d = await A.get('/api/orders/' + encodeURIComponent(id));
     const o = d.order, off = d.offer, role = d.role;
     const msg = el('div');
@@ -107,14 +109,18 @@
         card = el('section', { class: 'card ns ns-pay' },
           el('div', { class: 'ns-head' }, el('span', { class: 'ns-step' }, 'Letzter Schritt'), el('h2', {}, '💶 Zahlungseingang bestätigen'),
             el('p', { class: 'muted' }, 'Sobald das Geld vom Kunden da ist, bestätige es hier. Erst wenn beide Seiten bestätigt haben, ist der Auftrag abgeschlossen.')),
+          d.online_pay && d.online_pay.company_ready ? A.alert('info', 'Der Kunde kann jetzt online bezahlen. Dann wird das hier von allein erledigt. Bestätige nur, wenn du das Geld bar oder per Überweisung bekommen hast.') : null,
           A.field('Tatsächlich erhaltener Betrag in €', a2), m2,
           el('button', { class: 'btn primary ns-big', onclick: async () => { try { await A.post(`/api/orders/${o.id}/provider-payment`, { amount: a2.value }); A.toast('Zahlungseingang bestätigt'); A.render(); } catch (e) { m2.replaceChildren(A.alert('err', e.message)); } } }, '💶 Zahlung erhalten'));
       }
       actions.push(card);
     }
+    const payBox = A.payBox(d);
+    if (payBox) actions.push(payBox);
     if (role === 'kunde' && o.status === 'fertig_gemeldet' && o.customer_paid_cents == null) {
       const amt = amountInput(); const done = el('input', { type: 'checkbox' });
-      actions.push(el('div', { class: 'card stack' }, el('h3', {}, 'Durchführung und Bezahlung bestätigen'),
+      const box = (...kids) => (payBox ? el('details', { class: 'card ns-later' }, el('summary', {}, 'Schon bar oder per Überweisung bezahlt?'), el('div', { class: 'stack' }, ...kids)) : el('div', { class: 'card stack' }, ...kids));
+      actions.push(box(el('h3', {}, 'Durchführung und Bezahlung bestätigen'),
         el('label', { class: 'check' }, done, el('span', {}, 'Die Arbeit wurde durchgeführt.')), A.field('Von mir an den Betrieb gezahlter Betrag in €', amt),
         el('button', { class: 'btn primary', onclick: act(`/api/orders/${o.id}/customer-confirm`, () => ({ work_done: done.checked, amount: amt.value }), 'Danke für deine Bestätigung') }, 'Bestätigen')));
     }
@@ -126,7 +132,7 @@
     const tileC = (who, ok, okText, waitText) => el('div', { class: 'cf-tile ' + (ok ? 'ok' : 'wait') }, el('span', { class: 'cf-ico', 'aria-hidden': 'true' }, ok ? '✓' : '⏳'),
       el('div', {}, el('b', {}, who), el('span', { class: 'small' }, ok ? okText : waitText)));
     const confirmState = el('div', { class: 'cf-grid' },
-      tileC(role === 'betrieb' ? 'Du (Betrieb)' : 'Betrieb', o.provider_paid_cents != null, `Zahlung ${A.eur(o.provider_paid_cents)} erhalten`, ['vergeben', 'in_bearbeitung'].includes(o.status) ? 'Noch nicht fertig gemeldet' : 'Zahlungseingang noch offen'),
+      tileC(role === 'betrieb' ? 'Du (Betrieb)' : 'Betrieb', o.provider_paid_cents != null, `Zahlung ${A.eur(o.provider_paid_cents)} ${o.paid_online_at ? 'online ' : ''}erhalten`, ['vergeben', 'in_bearbeitung'].includes(o.status) ? 'Noch nicht fertig gemeldet' : 'Zahlungseingang noch offen'),
       tileC(role === 'kunde' ? 'Du (Kunde)' : 'Kunde', o.customer_paid_cents != null, `Durchführung und Zahlung ${A.eur(o.customer_paid_cents)} bestätigt`, o.status === 'fertig_gemeldet' ? 'Bestätigung steht noch aus' : 'Bestätigt nach der Fertigmeldung'));
 
     const cc = d.company_contact, cu = d.customer_contact, k = d.commission;
@@ -136,7 +142,7 @@
       el('ol', { class: 'chips', 'aria-label': 'Ablauf' }, STEPS.map((s) => el('li', { class: 'chip ' + (STEPS.indexOf(s) <= STEPS.indexOf(o.status) ? 'green' : '') }, A.label('requestStatus', s)))),
       o.status === 'klaerung' ? A.alert('warn', el('b', {}, 'In Klärung: '), o.dispute_reason || '', ' Die Agentur meldet sich.') : null,
       o.status === 'storniert' ? A.alert('err', 'Storniert: ', o.cancel_reason || '') : null,
-      msg,
+      back, msg,
       el('div', { class: 'layout' },
         el('div', { class: 'main stack' },
           actions.length ? el('div', { class: 'stack' }, ...actions) : null,
@@ -175,7 +181,7 @@
             el('div', {}, el('span', {}, 'Betrag'), el('b', {}, A.eur(k.amount_cents))),
             k.vat_bp ? el('div', {}, el('span', {}, `USt. ${A.pct(k.vat_bp)}`), el('b', {}, A.eur(k.vat_cents))) : null,
             k.invoice_number ? el('div', {}, el('span', {}, 'Rechnung'), el('b', {}, k.invoice_number)) : null,
-            el('p', { class: 'small muted' }, k.status === 'voraussichtlich' ? (o.fixed_cents != null ? 'Der Kunde zahlt sie mit dem Gesamtpreis an dich. ' : '') + 'Fällig wird sie erst, wenn beide Seiten Durchführung und Bezahlung bestätigt haben.' : 'Die Rechnung der Agentur erhältst du gesondert.')) : null))));
+            el('p', { class: 'small muted' }, k.status === 'voraussichtlich' ? (o.fixed_cents != null ? 'Der Kunde zahlt sie mit dem Gesamtpreis an dich. ' : '') + 'Fällig wird sie erst, wenn beide Seiten Durchführung und Bezahlung bestätigt haben.' : (o.paid_online_at ? 'Schon bei der Online-Zahlung abgezogen, du musst nichts überweisen. ' : '') + 'Die Rechnung der Agentur erhältst du gesondert.')) : null))));
   });
 
   // ---------- Fertiger Auftrag fürs Büro: Auftragsbogen und Exporte für Lexware Office, sevDesk & Co. ----------

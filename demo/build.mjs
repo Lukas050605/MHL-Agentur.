@@ -17,7 +17,7 @@ await esbuild.build({
   inject: [path.join(root, 'demo/shims/buffer-global.js')],
   define: { __dirname: '"/app/src"' },
   plugins: [{ name: 'shims', setup(b) {
-    b.onResolve({ filter: /^\.\/mailer$/ }, (a) => ({ path: a.path, external: true })); // Mailversand gibt es nur auf dem Server
+    b.onResolve({ filter: /^\.\/(mailer|stripe-client)$/ }, (a) => ({ path: a.path, external: true })); // Mailversand gibt es nur auf dem Server
     b.onResolve({ filter: /^(express|multer|node:sqlite|node:fs|node:path|node:crypto)$/ }, (a) => ({ path: path.join(root, 'demo/shims', shims[a.path]) }));
   } }],
   logLevel: 'warning',

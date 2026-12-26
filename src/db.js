@@ -261,6 +261,13 @@ function openDb(dataDir) {
   // Festpreis des Betriebs; gross_cents ist der Gesamtpreis des Kunden inkl. Vermittlung. Leer = alter Auftrag, Provision im Preis enthalten
   addCol('offers', 'fixed_cents', 'INTEGER');
   addCol('orders', 'fixed_cents', 'INTEGER');
+  // Online-Zahlung (Stripe): Konto des Betriebs mit Umgebung (test/live), Bezahlseite und Zahlung je Auftrag
+  addCol('companies', 'stripe_account_id', 'TEXT');
+  addCol('companies', 'stripe_mode', 'TEXT');
+  addCol('companies', 'stripe_ready', 'INTEGER NOT NULL DEFAULT 0');
+  addCol('orders', 'stripe_session_id', 'TEXT');
+  addCol('orders', 'stripe_payment_intent', 'TEXT');
+  addCol('orders', 'paid_online_at', 'TEXT');
   addCol('orders', 'scheduled_start', 'TEXT');
   addCol('orders', 'scheduled_end', 'TEXT');
   // 0 = registriert, aber noch nicht gewählt: „Ich suche einen Profi“ oder „Ich bin der Profi“

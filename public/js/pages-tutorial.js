@@ -23,7 +23,7 @@
     ] },
     auftrag: { rolle: 'kunde', icon: '🚗', titel: 'Auftrag & Bewertung', kurz: 'Vom Termin bis zu den Sternen', steps: [
       ['Termin und Nachrichten', 'Im Auftrag siehst du den Termin und schreibst direkt mit dem Betrieb. Meldungen kommen über die Glocke.', '#/meine-anfragen', 'Meine Anfragen'],
-      ['Durchführung und Zahlung bestätigen', 'Bezahlt wird direkt beim Betrieb. Ist alles erledigt, bestätigst du beides im Auftrag.'],
+      ['Durchführung und Zahlung bestätigen', 'Bietet der Betrieb Online-Zahlung an, bezahlst du direkt im Auftrag und bist fertig. Sonst zahlst du beim Betrieb und bestätigst beides im Auftrag.'],
       ['Etwas stimmt nicht?', 'Nutze „Problem melden“ im Auftrag. Dann schaut die Agentur mit drauf.'],
       ['Sterne vergeben', 'Nach der Bestätigung bewertest du den Betrieb. Dein Name steht nicht dabei.'],
     ] },
@@ -55,7 +55,8 @@
       ['Termin eintragen', 'Nimmt der Kunde an, bekommst du seine Kontaktdaten. Trag den Termin ein, dann sieht er ihn auch.', '#/meine-auftraege', 'Meine Aufträge'],
       ['Arbeit beginnen', 'Tippe darauf, sobald du am Auto bist. Der Kunde bekommt eine Meldung.'],
       ['Fertigstellung melden', 'Danach wirst du gefragt, ob das Geld schon da ist. Falls nicht, bestätigst du die Zahlung später.'],
-      ['Beide bestätigen', 'Erst wenn auch der Kunde bestätigt hat, ist der Auftrag abgeschlossen und er kann dich bewerten.'],
+      ['Online-Zahlung', 'Mit einem eigenen Stripe-Konto können Kunden gleich online bezahlen. Die Vermittlung wird automatisch abgezogen und die Zahlung trägt sich selbst ein. Stripe nimmt dafür eine eigene Gebühr.', '#/zahlungen', 'Online-Zahlung einrichten'],
+      ['Beide bestätigen', 'Ohne Online-Zahlung gilt: Erst wenn auch der Kunde bestätigt hat, ist der Auftrag abgeschlossen und er kann dich bewerten.'],
     ] },
     kalender: { rolle: 'betrieb', icon: '📅', titel: 'Kalender', kurz: 'Termine, Urlaub und Übersicht', steps: [
       ['Aufträge erscheinen von allein', 'Jeder Auftrag mit Termin steht im Kalender. Erledigte sind ausgegraut.', '#/kalender', 'Kalender öffnen'],
