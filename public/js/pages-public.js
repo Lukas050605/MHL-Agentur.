@@ -37,7 +37,7 @@
     const leave = () => document.body.classList.remove('fullscreen');
     const ico = (d, box = 24) => { const x = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); for (const [k, v] of Object.entries({ viewBox: `0 0 ${box} ${box}`, fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) x.setAttribute(k, v); x.innerHTML = d; return x; }; // nur eigene Icons
     const card = (n, href, img, title, text) => el('a', { class: 'st-card d' + n, href, onclick: leave },
-      el('img', { src: img, alt: '', width: 616, height: 322, decoding: 'async' }),
+      el('span', { class: 'st-pic' }, el('img', { src: img, alt: '', width: 616, height: 322, decoding: 'async' }), el('i', { class: 'st-gloss' }), el('i', { class: 'st-lamp' })),
       el('span', { class: 'st-body' }, el('span', {}, el('b', {}, title), el('span', { class: 'st-text' }, text)),
         el('span', { class: 'st-go' }, ico('<path d="M7 17L17 7M9 7h8v8"/>'))));
     const area = (d, t) => el('li', {}, ico(d), t);
@@ -45,8 +45,8 @@
       el('header', { class: 'st-top' }, el('img', { src: '/img/logo.webp', alt: 'MHL Agentur', width: 1086, height: 362 }),
         el('nav', { 'aria-label': 'Weitere Bereiche' }, el('a', { class: 'st-link', href: '#/b2b', onclick: leave }, 'Für Firmen'), el('a', { class: 'st-link', href: '#/partner', onclick: leave }, 'Partner werden'),
           el('a', { class: 'st-login', href: '#/konto?tab=anmelden', onclick: leave }, ico('<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>'), 'Anmelden'))),
-      el('img', { class: 'st-mark', src: '/img/start-mhl.webp', alt: '', width: 1727, height: 365, decoding: 'async' }),
-      el('div', { class: 'st-head' }, el('h1', { id: 'wegeTitel' }, 'Wie können wir dir helfen?'), el('p', {}, 'Wir verbinden Kunden mit Profis für Fahrzeugaufbereitung und Lackreparatur.')),
+      el('div', { class: 'st-mark', 'aria-hidden': 'true' }, el('img', { src: '/img/start-mhl.webp', alt: '', width: 1727, height: 365, decoding: 'async' }), el('i', { class: 'st-sweep' }), el('i', { class: 'st-star' })),
+      el('div', { class: 'st-head' }, el('h1', { id: 'wegeTitel', 'aria-label': 'Wie können wir dir helfen?' }, 'Wie können wir dir helfen?'.split(' ').map((w, i) => [el('span', { class: 'sw' + i, 'aria-hidden': 'true' }, w), ' '])), el('p', {}, 'Wir verbinden Kunden mit Profis für Fahrzeugaufbereitung und Lackreparatur.')),
       el('div', { class: 'st-cards' },
         card(1, '#/konto?tab=registrieren&rolle=betrieb', '/img/start-profi.webp', 'Ich bin Dienstleister', 'Neue Aufträge in meiner Nähe finden.'),
         card(2, '#/start', '/img/start-kunde.webp', 'Ich suche einen Profi', 'Angebote für mein Auto erhalten.')),
