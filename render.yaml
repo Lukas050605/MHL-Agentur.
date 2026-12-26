@@ -1,19 +1,39 @@
-# Render-Blueprint: öffentliche DEMO mit echtem Server (kostenloser Tarif, Daten werden bei Neustart zurückgesetzt).
+# Echter Betrieb der Plattform auf Render (Frankfurt), mit dauerhaftem Speicher.
+# Kosten: kleinster bezahlter Server plus 1 GB Speicher. Die Vorschau ohne Server läuft bei Netlify.
 services:
   - type: web
-    name: mhl-agentur-demo
+    name: mhl-agentur
     runtime: node
-    plan: free
+    plan: 0.5c-512mb
     region: frankfurt
-    buildCommand: npm ci
-    startCommand: npm run start:demo
+    branch: main
+    autoDeployTrigger: checksPass
+    buildCommand: npm ci --omit=dev
+    startCommand: npm run start:live
     healthCheckPath: /api/meta
+    disk:
+      name: mhl-daten
+      mountPath: /var/data
+      sizeGB: 1
     envVars:
       - key: NODE_VERSION
         value: "22"
-      - key: DEMO_MODE
-        value: "1"
       - key: DATA_DIR
-        value: /tmp/mhl-demo-data
+        value: /var/data
       - key: SECURE_COOKIES
         value: "1"
+      - key: ADMIN_EMAIL
+        value: mhl.agentur@gmail.com
+      - key: ADMIN_PASSWORD
+        generateValue: true
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: "465"
+      - key: SMTP_USER
+        value: mhl.agentur@gmail.com
+      - key: MAIL_FROM
+        value: MHL Agentur <mhl.agentur@gmail.com>
+      # App-Passwort von Google, wird bei Render abgefragt und nie ins Repository geschrieben
+      - key: SMTP_PASS
+        sync: false

@@ -47,14 +47,9 @@ npm run demo:reset && npm run demo
 
 Die Demo-Daten sind nur zum Testen gedacht und gehören nicht auf die echte Website.
 
-## Öffentlicher Link (Render.com, kostenlos)
+## Echter Betrieb (Render, Frankfurt)
 
-1. Öffne https://render.com/deploy?repo=https://github.com/Lukas050605/MHL-Agentur.
-2. Melde dich mit **„GitHub“** an und erlaube Render den Zugriff auf das Repository `MHL-Agentur.`.
-3. Klicke auf **„Deploy Blueprint“** bzw. **„Apply“**. Die Einstellungen kommen aus `render.yaml`, du musst nichts eintragen.
-4. Nach etwa 3–5 Minuten steht oben ein Link wie `https://mhl-agentur-demo.onrender.com`. Das ist deine Website.
-
-Im Gratis-Tarif schläft die Seite nach 15 Minuten ohne Besucher ein. Der erste Aufruf dauert dann etwa 1 Minute. Die Daten werden bei jedem Neustart auf die Demo-Daten zurückgesetzt, und oben auf der Seite steht ein gelber DEMO-Hinweis. Neue Änderungen landen automatisch dort.
+Die Einstellungen stehen in `render.yaml`: bezahlter Server mit dauerhaftem Speicher, echte Konten, keine Demo-Daten. Beim Anlegen fragt Render nach `SMTP_PASS` (App-Passwort vom Google-Konto). Der Verwaltungszugang wird beim ersten Start angelegt, das Passwort steht bei Render unter **Environment → ADMIN_PASSWORD**.
 
 ## B) Automatische Tests auf GitHub
 
