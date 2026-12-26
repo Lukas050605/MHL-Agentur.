@@ -35,20 +35,25 @@
     if (A.me) { A.go(homeFor()); return el('div'); }
     document.body.classList.add('fullscreen');
     const leave = () => document.body.classList.remove('fullscreen');
-    const card = (n, rolle, img, alt, title, text, cta) => el('a', { class: 'weg-card d' + n, href: rolle === 'kunde' ? '#/start' : '#/konto?tab=registrieren&rolle=' + rolle, onclick: leave },
-      el('span', { class: 'weg-img' }, el('img', { src: img, alt, width: 738, height: 355, decoding: 'async' })),
-      el('span', { class: 'weg-body' },
-        el('span', { class: 'weg-title' }, title),
-        el('span', { class: 'weg-text' }, text),
-        el('span', { class: 'weg-btn' }, cta, el('span', { class: 'weg-arrow', 'aria-hidden': 'true' }, '→'))));
-    return el('section', { class: 'wege', 'aria-labelledby': 'wegeTitel' },
-      el('div', { class: 'wege-glow', 'aria-hidden': 'true' }),
-      el('div', { class: 'wege-brand' }, el('img', { src: '/img/logo.webp', alt: 'MHL Agentur', width: 1086, height: 362, class: 'wege-logo' }), el('small', {}, 'Autopflege & Lackschäden')),
-      el('h1', { id: 'wegeTitel', class: 'wege-title' }, 'Wie können wir dir helfen?'),
-      el('div', { class: 'wege-cards' },
-        card(1, 'kunde', '/img/weg-kunde.jpg', 'Frau vor ihrem frisch gepflegten Auto', 'Mein Auto braucht Pflege', 'Profis in deiner Nähe ansehen. Ohne Anmeldung.', 'Profi finden'),
-        card(2, 'betrieb', '/img/weg-dienstleister.jpg', 'Aufbereiter poliert den Lack eines schwarzen Autos in der Halle', 'Ich bin Aufbereiter oder Lackierer', 'Anfragen aus deiner Region bekommen.', 'Aufträge bekommen')),
-      el('p', { class: 'wege-login' }, 'Schon dabei? ', el('a', { href: '#/konto?tab=anmelden', onclick: leave }, 'Anmelden'), ' · ', el('a', { href: '#/b2b', onclick: leave }, 'Für Firmen'), ' · ', el('a', { href: '#/partner', onclick: leave }, 'Partner werden')));
+    const ico = (d, box = 24) => { const x = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); for (const [k, v] of Object.entries({ viewBox: `0 0 ${box} ${box}`, fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) x.setAttribute(k, v); x.innerHTML = d; return x; }; // nur eigene Icons
+    const card = (n, href, img, title, text) => el('a', { class: 'st-card d' + n, href, onclick: leave },
+      el('img', { src: img, alt: '', width: 616, height: 322, decoding: 'async' }),
+      el('span', { class: 'st-body' }, el('span', {}, el('b', {}, title), el('span', { class: 'st-text' }, text)),
+        el('span', { class: 'st-go' }, ico('<path d="M7 17L17 7M9 7h8v8"/>'))));
+    const area = (d, t) => el('li', {}, ico(d), t);
+    return el('section', { class: 'st', 'aria-labelledby': 'wegeTitel' },
+      el('header', { class: 'st-top' }, el('img', { src: '/img/logo.webp', alt: 'MHL Agentur', width: 1086, height: 362 }),
+        el('nav', { 'aria-label': 'Weitere Bereiche' }, el('a', { class: 'st-link', href: '#/b2b', onclick: leave }, 'Für Firmen'), el('a', { class: 'st-link', href: '#/partner', onclick: leave }, 'Partner werden'),
+          el('a', { class: 'st-login', href: '#/konto?tab=anmelden', onclick: leave }, ico('<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>'), 'Anmelden'))),
+      el('img', { class: 'st-mark', src: '/img/start-mhl.webp', alt: '', width: 1727, height: 365, decoding: 'async' }),
+      el('div', { class: 'st-head' }, el('h1', { id: 'wegeTitel' }, 'Wie können wir dir helfen?'), el('p', {}, 'Wir verbinden Kunden mit Profis für Fahrzeugaufbereitung und Lackreparatur.')),
+      el('div', { class: 'st-cards' },
+        card(1, '#/konto?tab=registrieren&rolle=betrieb', '/img/start-profi.webp', 'Ich bin Dienstleister', 'Neue Aufträge in meiner Nähe finden.'),
+        card(2, '#/start', '/img/start-kunde.webp', 'Ich suche einen Profi', 'Angebote für mein Auto erhalten.')),
+      el('ul', { class: 'st-areas' },
+        area('<path d="M3 17v-3l2-1 2-4h8l3 4 2 1v3M3 17h18M6 17v2M18 17v2M7 13h10"/><path d="M20 3v4M18 5h4"/>', 'Mobile Autopflege'),
+        area('<path d="M3 21V9l9-5 9 5v12"/><path d="M7 21v-9h10v9M7 15h10M7 18h10"/>', 'Aufbereitung in der Halle'),
+        area('<path d="M4 6h10v4H9l-2 10H4l2-10H4z"/><path d="M14 8h2M19 5h.01M19 8h.01M19 11h.01M22 3.5h.01M22 8h.01M22 12.5h.01"/>', 'Lackschäden')));
   });
 
   // Anmelden / Registrieren auf einer Seite

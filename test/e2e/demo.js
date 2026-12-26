@@ -22,7 +22,7 @@ const errors = [];
   await p.goto(BASE + '/#/'); await p.waitForSelector('.w-logo');
   if (await p.locator('.demo-banner').count()) errors.push('Demo-Balken ist noch sichtbar');
   await p.click('button:has-text("Los geht")'); await p.waitForSelector('h1:has-text("Wie können wir dir helfen")');
-  await p.click('a.weg-card:has-text("Profi finden")'); await p.waitForSelector('h1:has-text("Was braucht dein Auto")'); // Suche geht ohne Konto
+  await p.click('a.st-card:has-text("Ich suche einen Profi")'); await p.waitForSelector('h1:has-text("Was braucht dein Auto")'); // Suche geht ohne Konto
   if (!(await p.textContent('footer')).includes('Testversion')) errors.push('Hinweis „Testversion“ fehlt im Fußbereich');
   await shot('1-suche-ohne-konto');
 
@@ -67,7 +67,7 @@ const errors = [];
 
   // Dienstleister über „Zwei Wege“ mit eigenem Anmeldeformular
   await logout();
-  await p.goto(BASE + '/#/wege'); await p.reload(); await p.click('a.weg-card:has-text("Aufträge bekommen")');
+  await p.goto(BASE + '/#/wege'); await p.reload(); await p.click('a.st-card:has-text("Ich bin Dienstleister")');
   await p.waitForSelector('h1:has-text("Aufträge aus deiner Region")'); await shot('4-dienstleister-anmeldung');
   await p.click('button:has-text("Weiter")'); await p.waitForSelector('text=Tippe an, was du machst');
   await p.click('label.choice:has-text("Politur und Lackaufbereitung")'); await p.fill('#f_plz', '63694'); await p.waitForFunction(() => document.querySelector('#f_city').value === 'Limeshain');
