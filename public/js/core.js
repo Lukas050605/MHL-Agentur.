@@ -174,6 +174,21 @@ window.App = (() => {
     const r = await A.get('/api/me');
     A.me = r.user; A.company = r.company;
   };
+  // Rundes Profilbild zum Antippen: wählt ein Bild und lädt es hoch
+  A.photoPicker = ({ photo, name, hint, upload, remove }) => {
+    const msg = el('div');
+    const inp = el('input', { type: 'file', accept: 'image/jpeg,image/png', class: 'sr', id: 'profilbild' });
+    inp.addEventListener('change', async () => {
+      if (!inp.files.length) return;
+      msg.replaceChildren(el('span', { class: 'small muted' }, 'Wird hochgeladen …'));
+      try { await upload(inp.files[0]); await A.loadMe(); A.toast('Profilbild gespeichert'); A.render(); } catch (e) { inp.value = ''; msg.replaceChildren(A.alert('err', e.message)); }
+    });
+    return el('div', { class: 'photo-pick' }, inp,
+      el('label', { for: 'profilbild', class: 'pp-round' }, photo ? el('img', { src: '/api/files/' + photo, alt: 'Dein Profilbild' }) : el('span', { 'aria-hidden': 'true' }, A.initials(name)), el('i', { 'aria-hidden': 'true' }, '+')),
+      el('div', { class: 'stack tight' }, el('label', { for: 'profilbild', class: 'btn ghost sm' }, photo ? 'Bild ändern' : 'Profilbild hochladen'),
+        photo ? el('button', { class: 'link small', type: 'button', onclick: async () => { try { await remove(); await A.loadMe(); A.toast('Bild entfernt'); A.render(); } catch (e) { msg.replaceChildren(A.alert('err', e.message)); } } }, 'Bild entfernen') : null,
+        el('span', { class: 'small muted' }, hint), msg));
+  };
   A.logout = async () => { await A.post('/api/auth/logout'); await A.loadMe(); A.go('#/wege'); };
   // Alles, was man selten braucht: am Computer unter „Mehr“, am Handy auf der Profil-Seite
   A.moreLinks = () => {
@@ -185,20 +200,20 @@ window.App = (() => {
     const nav = document.getElementById('nav');
     const isActive = (href) => { const h = href.split('?')[0], p = '#' + path; return h !== '#/' && (p === h || p.startsWith(h + '/')); };
     const link = (href, text) => el('a', { href, class: isActive(href) ? 'active' : null, 'aria-current': isActive(href) ? 'page' : null }, text);
-    const NAV_ICONS = { home: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/>', doc: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/>', search: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>', user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>' };
+    const NAV_ICONS = { home: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/>', doc: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/>', help: '<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11.5V17c3.5 2.5 8.5 2.5 12 0v-5.5"/><path d="M22 9v6"/>', search: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>', user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>' };
     const iconLink = (href, text, ic) => { const a = link(href, text); const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('width', '18'); s.setAttribute('height', '18'); s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', '2'); s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = NAV_ICONS[ic]; a.prepend(s); a.classList.add('has-icon'); return a; }; // eigene Konstanten
     const items = [];
     const role = A.me && A.me.role;
-    if (!role) items.push(link('#/start', 'Profi finden'), link('#/konto?tab=registrieren&rolle=betrieb', 'Für Aufbereiter'), link('#/b2b', 'Für Firmen'), link('#/konto?tab=anmelden', 'Anmelden'));
+    if (!role) items.push(link('#/start', 'Profi finden'), link('#/konto?tab=registrieren&rolle=betrieb', 'Für Aufbereiter'), link('#/b2b', 'Für Firmen'), link('#/tutorial', 'Tutorial'), link('#/konto?tab=anmelden', 'Anmelden'));
     if (A.me && !A.me.role_chosen) items.length = 0;
     // Wenige feste Punkte: am Computer oben, am Handy als Leiste unten
     let tabs = [];
-    if (role === 'kunde' && A.me.role_chosen) tabs = [['#/start', 'Suchen', 'search'], ['#/meine-anfragen', 'Anfragen', 'doc'], ['#/mein-profil', 'Profil', 'user']];
+    if (role === 'kunde' && A.me.role_chosen) tabs = [['#/start', 'Suchen', 'search'], ['#/meine-anfragen', 'Anfragen', 'doc'], ['#/tutorial', 'Tutorial', 'help'], ['#/mein-profil', 'Profil', 'user']];
     const teamRole = (A.me && A.me.team_role) || 'inhaber';
     if (role === 'betrieb' && A.me.role_chosen && teamRole === 'mitarbeiter') {
-      items.push(iconLink('#/meine-auftraege', 'Meine Autos', 'doc'), iconLink('#/kalender', 'Kalender', 'home'), link('#/konto-sicherheit', 'Passwort & Konto'),
+      items.push(iconLink('#/meine-auftraege', 'Meine Autos', 'doc'), iconLink('#/kalender', 'Kalender', 'home'), link('#/tutorial', 'Tutorial'), link('#/konto-sicherheit', 'Passwort & Konto'),
         el('button', { class: 'link', onclick: A.logout }, 'Abmelden'));
-    } else if (role === 'betrieb' && A.me.role_chosen) tabs = [['#/heute', 'Heute', 'home'], ['#/auftraege', 'Anfragen', 'search'], ['#/meine-auftraege', 'Aufträge', 'doc'], ['#/auftritt', 'Profil', 'user']];
+    } else if (role === 'betrieb' && A.me.role_chosen) tabs = [['#/heute', 'Heute', 'home'], ['#/auftraege', 'Anfragen', 'search'], ['#/meine-auftraege', 'Aufträge', 'doc'], ['#/tutorial', 'Tutorial', 'help'], ['#/auftritt', 'Profil', 'user']];
     const parent = { '/anfrage': '#/meine-anfragen', '/auftrag': role === 'kunde' ? '#/meine-anfragen' : '#/meine-auftraege', '/job': '#/auftraege', '/kalender': '#/heute', '/meine-angebote': '#/auftraege', '/gemerkt': '#/auftraege' };
     const here = path === '/anfrage/neu' ? '#/start' : parent['/' + path.split('/')[1]] || '#' + path;
     const tab = ([href, text, ic]) => { const a = iconLink(href, text, ic); const on = here === href; a.classList.toggle('active', on); if (on) a.setAttribute('aria-current', 'page'); return a; };
@@ -207,8 +222,8 @@ window.App = (() => {
     const bar = document.getElementById('tabbar');
     bar.replaceChildren(...tabs.map(tab)); bar.hidden = !tabs.length;
     document.body.classList.toggle('has-tabs', !!tabs.length);
-    if (role === 'partner') items.push(link('#/partnerbereich', 'Partnerbereich'), link('#/valu', 'Valu-Abo'), link('#/partner', 'So funktioniert’s'), link('#/konto-sicherheit', 'Passwort & Konto'));
-    if (role === 'admin') items.push(link('#/verwaltung', 'Verwaltung'), link('#/auftraege', 'Auftragsübersicht'), link('#/konto-sicherheit', 'Passwort & Konto'));
+    if (role === 'partner') items.push(link('#/partnerbereich', 'Partnerbereich'), link('#/valu', 'Valu-Abo'), link('#/partner', 'So funktioniert’s'), link('#/tutorial', 'Tutorial'), link('#/konto-sicherheit', 'Passwort & Konto'));
+    if (role === 'admin') items.push(link('#/verwaltung', 'Verwaltung'), link('#/auftraege', 'Auftragsübersicht'), link('#/tutorial', 'Tutorial'), link('#/konto-sicherheit', 'Passwort & Konto'));
     if (role && role !== 'betrieb') items.push(el('button', { class: 'link', onclick: async () => { await A.post('/api/auth/logout'); await A.loadMe(); A.go('#/'); } }, 'Abmelden'));
     nav.replaceChildren(...items);
     document.body.classList.toggle('logged-in', !!role);
@@ -224,7 +239,7 @@ window.App = (() => {
         const name = (role === 'betrieb' && A.company && A.company.name) || (role === 'partner' && A.me.company_name) || A.me.name || '';
         chip.href = dest[0]; chip.title = dest[1]; chip.setAttribute('aria-label', dest[1] + (name ? ': ' + name : ''));
         chip.classList.toggle('active', ('#' + path).startsWith(dest[0]));
-        chip.replaceChildren(el('span', { class: 'uc-avatar', 'aria-hidden': 'true' }, (name.trim()[0] || '?').toUpperCase()), el('span', { class: 'uc-name' }, name));
+        chip.replaceChildren(el('span', { class: 'uc-avatar', 'aria-hidden': 'true' }, A.me.photo ? el('img', { src: '/api/files/' + A.me.photo, alt: '' }) : (name.trim()[0] || '?').toUpperCase()), el('span', { class: 'uc-name' }, name));
       }
     }
     document.getElementById('menuBtn').hidden = items.length === 0;

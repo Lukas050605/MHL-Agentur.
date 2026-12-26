@@ -397,7 +397,7 @@
     datenschutz: () => [el('h1', {}, 'Datenschutzinformationen'), draft(),
       el('h2', {}, '1. Verantwortlicher'), el('p', {}, M('Name und Anschrift des Verantwortlichen, Kontakt')),
       el('h2', {}, '2. Welche Daten wir verarbeiten'),
-      el('p', {}, 'Konto: Name, E-Mail, Passwort (nur als Hash gespeichert), optional Telefon. Anfragen: Fahrzeug, Leistung, PLZ/Ort, optionale genaue Anschrift, Beschreibung, optionale Fotos. Betriebe: Firmendaten, Kontaktdaten, Leistungen, Nachweise. Aufträge: Angebote, Status, Bestätigungen, Provisionsdaten.'),
+      el('p', {}, 'Konto: Name, E-Mail, Passwort (nur als Hash gespeichert), optional Telefon und Profilbild. Anfragen: Fahrzeug, Leistung, PLZ/Ort, optionale genaue Anschrift, Beschreibung, optionale Fotos. Betriebe: Firmendaten, Kontaktdaten, Leistungen, Nachweise. Aufträge: Angebote, Status, Bestätigungen, Provisionsdaten.'),
       el('p', {}, 'E-Mails: Bei einem neuen Angebot und beim Zurücksetzen des Passworts schicken wir eine Nachricht an die hinterlegte Adresse. ', M('E-Mail-Dienstleister und Auftragsverarbeitungsvertrag')),
       el('h2', {}, '3. Zwecke und Rechtsgrundlagen'),
       el('p', {}, 'Vermittlung und Durchführung des Nutzungsvertrags (Art. 6 Abs. 1 lit. b DSGVO); gesetzliche Aufbewahrungspflichten für Abrechnungsdaten (Art. 6 Abs. 1 lit. c DSGVO); Missbrauchsabwehr und Sicherheit (Art. 6 Abs. 1 lit. f DSGVO).'),

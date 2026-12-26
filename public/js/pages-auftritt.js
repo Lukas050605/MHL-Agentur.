@@ -100,7 +100,9 @@
     const r = c.rating;
     const pic = c.logo ? el('img', { src: '/api/files/' + c.logo, alt: 'Foto oder Logo' }) : el('span', {}, A.initials(c.name));
     const thumbs = c.gallery.slice(0, 3);
+    const canPhoto = !['buero', 'teamleiter'].includes(A.me.team_role);
     return [
+      canPhoto ? A.photoPicker({ photo: c.logo, name: c.name, hint: 'JPG oder PNG. Das sehen Kunden in der Suche.', upload: (f) => { const fd = new FormData(); fd.append('purpose', 'work_example'); fd.append('kind', 'logo'); fd.append('files', f); return A.api('POST', '/api/my/company/files', fd, true); }, remove: () => A.api('DELETE', '/api/files/' + c.logo) }) : null,
       d.missing && d.missing.length ? el('div', { class: 'au-open', role: 'status' },
         el('span', { class: 'au-dot', 'aria-hidden': 'true' }),
         el('p', {}, el('b', {}, 'Noch offen: '), d.missing.join(', ').replace(/, ([^,]*)$/, ' und $1') + '.'),

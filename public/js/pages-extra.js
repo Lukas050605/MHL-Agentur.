@@ -67,7 +67,7 @@
   };
   A.route('/konto-sicherheit', () => {
     if (!A.me) { const e = new Error('Bitte anmelden'); e.status = 401; throw e; }
-    return A.page(el('div', { class: 'narrow stack' }, el('h1', {}, 'Passwort & Konto'), el('p', { class: 'muted' }, 'Angemeldet als ' + A.me.email), A.accountCards()));
+    return A.page(el('div', { class: 'narrow stack' }, el('h1', {}, 'Passwort & Konto'), el('p', { class: 'muted' }, 'Angemeldet als ' + A.me.email), A.me.role === 'partner' ? A.photoPicker({ photo: A.me.photo, name: A.me.name, hint: A.me.role === 'kunde' ? 'JPG oder PNG. Sieht nur ein Betrieb, den du beauftragst.' : 'JPG oder PNG. Nicht öffentlich.', upload: (f) => { const fd = new FormData(); fd.append('photo', f); return A.api('POST', '/api/my/photo', fd, true); }, remove: () => A.api('DELETE', '/api/my/photo') }) : null, A.accountCards()));
   });
 
   // ---------- Kundenprofil mit Fahrzeugen ----------
@@ -100,7 +100,7 @@
     };
     const daysSince = (s) => Math.floor((Date.now() - new Date(s + 'T12:00:00').getTime()) / 86400000);
     return A.page(el('div', { class: 'stack' },
-      el('h1', {}, 'Mein Profil'),
+      el('h1', {}, 'Mein Profil'), A.photoPicker({ photo: A.me.photo, name: A.me.name, hint: A.me.role === 'kunde' ? 'JPG oder PNG. Sieht nur ein Betrieb, den du beauftragst.' : 'JPG oder PNG. Nicht öffentlich.', upload: (f) => { const fd = new FormData(); fd.append('photo', f); return A.api('POST', '/api/my/photo', fd, true); }, remove: () => A.api('DELETE', '/api/my/photo') }),
       el('div', { class: 'layout' },
         el('div', { class: 'main stack' },
           el('h2', {}, 'Meine Fahrzeuge'),

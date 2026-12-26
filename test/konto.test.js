@@ -155,3 +155,21 @@ test('Ohne Mailversand: Passwort vergessen sagt ehrlich, dass es noch nicht akti
   assert.equal(r.status, 503); assert.equal((await (await fetch(u + '/api/meta')).json()).mailEnabled, false);
   s.close(); fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('Profilbild: Kunde lädt hoch, nur der beauftragte Betrieb sieht es, Ersetzen und Löschen räumen auf', async () => {
+  const a = await provider(), b = await provider(), k = await register('kunde');
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64');
+  const up = () => { const f = new FormData(); f.append('photo', new Blob([png], { type: 'image/png' }), 'ich.png'); return k.form('/api/my/photo', f); };
+  const alt = ok(await up()).id, neu = ok(await up()).id;
+  assert.equal(ok(await k.get('/api/me')).user.photo, neu);
+  assert.equal((await k.get('/api/files/' + alt)).status, 404);
+  const { id } = ok(await k.post('/api/requests', REQ));
+  const of = ok(await a.post(`/api/requests/${id}/offers`, OFFER)).id;
+  for (const c of [a, b, client()]) assert.equal((await c.get('/api/files/' + neu)).status, 404);
+  const { order_id } = ok(await k.post(`/api/offers/${of}/accept`, { accept_terms: true, acknowledge_intermediary: true }));
+  assert.equal((await a.get('/api/files/' + neu)).status, 200); assert.equal((await b.get('/api/files/' + neu)).status, 404);
+  assert.ok(JSON.stringify(ok(await a.get('/api/orders/' + order_id))).includes(neu));
+  db.prepare("UPDATE orders SET status = 'bestaetigt' WHERE id = ?").run(order_id);
+  ok(await k.post('/api/auth/delete-account', { current_password: PW, confirm: true }));
+  assert.equal((await a.get('/api/files/' + neu)).status, 404); assert.equal(db.prepare('SELECT COUNT(*) AS n FROM files WHERE id = ?').get(neu).n, 0);
+});

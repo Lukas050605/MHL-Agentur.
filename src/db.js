@@ -449,6 +449,7 @@ function openDb(dataDir) {
   addCol('orders', 'rework_note', "TEXT NOT NULL DEFAULT ''");
   addCol('companies', 'office_export', 'INTEGER NOT NULL DEFAULT 1');
   addCol('companies', 'office_email', "TEXT NOT NULL DEFAULT ''");
+  addCol('users', 'photo_file_id', 'TEXT'); // Profilbild (nicht öffentlich; Betriebe nutzen ihr Logo)
   // Gezielte Anfrage an einen Betrieb. target_open = 1: auch andere Betriebe dürfen anbieten.
   // Bewusst ohne Fremdschlüssel: Verschwindet der Betrieb, darf die Anfrage nicht von allein für alle sichtbar werden.
   addCol('requests', 'target_company_id', 'INTEGER');

@@ -87,6 +87,8 @@ Wichtig:
 - **Profilkarte** in Suche und Ranking: Foto/Logo, Name, Art, Ort, Sterne, die drei häufigsten Stärken aus Bewertungen; Klick öffnet das vollständige Portfolio.
 - **Suche (`#/start`, ohne Konto):** Bedarf antippen, PLZ eingeben, Profis nach Entfernung sehen. Der Umkreis wächst von allein (25, 50, 100 km). „Anfragen“ geht gezielt an einen Betrieb, „Angebote von allen holen“ an alle passenden.
 - **Anfrage:** zwei Schritte (Was und wo, Dein Auto), ohne Konto kommt der Kontakt als dritter dazu. Beschreibung, Budget und weitere Angaben sind freiwillig. Die genaue Anschrift wird erst bei der Beauftragung gefragt.
+- **Tutorial (`#/tutorial`):** eine kurze Anleitung je Bereich, passend zur Rolle. Texte stehen in `public/js/pages-tutorial.js`; bei neuen oder umbenannten Funktionen dort mitpflegen.
+- **Profilbild:** Betriebe laden ihr Bild direkt auf der Profil-Seite hoch (öffentlich). Bilder von Kunden sieht nur ein beauftragter Betrieb.
 - **Heute (`#/heute`):** Startseite für Betriebe mit offenen Aufgaben, neuen Anfragen und nächsten Terminen. Am Handy führt eine Leiste unten durch die Hauptbereiche, alles andere steht unter „Profil“.
 - **Kundenprofil:** Name, Telefon und Fahrzeuge mit **letzter Reinigung**. Das Datum aktualisiert sich automatisch, sobald ein Auftrag über die Plattform beidseitig bestätigt ist, und lässt sich manuell eintragen.
 - **Anfragen verwalten:** Kunden können Anfragen bearbeiten, Fotos ergänzen und Anfragen zurückziehen, solange nichts vergeben ist.

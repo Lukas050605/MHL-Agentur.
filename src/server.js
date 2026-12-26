@@ -389,6 +389,8 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
         }
       }
       db.prepare('DELETE FROM vehicles WHERE user_id = ?').run(u.id);
+      gone.push(...db.prepare("SELECT id FROM files WHERE owner_user_id = ? AND kind = 'profilbild'").all(u.id));
+      db.prepare('UPDATE users SET photo_file_id = NULL WHERE id = ?').run(u.id);
       if (c) {
         const kept = !!db.prepare('SELECT 1 FROM orders WHERE company_id = ?').get(c.id);
         for (const o of db.prepare("SELECT o.id, r.id AS rid, r.customer_id FROM offers o JOIN requests r ON r.id = o.request_id WHERE o.company_id = ? AND o.status = 'offen'").all(c.id)) {
@@ -427,7 +429,8 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
   app.get('/api/me', h((req) => {
     if (!req.user) return { user: null };
     const c = req.user.role === 'betrieb' ? companyOf(req.user.id) : null;
-    return { user: req.user, company: c ? { id: c.id, name: c.name, complete: profileComplete(c), owner: c.user_id === req.user.id } : null };
+    const photo = c ? portfolioFiles(c.id).logo : db.prepare('SELECT photo_file_id AS p FROM users WHERE id = ?').get(req.user.id).p;
+    return { user: { ...req.user, photo: photo || null }, company: c ? { id: c.id, name: c.name, complete: profileComplete(c), owner: c.user_id === req.user.id } : null };
   }));
 
   app.get('/api/meta', h(() => ({
@@ -439,6 +442,25 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     geoAvailable: geoAvailable(), mailEnabled: !!mailer, resetEnabled: !!mailer || showResetLink,
     demo: process.env.DEMO_MODE === '1',
   })));
+
+  // ================= Profilbild (Kunden und Partner; Betriebe nutzen ihr Logo) =================
+  const dropPhoto = (userId) => {
+    const old = db.prepare('SELECT photo_file_id AS p FROM users WHERE id = ?').get(userId).p;
+    if (!old) return;
+    db.prepare('UPDATE users SET photo_file_id = NULL WHERE id = ?').run(userId);
+    db.prepare('DELETE FROM files WHERE id = ?').run(old);
+    const p = filePath(uploadDir, old); if (p) fs.rmSync(p, { force: true });
+  };
+  app.post('/api/my/photo', need('kunde', 'partner'), upload.array('photo', 1), h((req) => {
+    const f = (req.files || [])[0];
+    if (!f) throw bad('Keine Datei ausgewählt');
+    let s; try { s = storeUpload(uploadDir, f.buffer); } catch (e) { throw bad(e.message); }
+    dropPhoto(req.user.id);
+    db.prepare("INSERT INTO files (id, owner_user_id, purpose, kind, mime, size) VALUES (?,?,'request_photo','profilbild',?,?)").run(s.id, req.user.id, s.mime, s.size);
+    db.prepare('UPDATE users SET photo_file_id = ? WHERE id = ?').run(s.id, req.user.id);
+    return { id: s.id };
+  }));
+  app.delete('/api/my/photo', need('kunde', 'partner'), h((req) => { dropPhoto(req.user.id); return { ok: true }; }));
 
   // ================= Anfragen (Kunde) =================
   function readRequest(b, userId) {
@@ -971,6 +993,8 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     if (f.purpose === 'work_example') return true; // Arbeitsbeispiele sind Teil des öffentlichen Profils
     if (!user) return false;
     if (user.role === 'admin' || f.owner_user_id === user.id) return true;
+    // Profilbild eines Kunden: nur für Betriebe, die er beauftragt hat
+    if (f.kind === 'profilbild') return user.role === 'betrieb' && !!db.prepare('SELECT 1 FROM orders WHERE customer_id = ? AND company_id = ?').get(f.owner_user_id, companyOf(user.id)?.id ?? 0);
     if (f.purpose === 'request_photo' && user.role === 'betrieb') {
       const r = getRequest(f.request_id); const c = companyOf(user.id);
       if (!r || !c || r.hidden) return false;
@@ -992,7 +1016,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
   app.delete('/api/files/:id', need(), h((req) => {
     const f = db.prepare('SELECT * FROM files WHERE id = ?').get(String(req.params.id));
     if (!f || f.owner_user_id !== req.user.id) throw notFound();
-    if (f.purpose === 'request_photo' && getRequest(f.request_id)?.status !== 'offen') throw new HttpError(409, 'Fotos vergebener Aufträge bleiben zur Nachvollziehbarkeit erhalten');
+    if (f.purpose === 'request_photo' && f.kind !== 'profilbild' && getRequest(f.request_id)?.status !== 'offen') throw new HttpError(409, 'Fotos vergebener Aufträge bleiben zur Nachvollziehbarkeit erhalten');
     if (f.purpose === 'proof' && db.prepare('SELECT 1 FROM verifications WHERE file_id = ?').get(f.id)) throw new HttpError(409, 'Dieser Nachweis wurde bereits geprüft und bleibt gespeichert');
     const gone = f.pair ? db.prepare('SELECT id FROM files WHERE company_id = ? AND pair = ?').all(f.company_id, f.pair) : [f];
     for (const g of gone) { db.prepare('UPDATE employees SET photo_file_id = NULL WHERE photo_file_id = ?').run(g.id); db.prepare('DELETE FROM files WHERE id = ?').run(g.id); const p = filePath(uploadDir, g.id); if (p) fs.rmSync(p, { force: true }); }
@@ -1353,13 +1377,13 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     const r = getRequest(o.request_id);
     const offer = db.prepare('SELECT * FROM offers WHERE id = ?').get(o.offer_id);
     const c = companyById(o.company_id);
-    const cust = db.prepare('SELECT name, email, phone FROM users WHERE id = ?').get(o.customer_id);
+    const cust = db.prepare('SELECT name, email, phone, photo_file_id FROM users WHERE id = ?').get(o.customer_id);
     const out = {
       order: o, role, request: { ...publicRequest(r, null, true), plz: r.plz },
       offer: customerOffer(offer, null, role !== 'kunde'),
       // Kontaktdaten nur für die Beteiligten dieses Auftrags (zweckgebunden)
       company_contact: { id: c.id, name: c.name, contact_person: c.contact_person, street: c.street, plz: c.plz, city: c.city, email: c.email, phone: c.phone, workshop_address: c.workshop_address, vat_mode: c.vat_mode },
-      customer_contact: role === 'kunde' ? null : { name: cust.name, email: cust.email, phone: cust.phone, address: r.address_private, plz: r.plz, city: r.city },
+      customer_contact: role === 'kunde' ? null : { name: cust.name, photo: cust.photo_file_id || null, email: cust.email, phone: cust.phone, address: r.address_private, plz: r.plz, city: r.city },
     };
     if (role !== 'kunde') out.commission = commissionOf(o.id);
     const emp = o.employee_id ? db.prepare('SELECT id, name, role_title, color, photo_file_id FROM employees WHERE id = ?').get(o.employee_id) : null;

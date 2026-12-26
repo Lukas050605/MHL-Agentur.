@@ -75,7 +75,18 @@ const errors = [];
   await p.fill('#f_email', 'dana@test.de'); await p.fill('#f_phone', '0170 3333333'); await p.fill('#f_password', 'testpasswort1');
   await p.check('input[name=accept_terms]'); await p.click('button:has-text("Los geht")');
   await p.waitForSelector('h2:has-text("Fast fertig")'); await p.waitForTimeout(700); await shot('5-heute');
-  await p.click('#tabbar a:has-text("Profil")'); await p.waitForSelector('h1:has-text("Dein Profil")'); await p.waitForTimeout(900); await shot('5b-profil');
+  await p.click('#tabbar a:has-text("Profil")'); await p.waitForSelector('h1:has-text("Dein Profil")');
+  const bild = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64');
+  await p.setInputFiles('#profilbild', { name: 'logo.png', mimeType: 'image/png', buffer: bild }); await p.waitForSelector('.pp-round img'); await p.waitForTimeout(900); await shot('5b-profil');
+  // Tutorial: Übersicht, jede Anleitung bis „Fertig“, alle Links führen auf echte Seiten
+  await p.click('#tabbar a:has-text("Tutorial")'); await p.waitForSelector('h1:has-text("Tutorial")'); await p.waitForTimeout(700); await shot('5c-tutorial');
+  for (const key of await p.$$eval('.tut-tile', (x) => x.map((a) => a.getAttribute('href')))) {
+    await p.goto(BASE + '/' + key); await p.waitForSelector('.tut-step h2'); const links = [];
+    for (;;) { links.push(...await p.$$eval('.tut-step a', (x) => x.map((a) => a.getAttribute('href')))); const t = await p.textContent('.wiz-actions .primary'); if (key.endsWith('=anfragen') && t === 'Weiter') { await p.waitForTimeout(400); await shot('5d-tutorial-schritt'); } await p.click('.wiz-actions .primary'); if (t === 'Fertig') break; }
+    await p.waitForSelector('h1:has-text("Tutorial")');
+    for (const l of links) { await p.goto(BASE + '/' + l); await p.waitForSelector('main h1'); const tx = await p.textContent('main'); if (/Seite nicht gefunden|Keine Berechtigung/.test(tx)) errors.push('Tutorial-Link kaputt: ' + l); }
+  }
+  await p.goto(BASE + '/#/heute');
 
   // Partnerprogramm: Vertriebspartner wirbt einen Dienstleister
   await logout();
@@ -119,7 +130,7 @@ const errors = [];
   await logout(); await p.goto(BASE + '/#/konto?tab=anmelden'); await p.click('a:has-text("Passwort vergessen")'); await p.waitForSelector('h1:has-text("Passwort vergessen")'); await p.fill('#f_email', 'gast@test.de'); await p.click('button:has-text("Link anfordern")');
   await p.click('a:has-text("Neues Passwort festlegen")'); await p.waitForSelector('h1:has-text("Neues Passwort")'); await p.fill('#f_password', 'neuespasswort1'); await p.click('button:has-text("Passwort speichern")');
   await p.waitForSelector('h1:has-text("Willkommen zurück")'); await p.fill('#f_email', 'gast@test.de'); await p.fill('#f_password', 'neuespasswort1'); await p.click('form button[type=submit]');
-  await p.waitForSelector('h1:has-text("Was braucht dein Auto")'); await p.goto(BASE + '/#/mein-profil'); await p.waitForSelector('summary:has-text("Passwort ändern")'); await p.click('summary:has-text("Konto löschen")'); await shot('15-profil');
+  await p.waitForSelector('h1:has-text("Was braucht dein Auto")'); await p.goto(BASE + '/#/mein-profil'); await p.waitForSelector('summary:has-text("Passwort ändern")'); await p.waitForTimeout(900); await p.click('summary:has-text("Konto löschen")'); await shot('15-profil');
   await p.fill('.acc-del input[type=password]', 'neuespasswort1'); await p.check('.acc-del input[type=checkbox]'); await p.click('button:has-text("Konto löschen")');
   await p.waitForSelector('h1:has-text("Wie können wir dir helfen")');
 

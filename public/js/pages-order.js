@@ -163,7 +163,7 @@
             el('p', {}, el('b', {}, cc.name), el('br'), cc.contact_person, el('br'), cc.street, el('br'), `${cc.plz} ${cc.city}`),
             cc.workshop_address ? el('p', { class: 'small' }, 'Halle/Werkstatt: ', cc.workshop_address) : null,
             el('p', {}, el('a', { href: 'tel:' + cc.phone }, cc.phone), el('br'), el('a', { href: 'mailto:' + cc.email }, cc.email))),
-          cu ? el('div', { class: 'card stack' }, el('h3', {}, 'Kunde'), el('p', {}, el('b', {}, cu.name), el('br'), cu.address || '(keine genaue Anschrift angegeben)', el('br'), `${cu.plz} ${cu.city}`),
+          cu ? el('div', { class: 'card stack' }, el('h3', {}, 'Kunde'), cu.photo ? el('img', { class: 'cu-photo', src: '/api/files/' + cu.photo, alt: 'Profilbild von ' + cu.name }) : null, el('p', {}, el('b', {}, cu.name), el('br'), cu.address || '(keine genaue Anschrift angegeben)', el('br'), `${cu.plz} ${cu.city}`),
             el('p', {}, cu.phone ? el('a', { href: 'tel:' + cu.phone }, cu.phone) : 'kein Telefon angegeben', el('br'), el('a', { href: 'mailto:' + cu.email }, cu.email)),
             el('p', { class: 'small muted' }, 'Diese Daten dürfen nur für diesen Auftrag verwendet werden.')) : null,
           k ? el('div', { class: 'card calc stack' }, el('h3', {}, 'Provision'),

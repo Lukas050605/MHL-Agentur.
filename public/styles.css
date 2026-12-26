@@ -1745,3 +1745,26 @@ input[type=file]::file-selector-button { font: inherit; font-weight: 700; min-he
 @keyframes stGloss { 0% { left: -45%; opacity: 0; } 6% { opacity: .8; } 24% { left: 115%; opacity: 0; } 100% { left: 115%; opacity: 0; } }
 @keyframes stPop { from { opacity: 0; transform: scale(.3); } }
 @media (prefers-reduced-motion: reduce) { .st-go { transition: none; } }
+
+/* ---------- Tutorial und Profilbild ---------- */
+.tut-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
+.tut-tile { display: flex; align-items: center; gap: 14px; padding: 14px 16px; min-height: 76px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r); color: var(--ink); text-decoration: none; }
+.tut-tile:hover { border-color: var(--green); color: var(--ink); }
+.tut-tile > span:nth-child(2) { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.tut-ico { font-size: 26px; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 12px; background: var(--green-bg); flex: none; }
+.tut-ok { width: 26px; height: 26px; border-radius: 50%; background: var(--green-dark); color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 14px; flex: none; }
+.tut-bar { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+.tut-bar span { height: 8px; border-radius: 4px; background: var(--line-2); } .tut-bar span.on { background: var(--green); }
+.tut-step { min-height: 280px; } .tut-step h2, .tut-step p { margin: 0; } .tut-step p { font-size: 18px; } .tut-step p.small { font-size: 14px; }
+.tut-no { width: 54px; height: 54px; border-radius: 50%; background: var(--green-dark); color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 24px; }
+@media (prefers-reduced-motion: no-preference) { .tut-step.in { animation: tutIn .3s ease both; } }
+@keyframes tutIn { from { opacity: 0; transform: translateY(12px); } }
+.photo-pick { display: flex; align-items: center; gap: 18px; position: relative; }
+.pp-round { position: relative; width: 92px; height: 92px; flex: none; cursor: pointer; border-radius: 50%; background: var(--green-bg); color: var(--green-ink); display: grid; place-items: center; font-size: 30px; font-weight: 800; }
+.pp-round img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block; }
+.pp-round i { position: absolute; right: -2px; bottom: -2px; width: 32px; height: 32px; border-radius: 50%; background: var(--green-dark); color: #fff; border: 3px solid var(--bg); display: grid; place-items: center; font-style: normal; font-size: 20px; line-height: 1; }
+.photo-pick input:focus-visible + .pp-round { outline: 3px solid var(--green); outline-offset: 3px; }
+.photo-pick .stack { align-items: flex-start; gap: 6px; }
+.uc-avatar { overflow: hidden; } .uc-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.cu-photo { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; }
+@media (max-width: 760px) { .tabbar a { font-size: 12px; } }
