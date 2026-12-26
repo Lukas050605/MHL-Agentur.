@@ -57,7 +57,7 @@ function haversineKm(a, b) {
 }
 
 // mailer: { baseUrl, send({ to, subject, text }) } oder null. showResetLink: nur für die Browser-Testversion, dort gibt es keine Mails.
-function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = null, seedGeo = false, showResetLink = false } = {}) {
+function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = null, seedGeo = false, showResetLink = false, adminDeviceLock = false } = {}) {
   dataDir = dataDir || path.join(__dirname, '..', 'data');
   const db = openDb(dataDir);
   if (seedGeo) require('./geo-seed')(db);
@@ -93,6 +93,8 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
   });
   app.use((req, res, next) => {
     req.user = auth.sessionUser(db, req);
+    // Verwaltung nur vom freigegebenen Gerät, auch wenn eine Sitzung gestohlen wurde
+    if (adminDeviceLock && req.user && req.user.role === 'admin' && !auth.deviceKnown(db, req, req.user.id)) req.user = null;
     if (req.user && req.user.role === 'betrieb') {
       const m = db.prepare('SELECT * FROM company_members WHERE user_id = ?').get(req.user.id);
       req.user.team_role = m ? m.team_role : 'inhaber';
@@ -300,7 +302,13 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     const u = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
     if (!u || !auth.verifyPassword(String(b.password || ''), u.pw_hash)) throw new HttpError(401, 'E-Mail oder Passwort ist falsch');
     if (u.locked) throw forbidden('Dieses Konto ist gesperrt. Bitte wende dich an die Agentur.');
-    res.set('Set-Cookie', auth.cookieHeader(auth.createSession(db, u.id), secureCookies));
+    let device = null;
+    if (adminDeviceLock && u.role === 'admin') {
+      device = auth.claimDevice(db, req, u.id, secureCookies);
+      if (!device) { audit(u.id, 'login_fremdes_geraet', 'user', u.id); throw forbidden('Die Verwaltung ist nur auf dem freigegebenen Gerät erreichbar.'); }
+    }
+    const session = auth.cookieHeader(auth.createSession(db, u.id), secureCookies);
+    res.set('Set-Cookie', device ? [session, device] : session);
     return { ok: true };
   }));
 
@@ -2333,7 +2341,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
 if (require.main === module) {
   const port = Number(process.env.PORT || 3000);
   const { mailerFromEnv } = require('./mailer');
-  const app = createApp({ dataDir: process.env.DATA_DIR, secureCookies: process.env.SECURE_COOKIES === '1', seedGeo: true, mailer: mailerFromEnv() });
+  const app = createApp({ dataDir: process.env.DATA_DIR, secureCookies: process.env.SECURE_COOKIES === '1', adminDeviceLock: process.env.ADMIN_DEVICE_LOCK === '1', seedGeo: true, mailer: mailerFromEnv() });
   app.listen(port, () => console.log(`MHL Agentur läuft auf http://localhost:${port}`));
 }
 

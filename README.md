@@ -29,6 +29,7 @@ Umgebungsvariablen:
 - `PORT` (Standard 3000)
 - `DATA_DIR` (Ordner für Datenbank und Uploads, Standard `data`)
 - `SECURE_COOKIES=1` hinter HTTPS
+- `ADMIN_DEVICE_LOCK=1`: Verwaltung nur im zuerst angemeldeten Browser. Zurücksetzen (Gerät und Passwort): `ADMIN_RESET` auf einen neuen Wert setzen und neu starten.
 
 ## Testen (Codespaces, Demo-Zugänge, automatische Tests)
 

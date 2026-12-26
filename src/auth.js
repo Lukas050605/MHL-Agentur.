@@ -44,6 +44,22 @@ function sessionUser(db, req) {
   return { id: row.id, email: row.email, name: row.name, phone: row.phone, role: row.role, role_chosen: row.role_chosen === 1, company_name: row.company_name || '' };
 }
 
+// Gerätesperre der Verwaltung: Das erste Gerät nach dem Einrichten wird freigegeben, danach zählt nur noch sein Cookie.
+const DEVICE_DAYS = 400; // Höchstdauer, die Browser zulassen; wird bei jeder Anmeldung erneuert
+const deviceKnown = (db, req, userId) => {
+  const token = parseCookies(req.headers.cookie).mhl_geraet;
+  return !!token && !!db.prepare('SELECT 1 FROM admin_devices WHERE token_hash = ? AND user_id = ?').get(sha(token), userId);
+};
+const deviceCookie = (token, secure) => `mhl_geraet=${token}; Path=/; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}; Max-Age=${DEVICE_DAYS * 86400}`;
+/** Gibt den Cookie für ein erlaubtes Gerät zurück, sonst null. */
+function claimDevice(db, req, userId, secure) {
+  if (deviceKnown(db, req, userId)) return deviceCookie(parseCookies(req.headers.cookie).mhl_geraet, secure);
+  if (db.prepare('SELECT 1 FROM admin_devices WHERE user_id = ?').get(userId)) return null;
+  const token = crypto.randomBytes(32).toString('base64url');
+  db.prepare('INSERT INTO admin_devices (token_hash, user_id) VALUES (?, ?)').run(sha(token), userId);
+  return deviceCookie(token, secure);
+}
+
 function destroySession(db, req) {
   const token = parseCookies(req.headers.cookie).sid;
   if (token) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha(token));
@@ -54,4 +70,4 @@ function cookieHeader(token, secure) {
   return token ? `${base}; Max-Age=${SESSION_DAYS * 86400}` : `${base}; Max-Age=0`;
 }
 
-module.exports = { hashPassword, verifyPassword, createSession, sessionUser, destroySession, cookieHeader };
+module.exports = { hashPassword, verifyPassword, createSession, sessionUser, deviceKnown, claimDevice, destroySession, cookieHeader };

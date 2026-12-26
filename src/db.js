@@ -336,6 +336,8 @@ function openDb(dataDir) {
     status TEXT NOT NULL DEFAULT 'offen' CHECK (status IN ('offen','erledigt')),
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`);
+  // Gerätesperre für die Verwaltung: nur Browser mit passendem Geräte-Cookie kommen hinein
+  db.exec("CREATE TABLE IF NOT EXISTS admin_devices (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at TEXT NOT NULL DEFAULT (datetime('now')))");
   // Partnerprogramm: Partner werben Kunden für das CAR CARE VALU Pflege-Abo (Anfrage über die Valu-Seite auf MHL)
   db.exec(`CREATE TABLE IF NOT EXISTS valu_leads (
     id INTEGER PRIMARY KEY,
