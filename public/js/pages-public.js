@@ -46,14 +46,21 @@
         el('nav', { 'aria-label': 'Weitere Bereiche' }, el('a', { class: 'st-link', href: '#/b2b', onclick: leave }, 'Für Firmen'), el('a', { class: 'st-link', href: '#/partner', onclick: leave }, 'Partner werden'),
           el('a', { class: 'st-login', href: '#/konto?tab=anmelden', onclick: leave }, ico('<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>'), 'Anmelden'))),
       el('div', { class: 'st-mark', 'aria-hidden': 'true' }, el('img', { src: '/img/start-mhl.webp', alt: '', width: 1727, height: 365, decoding: 'async' }), el('i', { class: 'st-sweep' }), el('i', { class: 'st-star' })),
-      el('div', { class: 'st-head' }, el('h1', { id: 'wegeTitel', 'aria-label': 'Wie können wir dir helfen?' }, 'Wie können wir dir helfen?'.split(' ').map((w, i) => [el(i === 4 ? 'em' : 'span', { class: 'sw' + i, 'aria-hidden': 'true' }, w), ' '])), el('p', {}, 'Wir verbinden Kunden mit Profis für Fahrzeugaufbereitung und Lackreparatur.')),
+      el('div', { class: 'st-head' }, el('h1', { id: 'wegeTitel', 'aria-label': 'Wie können wir dir helfen?' }, 'Wie können wir dir helfen?'.split(' ').map((w, i) => [el(i === 4 ? 'em' : 'span', { class: 'sw' + i, 'aria-hidden': 'true' }, w), ' '])), el('p', {}, 'Du kennst den Preis, bevor jemand an dein Auto geht.'),
+        el('ul', { class: 'st-plus' }, ['Preis vorher klar', 'Kostenlos für Kunden', 'Kontakt geschützt', 'Echte Bewertungen'].map((t) => el('li', {}, ico('<path d="M5 12.5l4.5 4.5L19 7.5"/>'), t)))),
       el('div', { class: 'st-cards' },
         card(1, '#/konto?tab=registrieren&rolle=betrieb', '/img/start-profi.webp', 'Ich bin Dienstleister', 'Neue Aufträge in meiner Nähe finden.'),
         card(2, '#/start', '/img/start-kunde.webp', 'Ich suche einen Profi', 'Angebote für mein Auto erhalten.')),
       el('ul', { class: 'st-areas' },
         area('<path d="M3 17v-3l2-1 2-4h8l3 4 2 1v3M3 17h18M6 17v2M18 17v2M7 13h10"/><path d="M20 3v4M18 5h4"/>', 'Mobile Autopflege'),
         area('<path d="M3 21V9l9-5 9 5v12"/><path d="M7 21v-9h10v9M7 15h10M7 18h10"/>', 'Aufbereitung in der Halle'),
-        area('<path d="M4 6h10v4H9l-2 10H4l2-10H4z"/><path d="M14 8h2M19 5h.01M19 8h.01M19 11h.01M22 3.5h.01M22 8h.01M22 12.5h.01"/>', 'Lackschäden')));
+        area('<path d="M4 6h10v4H9l-2 10H4l2-10H4z"/><path d="M14 8h2M19 5h.01M19 8h.01M19 11h.01M22 3.5h.01M22 8h.01M22 12.5h.01"/>', 'Lackschäden')),
+      el('div', { class: 'st-why' }, numbered(el('h2', {}, 'Dafür steht ', el('em', {}, 'MHL')), 'Vier Grundlagen, an die wir uns halten.', el('a', { class: 'btn primary', href: '#/start', onclick: leave }, 'Profi finden'), [
+        ['Vertrauen', 'Bewerten kann nur, wer wirklich einen Auftrag hatte. Deine Kontaktdaten bekommt nur der Betrieb, den du beauftragst.'],
+        ['Klarheit', 'Endpreis, Termin und Leistung stehen im Angebot, bevor jemand an dein Auto geht.'],
+        ['Fairness', 'Für Kunden ist die Vermittlung kostenlos. Und kein Betrieb kann sich Sterne kaufen.'],
+        ['Einfachheit', 'Auto, Postleitzahl, Profi finden. Ein Konto brauchst du erst beim Absenden.']])),
+      el('nav', { class: 'st-foot', 'aria-label': 'Rechtliches' }, el('a', { href: '#/rechtliches/impressum', onclick: leave }, 'Impressum'), el('a', { href: '#/rechtliches/datenschutz', onclick: leave }, 'Datenschutz')));
   });
 
   // Anmelden / Registrieren auf einer Seite
