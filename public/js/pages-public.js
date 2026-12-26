@@ -46,7 +46,7 @@
         el('nav', { 'aria-label': 'Weitere Bereiche' }, el('a', { class: 'st-link', href: '#/b2b', onclick: leave }, 'Für Firmen'), el('a', { class: 'st-link', href: '#/partner', onclick: leave }, 'Partner werden'),
           el('a', { class: 'st-login', href: '#/konto?tab=anmelden', onclick: leave }, ico('<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>'), 'Anmelden'))),
       el('div', { class: 'st-mark', 'aria-hidden': 'true' }, el('img', { src: '/img/start-mhl.webp', alt: '', width: 1727, height: 365, decoding: 'async' }), el('i', { class: 'st-sweep' }), el('i', { class: 'st-star' })),
-      el('div', { class: 'st-head' }, el('h1', { id: 'wegeTitel', 'aria-label': 'Wie können wir dir helfen?' }, 'Wie können wir dir helfen?'.split(' ').map((w, i) => [el('span', { class: 'sw' + i, 'aria-hidden': 'true' }, w), ' '])), el('p', {}, 'Wir verbinden Kunden mit Profis für Fahrzeugaufbereitung und Lackreparatur.')),
+      el('div', { class: 'st-head' }, el('h1', { id: 'wegeTitel', 'aria-label': 'Wie können wir dir helfen?' }, 'Wie können wir dir helfen?'.split(' ').map((w, i) => [el(i === 4 ? 'em' : 'span', { class: 'sw' + i, 'aria-hidden': 'true' }, w), ' '])), el('p', {}, 'Wir verbinden Kunden mit Profis für Fahrzeugaufbereitung und Lackreparatur.')),
       el('div', { class: 'st-cards' },
         card(1, '#/konto?tab=registrieren&rolle=betrieb', '/img/start-profi.webp', 'Ich bin Dienstleister', 'Neue Aufträge in meiner Nähe finden.'),
         card(2, '#/start', '/img/start-kunde.webp', 'Ich suche einen Profi', 'Angebote für mein Auto erhalten.')),
@@ -283,18 +283,25 @@
         el('a', { class: 'btn ph-btn', href: '#/auftraege' }, 'Jetzt swipen »'))));
   };
 
+  // Gründe und Abläufe als nummerierte Liste: links Titel und Knopf, rechts die Punkte
+  const numbered = (title, text, cta, items) => el('section', { class: 'num-sec' }, el('div', { class: 'num-head' }, title, el('p', { class: 'muted' }, text), cta),
+    el('ol', { class: 'num-list' }, items.map(([t, d], i) => el('li', {}, el('span', { class: 'num', 'aria-hidden': 'true' }, String(i + 1).padStart(2, '0')), el('h3', {}, t), el('p', {}, d)))));
+  A.whyBlock = () => numbered(el('h2', {}, 'Warum ', el('em', {}, 'MHL?')), 'Damit du vorher weißt, was es kostet und wer an dein Auto geht.', el('a', { class: 'btn ghost', href: '#/so-funktionierts' }, 'So funktioniert’s'), [
+    ['Kostenlos für dich', 'Anfragen und Angebote vergleichen kostet nichts. Du zahlst nur den Betrieb.'],
+    ['Preis vorher klar', 'Im Angebot stehen Endpreis, Termin und was genau gemacht wird.'],
+    ['Deine Daten bleiben bei dir', 'Name, Nummer und Adresse bekommt nur der Betrieb, den du beauftragst.'],
+    ['Echte Bewertungen', 'Sterne gibt es erst, wenn beide Seiten den Auftrag bestätigt haben.']]);
   A.route('/so-funktionierts', () => {
     if (A.me && A.me.role === 'betrieb') return providerHome();
     const area = (key, icon, eyebrow, title, text, cta) => el('a', { class: 'card pad-lg', href: '#/anfrage/neu?bereich=' + key },
       el('span', { class: 'icon' }, A.icon(icon)), el('span', { class: 'eyebrow' }, eyebrow), el('h3', {}, title), el('span', { class: 'muted' }, text), el('strong', { class: 'small' }, cta + ' →'));
-    const step = (n, t, d) => el('div', { class: 'card stack' }, el('span', { class: 'step-no' }, n), el('h3', {}, t), el('p', { class: 'muted' }, d));
     const bp = A.meta.commissionBp;
     return el('div', {},
-      el('section', { class: 'hero' }, el('div', { class: 'wrap' },
+      el('section', { class: 'hero hero-photo' }, el('div', { class: 'wrap' },
         el('div', { class: 'kicker' }, 'Mobil · In der Halle · Lackschäden'),
-        el('h1', {}, 'Dein Auto. Der passende Profi.'),
+        el('h1', {}, 'Dein Auto. ', el('em', {}, 'Der passende Profi.')),
         el('p', { class: 'lead' }, 'Mobile Autopflege, Aufbereitung in der Werkstatt und Hilfe bei Lackschäden. Stelle kostenlos eine Anfrage und finde den passenden Betrieb.'),
-        el('div', { class: 'row' }, el('a', { class: 'btn primary', href: '#/anfrage/neu' }, 'Kostenlos Auftrag einstellen'), el('a', { class: 'btn onDark', href: '#/auftraege' }, 'Aufträge finden')),
+        el('div', { class: 'row' }, el('a', { class: 'btn primary', href: '#/start' }, 'Profi finden'), el('a', { class: 'btn onDark', href: '#/auftraege' }, 'Aufträge finden')),
         el('p', { class: 'note' }, 'Die Vermittlung ist für Kunden kostenlos. Die Aufbereitung oder Reparatur selbst kostet den vereinbarten Angebotspreis.'))),
       el('section', { class: 'block' }, el('div', { class: 'wrap' },
         el('h2', {}, 'Was brauchst du?'),
@@ -304,12 +311,11 @@
           area('halle', 'hall', 'B · Beim Betrieb', 'Aufbereitung in Halle / Werkstatt', 'Du bringst dein Fahrzeug zum Betrieb.', 'Anfrage starten'),
           area('lack', 'brush', 'C · Fachbetrieb', 'Lackschäden & Smart Repair', 'Beschreibe den Schaden und erhalte Angebote geeigneter Fachbetriebe. Ob mobil repariert werden kann, bestätigt der Betrieb.', 'Schaden beschreiben')))),
       el('section', { class: 'block' }, el('div', { class: 'wrap' },
-        el('h2', {}, "So funktioniert's"),
-        el('div', { class: 'grid g4' },
-          step('1', 'Anfrage einstellen', 'Leistung, Fahrzeug, Ort und Zeitraum angeben. Fotos sind freiwillig.'),
-          step('2', 'Angebote vergleichen', 'Betriebe nennen Endpreis, Leistungsumfang, Ausführungsort und Termin. Deine Kontaktdaten bleiben verborgen.'),
-          step('3', 'Betrieb beauftragen', 'Der Vertrag kommt zwischen dir und dem Betrieb zustande. Erst dann werden Kontaktdaten ausgetauscht.'),
-          step('4', 'Abschluss bestätigen', 'Du bezahlst direkt beim Betrieb. Beide Seiten bestätigen Durchführung und Zahlung.')))),
+        numbered(el('h2', {}, 'In vier Schritten zum ', el('em', {}, 'fertigen Auto')), 'Ein Konto brauchst du erst, wenn du deine Anfrage absendest.', el('a', { class: 'btn primary', href: '#/start' }, 'Los geht’s'), [
+          ['Anfragen', 'Leistung, Auto und Ort angeben. Ein Foto hilft beim Preis.'],
+          ['Vergleichen', 'Betriebe nennen Endpreis, Leistung und Termin. Deine Kontaktdaten sehen sie nicht.'],
+          ['Beauftragen', 'Der Vertrag läuft zwischen dir und dem Betrieb. Erst dann werden Kontaktdaten ausgetauscht.'],
+          ['Abschließen', 'Du zahlst direkt beim Betrieb. Beide bestätigen, danach kannst du bewerten.']]))),
       A.meta.commissionEnabled ?       el('section', { class: 'block' }, el('div', { class: 'wrap' }, el('div', { class: 'card pad-lg layout' },
         el('div', { class: 'main stack' },
           el('h2', {}, 'Transparente Provision'),

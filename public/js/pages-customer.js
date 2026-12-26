@@ -263,7 +263,7 @@
         el('p', { class: 'small muted' }, 'Für dich kostenlos. Deine Kontaktdaten bekommt nur der Betrieb, den du beauftragst.'));
       if (!A.reduceScroll) setTimeout(() => document.getElementById('treffer')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 350);
     }
-    return A.page(el('div', { class: 'narrow stack' }, el('h1', {}, 'Was braucht dein Auto?'), form, results));
+    return A.page(el('div', { class: 'narrow stack' }, el('p', { class: 'eyebrow-line' }, 'Profis in deiner Nähe'), el('h1', { class: 'h-center' }, 'Was braucht ', el('em', {}, 'dein Auto?')), form, results), results ? null : A.whyBlock());
   });
 
   A.route('/anfrage/neu', (_, q) => wizard(null, q));
