@@ -50,19 +50,20 @@
   // ---------- Passwort ändern und Konto löschen (für alle Rollen) ----------
   A.accountCards = () => {
     const m1 = el('div'), m2 = el('div');
-    const pw = el('form', { class: 'card pad-lg stack', novalidate: true }, el('h2', {}, 'Passwort ändern'),
+    const pw = el('form', { class: 'stack', novalidate: true },
       A.field('Aktuelles Passwort', el('input', { type: 'password', name: 'current_password', autocomplete: 'current-password' })),
       A.field('Neues Passwort', el('input', { type: 'password', name: 'password', autocomplete: 'new-password' }), 'Mindestens 10 Zeichen. Andere Geräte werden abgemeldet.'), m1,
       el('div', {}, el('button', { class: 'btn primary sm', type: 'submit' }, 'Passwort ändern')));
     pw.addEventListener('submit', async (ev) => { ev.preventDefault(); try { await A.post('/api/auth/password', A.formData(pw)); pw.reset(); m1.replaceChildren(A.alert('ok', 'Dein Passwort ist geändert.')); } catch (e) { m1.replaceChildren(A.alert('err', e.message)); } });
-    if (A.me.role === 'admin') return [pw];
+    const out = el('div', {}, el('button', { class: 'btn ghost', type: 'button', onclick: A.logout }, 'Abmelden'));
+    if (A.me.role === 'admin') return [out, pw];
     const del = el('form', { class: 'stack', novalidate: true },
       el('p', {}, 'Dein Zugang, deine Kontaktdaten und offene Anfragen oder Angebote werden gelöscht. Abgeschlossene Aufträge bleiben als Beleg erhalten', A.me.role === 'betrieb' && (A.me.team_role || 'inhaber') === 'inhaber' ? ', mit Name und Anschrift deines Betriebs.' : ', ohne deinen Namen und deine Kontaktdaten.', ' Das lässt sich nicht rückgängig machen.'),
       A.field('Passwort zur Bestätigung', el('input', { type: 'password', name: 'current_password', autocomplete: 'current-password' })),
       A.checkbox('confirm', 'Ja, mein Konto endgültig löschen', false), m2,
       el('div', {}, el('button', { class: 'btn danger sm', type: 'submit' }, 'Konto löschen')));
     del.addEventListener('submit', async (ev) => { ev.preventDefault(); try { await A.post('/api/auth/delete-account', A.formData(del)); await A.loadMe(); A.toast('Dein Konto ist gelöscht'); A.go('#/wege'); } catch (e) { m2.replaceChildren(A.alert('err', e.message)); } });
-    return [pw, el('details', { class: 'card stack acc-del' }, el('summary', {}, 'Konto löschen'), del)];
+    return [out, el('details', { class: 'card stack acc-pw' }, el('summary', {}, 'Passwort ändern'), pw), el('details', { class: 'card stack acc-del' }, el('summary', {}, 'Konto löschen'), del)];
   };
   A.route('/konto-sicherheit', () => {
     if (!A.me) { const e = new Error('Bitte anmelden'); e.status = 401; throw e; }
@@ -113,8 +114,44 @@
                 el('button', { class: 'btn danger sm', onclick: async () => { if (confirm('Fahrzeug aus dem Profil löschen?')) { await A.api('DELETE', '/api/my/vehicles/' + v.id); A.render(); } } }, 'Löschen')),
               edit);
           }) : el('div', { class: 'card empty' }, el('p', { class: 'muted' }, 'Noch kein Fahrzeug gespeichert.')),
-          el('div', { class: 'card stack' }, el('h3', {}, 'Fahrzeug hinzufügen'), vehForm(null))),
+          el('details', { class: 'card stack' }, el('summary', {}, 'Fahrzeug hinzufügen'), vehForm(null))),
         el('aside', { class: 'stack' }, pform, A.accountCards()))));
+  });
+
+  // ---------- Heute: die eine Seite, die sagt, was ansteht ----------
+  A.route('/heute', async () => {
+    if (!A.me) { const e = new Error('Bitte anmelden'); e.status = 401; throw e; }
+    if (A.me.role !== 'betrieb' || A.me.team_role === 'mitarbeiter') { A.go(A.homeFor()); return el('div'); }
+    const now = new Date(), today = isoDay(now), wk = new Date(now); wk.setDate(wk.getDate() - ((wk.getDay() + 6) % 7));
+    const [{ orders }, deck, cal, rev] = await Promise.all([A.get('/api/my/orders'), A.get('/api/jobs?stapel=1&matching=1&sort=new'),
+      A.get(`/api/my/calendar?from=${today}&to=${isoDay(new Date(now.getTime() + 30 * 864e5))}`), A.get('/api/my/revenue?start=' + isoDay(wk)).catch(() => null)]);
+    const appt = new Map(cal.orders.map((o) => [o.id, o]));
+    const open = new Set(cal.unscheduled.map((u) => u.id));
+    const step = (o) => {
+      if (o.status === 'klaerung') return 'Problem klären';
+      if (o.status === 'in_bearbeitung') return 'Fertig melden';
+      if (o.status === 'fertig_gemeldet' && o.provider_paid_cents == null) return 'Zahlung bestätigen';
+      if (o.status === 'vergeben' && open.has(o.id)) return 'Termin eintragen';
+      const a = appt.get(o.id);
+      return o.status === 'vergeben' && a && a.scheduled_start.slice(0, 10) === today ? 'Arbeit beginnen' : null;
+    };
+    const todos = orders.map((o) => [o, step(o)]).filter(([, s]) => s);
+    const incomplete = A.company && !A.company.complete;
+    const n = deck.total, direct = deck.jobs.filter((j) => j.direct).length;
+    const next = cal.orders.filter((o) => ['vergeben', 'in_bearbeitung'].includes(o.status)).sort((a, b) => a.scheduled_start.localeCompare(b.scheduled_start)).slice(0, 3);
+    const h = now.getHours();
+    return A.page(el('div', { class: 'narrow stack heute' },
+      el('h1', {}, `${h < 11 ? 'Guten Morgen' : h < 18 ? 'Hallo' : 'Guten Abend'}${A.me.name ? ', ' + A.me.name.split(' ')[0] : ''}!`),
+      incomplete ? el('section', { class: 'card stack first' }, el('h2', {}, 'Fast fertig'), el('p', {}, 'Ergänze noch deine Anschrift, dann finden dich Kunden und du kannst Angebote abgeben.'), el('a', { class: 'btn primary', href: '#/profil' }, 'Anschrift ergänzen')) : null,
+      todos.length ? el('section', { class: 'stack' }, el('h2', {}, 'Das steht an'), todos.slice(0, 5).map(([o, s]) => el('a', { class: 'card todo', href: '#/auftrag/' + o.id }, el('span', {}, el('b', {}, s), el('span', { class: 'small muted' }, `${A.serviceText(o)} · ${o.vehicle}`)), el('span', { 'aria-hidden': 'true' }, '→'))),
+        todos.length > 5 ? el('a', { href: '#/meine-auftraege' }, `Alle ${todos.length} ansehen`) : null) : null,
+      el('section', { class: 'card stack' + (n && !incomplete && !todos.length ? ' first' : '') },
+        el('h2', {}, n ? (n === 1 ? '1 neue Anfrage für dich' : `${n} neue Anfragen für dich`) : 'Gerade keine neue Anfrage'),
+        el('p', { class: 'muted' }, n ? (direct ? (direct === 1 ? 'Eine davon geht direkt an dich.' : `${direct} davon gehen direkt an dich.`) : 'Schau sie dir an und gib ein Angebot ab.') : 'Sobald eine passt, meldet sich die Glocke oben.'),
+        n ? el('a', { class: 'btn ' + (incomplete ? 'ghost' : 'primary'), href: '#/auftraege?matching=1' }, 'Anfragen ansehen') : null),
+      next.length ? el('section', { class: 'stack' }, el('div', { class: 'row between' }, el('h2', {}, 'Nächste Termine'), el('a', { href: '#/kalender' }, 'Kalender')),
+        next.map((o) => el('a', { class: 'card todo', href: '#/auftrag/' + o.id }, el('span', {}, el('b', {}, o.scheduled_start.slice(0, 10) === today ? 'Heute, ' + o.scheduled_start.slice(11, 16) + ' Uhr' : fmtDT(o.scheduled_start)), el('span', { class: 'small muted' }, `${A.serviceText(o)} · ${o.vehicle_make} ${o.vehicle_model} · ${o.city}`)), el('span', { 'aria-hidden': 'true' }, '→')))) : null,
+      rev && rev.week.soll_cents ? el('p', { class: 'muted' }, 'Diese Woche: ', el('b', {}, A.eur(rev.week.ist_cents)), ` erledigt von ${A.eur(rev.week.soll_cents)}.`) : null));
   });
 
   // ---------- Dashboard / Kalender für Betriebe ----------
@@ -124,13 +161,7 @@
     const ym = /^\d{4}-\d{2}$/.test(q.get('monat') || '') ? q.get('monat') : `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
     const [y, mo] = ym.split('-').map(Number);
     const first = new Date(y, mo - 1, 1), last = new Date(y, mo, 0);
-    const in60 = new Date(now.getTime() + 60 * 864e5);
-    const [{ orders: allOrders, entries: allEntries, unscheduled, team = [] }, myOrders, upcoming, offersR, deckR] = await Promise.all([
-      A.get(`/api/my/calendar?from=${isoDay(first)}&to=${isoDay(last)}`), A.get('/api/my/orders'),
-      A.get(`/api/my/calendar?from=${isoDay(now)}&to=${isoDay(in60)}`),
-      A.get('/api/my/offers').catch(() => ({ offers: [] })), A.get('/api/jobs?stapel=1&matching=1&sort=new').catch(() => ({ total: 0 }))]);
-    const weekStart = (() => { const d = new Date(now); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return isoDay(d); })();
-    const rev = await A.get('/api/my/revenue?start=' + weekStart).catch(() => null);
+    const { orders: allOrders, entries: allEntries, unscheduled, team = [] } = await A.get(`/api/my/calendar?from=${isoDay(first)}&to=${isoDay(last)}`);
     // Filter nach Mitarbeiter: alle · einzelner Mitarbeiter · ohne Zuteilung
     const ma = q.get('ma') || '';
     const pick = (empId) => !ma || (ma === 'ohne' ? !empId : String(empId) === ma);
@@ -184,96 +215,11 @@
       try { await A.post('/api/my/calendar', { title: f.title, start: `${f.day}T${f.from}`, end: `${f.day}T${f.to}`, note: f.note, employee_id: f.employee_id || undefined }); A.render(); }
       catch (e) { em.replaceChildren(A.alert('err', e.message)); }
     });
-    const active = myOrders.orders.filter((o) => ['vergeben', 'in_bearbeitung', 'fertig_gemeldet', 'klaerung'].includes(o.status));
-    // ---------- Kopf: Begrüßung, nächster Termin mit Live-Countdown ----------
-    const h = now.getHours();
-    const hello = h < 11 ? 'Guten Morgen' : h < 18 ? 'Hallo' : 'Guten Abend';
-    const firstName = (A.me.name || '').split(' ')[0];
-    const nextItems = [
-      ...upcoming.orders.filter((o) => !stateOf(o.status)).map((o) => ({ kind: 'order', start: o.scheduled_start, end: o.scheduled_end, title: A.serviceText(o), sub: `${o.vehicle_make} ${o.vehicle_model} · ${o.location === 'mobil' ? 'Mobil' : 'Halle'} · ${o.city}`, href: '#/auftrag/' + o.id })),
-      ...upcoming.entries.map((e) => ({ kind: 'entry', start: e.starts_at, end: e.ends_at, title: e.title, sub: e.note })),
-    ].filter((x) => x.end.replace('T', ' ') >= isoDay(now) + ' ' + `${pad(now.getHours())}:${pad(now.getMinutes())}`).sort((x1, x2) => x1.start.localeCompare(x2.start));
-    const nextOrder = nextItems.find((x) => x.kind === 'order');
-    const cd = el('b', { class: 'dh-count' });
-    const tickCd = () => {
-      if (!nextOrder) return;
-      const ms = new Date(nextOrder.start.replace(' ', 'T')) - new Date();
-      if (ms <= 0) { cd.textContent = 'läuft gerade'; return; }
-      const m = Math.floor(ms / 6e4), d = Math.floor(m / 1440), hh = Math.floor((m % 1440) / 60), mm = m % 60;
-      cd.textContent = 'in ' + (d ? `${d} Tag${d === 1 ? '' : 'en'} ` : '') + (d || hh ? `${hh} Std ` : '') + `${mm} Min`;
-    };
-    tickCd();
-    const cdTimer = setInterval(() => { if (!document.body.contains(cd)) { clearInterval(cdTimer); return; } tickCd(); }, 15000);
-
-    // ---------- Zahlen, die hochzählen ----------
-    const openOffers = offersR.offers.filter((o) => o.status === 'offen').length;
-    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const counter = (n) => {
-      const b = el('b', { class: 'dk-num' }, reduce ? String(n) : '0');
-      if (!reduce && n > 0) { const t0 = performance.now() + 250, dur = 900; const step = (t) => { const p = Math.min(1, Math.max(0, (t - t0) / dur)); b.textContent = String(Math.round(n * (1 - Math.pow(1 - p, 3)))); if (p < 1) requestAnimationFrame(step); }; requestAnimationFrame(step); }
-      return b;
-    };
-    const ICONS = {
-      swipe: '<rect x="6" y="3" width="12" height="17" rx="2" transform="rotate(-8 12 11)"/><path d="M4 20h7"/>',
-      work: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>',
-      offer: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>',
-      cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
-    };
-    const svg = (k) => { const x = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); x.setAttribute('viewBox', '0 0 24 24'); x.setAttribute('width', '26'); x.setAttribute('height', '26'); x.setAttribute('fill', 'none'); x.setAttribute('stroke', 'currentColor'); x.setAttribute('stroke-width', '2'); x.setAttribute('stroke-linecap', 'round'); x.setAttribute('stroke-linejoin', 'round'); x.setAttribute('aria-hidden', 'true'); x.innerHTML = ICONS[k]; return x; }; // eigene Konstanten
-    const monthCount = orders.length;
-    const tile = (k, n, label, href, cls) => el('a', { class: 'dk-tile ' + cls, href, onclick: href === '#kal' ? (e) => { e.preventDefault(); document.getElementById('kal')?.scrollIntoView({ behavior: 'smooth' }); } : null }, el('span', { class: 'dk-ico' }, svg(k)), counter(n), el('span', { class: 'dk-label' }, label));
-
-    // ---------- „Als Nächstes“-Zeitstrahl ----------
-    const timeline = nextItems.slice(0, 5);
-    const tl = el('section', { class: 'card stack dh-next' }, el('h2', {}, 'Als Nächstes'),
-      timeline.length ? el('ol', { class: 'tl' }, timeline.map((it, i) => {
-        const isToday = it.start.slice(0, 10) === today;
-        const li = el('li', { class: 'tl-item ' + it.kind + (isToday ? ' now' : '') },
-          el('span', { class: 'tl-dot', 'aria-hidden': 'true' }),
-          el('div', { class: 'tl-body' },
-            el('span', { class: 'tl-when' }, isToday ? 'Heute' : new Date(it.start.slice(0, 10) + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }), ' · ', it.start.slice(11, 16), '–', it.end.slice(11, 16)),
-            it.href ? el('a', { href: it.href, class: 'tl-title' }, it.title) : el('b', { class: 'tl-title' }, it.title),
-            it.sub ? el('span', { class: 'small muted' }, it.sub) : null));
-        li.style.setProperty('--i', String(i));
-        return li;
-      })) : el('div', { class: 'dh-empty' }, el('p', { class: 'muted' }, 'Keine Termine in den nächsten 60 Tagen.'), el('a', { class: 'btn primary sm', href: '#/auftraege' }, 'Neue Aufträge swipen')));
-
     return A.page(el('div', { class: 'stack dash' },
-      el('section', { class: 'dh' },
-        el('div', { class: 'dh-glow', 'aria-hidden': 'true' }),
-        el('div', { class: 'dh-text' },
-          el('p', { class: 'dh-date' }, now.toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })),
-          el('h1', {}, `${hello}${firstName ? ', ' + firstName : ''}!`),
-          nextOrder ? el('p', { class: 'dh-sub' }, 'Nächster Auftrag ', cd, ': ', el('a', { href: nextOrder.href }, nextOrder.title))
-            : el('p', { class: 'dh-sub' }, deckR.total ? `${deckR.total} passende Anfrage${deckR.total === 1 ? '' : 'n'} warten auf dich.` : 'Heute ist es ruhig – Zeit fürs Portfolio?')),
-        el('div', { class: 'dh-actions' },
-          el('a', { class: 'btn dh-go', href: '#/auftraege' }, 'Aufträge swipen'),
-          el('a', { class: 'btn dh-ghost', href: '#/auftritt' }, 'Mein Auftritt')),
-        rev ? el('div', { class: 'dh-rev', role: 'group', 'aria-label': 'Umsatz Ist und Soll' },
-          [['Diese Woche', rev.week], ['Nächste 4 Wochen', rev.four_weeks]].map(([label, w]) => {
-            const pct = w.soll_cents ? Math.round((w.ist_cents / w.soll_cents) * 100) : 0;
-            const bar = el('span', { class: 'dh-bar-in' }); bar.style.width = pct + '%';
-            const dm = (s) => new Date(s + 'T12:00:00').toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
-            return el('div', { class: 'dh-rev-box' },
-              el('div', { class: 'dh-rev-head' }, el('b', {}, label), el('span', { class: 'small' }, `${dm(w.from)}–${dm(w.to)}`)),
-              el('div', { class: 'dh-rev-nums' },
-                el('div', {}, el('span', { class: 'small' }, 'Ist'), el('strong', {}, A.eur(w.ist_cents))),
-                el('div', {}, el('span', { class: 'small' }, 'Soll'), el('strong', {}, A.eur(w.soll_cents)))),
-              el('span', { class: 'dh-bar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct), 'aria-label': `${pct} % erreicht` }, bar),
-              el('span', { class: 'small dh-rev-foot' }, w.soll_cents ? `${pct} % erreicht · ${w.done} erledigt, ${w.open} offen (${A.eur(w.offen_cents)})` : 'Noch keine Aufträge mit Termin in diesem Zeitraum'));
-          }),
-          rev.unscheduled.count ? el('p', { class: 'small dh-rev-note' }, `+ ${rev.unscheduled.count} Auftrag${rev.unscheduled.count === 1 ? '' : 'e'} ohne Termin (${A.eur(rev.unscheduled.cents)}) – noch in keinem Zeitraum enthalten. `, el('a', { href: '#/meine-auftraege' }, 'Termin eintragen')) : null) : null),
-      el('div', { class: 'dk' },
-        tile('swipe', deckR.total || 0, 'Neue passende Anfragen', '#/auftraege', 't1'),
-        tile('work', active.length, 'Laufende Aufträge', '#/meine-auftraege', 't2'),
-        tile('offer', openOffers, 'Offene Angebote', '#/meine-angebote', 't3'),
-        tile('cal', monthCount, 'Termine im ' + first.toLocaleDateString('de-DE', { month: 'long' }), '#kal', 't4')),
-      tl,
-      A.company && !A.company.complete ? A.alert('warn', 'Vervollständige dein ', el('a', { href: '#/profil' }, 'Unternehmensprofil'), ', um Angebote abgeben zu können.') : null,
       unscheduled.length ? el('div', { class: 'card stack' }, el('h3', {}, 'Aufträge ohne festen Termin'),
         unscheduled.map((u) => el('p', {}, el('a', { href: '#/auftrag/' + u.id }, `#${u.id} ${A.serviceText(u)} · ${u.city}`), el('span', { class: 'small muted' }, ` – laut Angebot: ${u.appointment}`)))) : null,
       el('div', { class: 'row between', id: 'kal' },
-        el('h2', {}, 'Kalender ', el('span', { class: 'cal-month ' + dir }, first.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' }))),
+        el('h1', {}, 'Kalender ', el('span', { class: 'cal-month ' + dir }, first.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' }))),
         el('div', { class: 'row' }, el('a', { class: 'btn ghost sm', href: monLink(shift(-1)) }, '← Vormonat'), el('a', { class: 'btn ghost sm', href: '#/kalender' + (ma ? '?ma=' + ma : '') }, 'Heute'), el('a', { class: 'btn ghost sm', href: monLink(shift(1)) }, 'Nächster →'))),
       activeTeam.length ? el('nav', { class: 'cal-filter', 'aria-label': 'Nach Mitarbeiter filtern' },
         el('a', { class: !ma ? 'on' : '', href: maLink(''), 'aria-current': !ma ? 'true' : null }, 'Alle', el('span', { class: 'cnt' }, String(allOrders.length))),
@@ -281,6 +227,6 @@
         el('a', { class: ma === 'ohne' ? 'on' : '', href: maLink('ohne'), 'aria-current': ma === 'ohne' ? 'true' : null }, 'Ohne Mitarbeiter', el('span', { class: 'cnt' }, String(allOrders.filter((o) => !o.employee_id).length)))) : null,
       el('div', { class: 'cal ' + (dir ? 'slide-' + dir : 'pop'), role: 'grid', 'aria-label': 'Monatskalender' }, ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((w) => el('div', { class: 'cal-head' }, w)), cells),
       el('div', { class: 'layout' }, el('div', { class: 'main stack' }, el('h2', {}, 'Termine im Überblick'), ...agenda),
-        el('aside', { class: 'card stack' }, el('h3', {}, 'Eigenen Eintrag hinzufügen'), el('p', { class: 'small muted' }, 'Für Blockzeiten, Urlaub oder Termine außerhalb der Plattform. Nur für dich sichtbar.'), ef))));
+        el('aside', {}, el('details', { class: 'card stack' }, el('summary', {}, 'Eigenen Termin oder Urlaub eintragen'), ef)))));
   });
 })();

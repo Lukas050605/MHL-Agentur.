@@ -476,12 +476,12 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
       vehicle_type: oneOf(b.vehicle_type, C.VEHICLE_TYPES, 'Fahrzeugtyp'),
       plz,
       city: str(b.city, 'Ort', { max: 80 }),
-      address_private: str(b.address_private, 'Straße und Hausnummer (verdeckte Angabe)', { min: 4, max: 200 }),
+      address_private: str(b.address_private, 'Straße und Hausnummer (verdeckte Angabe)', { max: 200, required: false }) /* spätestens bei der Beauftragung Pflicht */,
       lat: g ? g.lat : null, lng: g ? g.lng : null,
       timeframe: oneOf(b.timeframe, C.TIMEFRAMES, 'Zeitraum'),
       recurrence: oneOf(b.recurrence, { einmalig: 1, regelmaessig: 1 }, 'Einmalig oder regelmäßig'),
       fleet_count: customer_type === 'flotte' ? intIn(b.fleet_count, 'Anzahl Fahrzeuge', 1, 5000) : 1,
-      description: str(b.description, 'Beschreibung', { min: 10, max: 3000 }),
+      description: str(b.description, 'Beschreibung', { max: 3000, required: false }),
       budget_cents: truthy(b.budget_none) ? null : optEuro(b.budget),
       damage_part: null, damage_type: null, damage_size: null, mobile_parking: null, mobile_power: null, mobile_water: null,
       vehicle_id,
@@ -703,6 +703,9 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
       total: hits.length, notices, origin: { plz, city: origin ? origin.city : null }, radius, area,
     };
   }));
+
+  // Ort zur Postleitzahl, damit ihn niemand eintippen muss
+  app.get('/api/plz/:plz', h((req) => ({ city: geo(plzOf(req.params.plz))?.city || null })));
 
   app.get('/api/companies/:id', h((req) => {
     const c = db.prepare('SELECT c.* FROM companies c JOIN users u ON u.id = c.user_id WHERE c.id = ? AND u.locked = 0').get(Number(req.params.id));
@@ -1265,6 +1268,8 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
       if (!r || r.customer_id !== req.user.id) throw notFound();
       if (r.status !== 'offen' || orderOfRequest(r.id)) throw new HttpError(409, 'Für diese Anfrage wurde bereits ein Auftrag vergeben');
       if (o.status !== 'offen') throw new HttpError(409, 'Dieses Angebot ist nicht mehr gültig');
+      // Die genaue Anschrift braucht erst der beauftragte Betrieb
+      if (!r.address_private) db.prepare('UPDATE requests SET address_private = ? WHERE id = ?').run(str(b.address_private, 'Straße und Hausnummer', { min: 4, max: 200 }), r.id);
       const res = db.prepare(`INSERT INTO orders (request_id, offer_id, company_id, customer_id, gross_cents, net_cents, provider_vat_bp, commission_bp, agency_vat_bp, status, terms_accepted_at)
         VALUES (?,?,?,?,?,?,?,?,?,'vergeben',datetime('now'))`).run(r.id, o.id, o.company_id, r.customer_id, o.gross_cents, o.net_cents, o.provider_vat_bp, o.commission_bp, o.agency_vat_bp);
       const orderId = Number(res.lastInsertRowid);
@@ -1381,7 +1386,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     const rows = req.user.role === 'kunde'
       ? db.prepare('SELECT o.*, r.service, r.services, r.vehicle_make, r.vehicle_model, c.name AS company_name FROM orders o JOIN requests r ON r.id = o.request_id JOIN companies c ON c.id = o.company_id WHERE o.customer_id = ? ORDER BY o.id DESC').all(req.user.id)
       : db.prepare('SELECT o.*, r.service, r.services, r.vehicle_make, r.vehicle_model, c.name AS company_name, e.name AS employee_name FROM orders o JOIN requests r ON r.id = o.request_id JOIN companies c ON c.id = o.company_id LEFT JOIN employees e ON e.id = o.employee_id WHERE o.company_id = ? ORDER BY o.id DESC').all(requireCompany(req).id).filter((o) => req.user.team_role !== 'mitarbeiter' || (req.user.employee_id && o.employee_id === req.user.employee_id));
-    return { orders: rows.map((o) => ({ id: o.id, status: o.status, employee_name: req.user.role === 'betrieb' ? o.employee_name || null : undefined, service: o.service, services: servicesOf(o), vehicle: `${o.vehicle_make} ${o.vehicle_model}`, company_name: o.company_name, gross_cents: o.gross_cents, created_at: o.created_at, commission: req.user.role === 'betrieb' ? commissionOf(o.id) : undefined })) };
+    return { orders: rows.map((o) => ({ id: o.id, status: o.status, employee_name: req.user.role === 'betrieb' ? o.employee_name || null : undefined, service: o.service, services: servicesOf(o), vehicle: `${o.vehicle_make} ${o.vehicle_model}`, company_name: o.company_name, gross_cents: o.gross_cents, created_at: o.created_at, provider_paid_cents: o.provider_paid_cents, commission: req.user.role === 'betrieb' ? commissionOf(o.id) : undefined })) };
   }));
 
   app.post('/api/orders/:id/start', need('betrieb'), h((req) => {

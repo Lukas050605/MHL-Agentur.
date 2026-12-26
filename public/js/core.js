@@ -122,6 +122,15 @@ window.App = (() => {
     return d;
   };
 
+  // Füllt den Ort, sobald die Postleitzahl komplett ist. Von Hand Eingetipptes bleibt stehen.
+  A.linkPlz = (plz, city) => {
+    let auto = city.value ? null : '';
+    const run = async () => {
+      if (!/^\d{5}$/.test(plz.value) || (city.value && city.value !== auto)) return;
+      try { const r = await A.get('/api/plz/' + plz.value); if (r.city && (!city.value || city.value === auto)) { city.value = r.city; auto = r.city; } } catch { /* dann eben von Hand */ }
+    };
+    plz.addEventListener('input', run); run();
+  };
   A.photoNotice = () => A.alert('info', 'Fotos sind freiwillig. Bitte achte darauf, dass Kennzeichen, Personen und Dokumente möglichst nicht zu sehen sind. Erlaubt: JPG oder PNG, je höchstens 8 MB. Standortdaten (EXIF) entfernen wir automatisch.');
 
   // Router
@@ -165,35 +174,39 @@ window.App = (() => {
     const r = await A.get('/api/me');
     A.me = r.user; A.company = r.company;
   };
+  A.logout = async () => { await A.post('/api/auth/logout'); await A.loadMe(); A.go('#/wege'); };
+  // Alles, was man selten braucht: am Computer unter „Mehr“, am Handy auf der Profil-Seite
+  A.moreLinks = () => {
+    const t = A.me.team_role || 'inhaber', office = ['buero', 'teamleiter'].includes(t);
+    return [['#/kalender', 'Kalender'], ['#/meine-angebote', 'Meine Angebote'], ['#/gemerkt', 'Gemerkte Anfragen'], ...(office ? [] : [['#/leistungen', 'Leistungen & Preise'], ['#/profil', 'Stammdaten']]),
+      ['#/mitarbeiter', 'Mitarbeiter'], ['#/office', 'Büro-Übersicht'], ...(t === 'inhaber' ? [['#/team', 'Team-Zugänge']] : []), ...(office ? [] : [['#/abos', 'Abos']]), ['#/konto-sicherheit', 'Passwort & Konto']];
+  };
   A.renderNav = (path) => {
     const nav = document.getElementById('nav');
     const isActive = (href) => { const h = href.split('?')[0], p = '#' + path; return h !== '#/' && (p === h || p.startsWith(h + '/')); };
     const link = (href, text) => el('a', { href, class: isActive(href) ? 'active' : null, 'aria-current': isActive(href) ? 'page' : null }, text);
-    const NAV_ICONS = { home: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/>', doc: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/>', user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>' };
+    const NAV_ICONS = { home: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/>', doc: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/>', search: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>', user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>' };
     const iconLink = (href, text, ic) => { const a = link(href, text); const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('width', '18'); s.setAttribute('height', '18'); s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', '2'); s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = NAV_ICONS[ic]; a.prepend(s); a.classList.add('has-icon'); return a; }; // eigene Konstanten
     const items = [];
     const role = A.me && A.me.role;
-    if (!role) items.push(link('#/start', 'Profi finden'), link('#/so-funktionierts', 'So funktioniert’s'), link('#/b2b', 'Für Firmen'), link('#/abos', 'Abos'), link('#/auftraege', 'Aufträge finden'), link('#/konto?tab=anmelden', 'Anmelden'), link('#/konto', 'Registrieren'));
+    if (!role) items.push(link('#/start', 'Profi finden'), link('#/konto?tab=registrieren&rolle=betrieb', 'Für Aufbereiter'), link('#/b2b', 'Für Firmen'), link('#/konto?tab=anmelden', 'Anmelden'));
     if (A.me && !A.me.role_chosen) items.length = 0;
-    if (role === 'kunde') items.push(link('#/start', 'Profi finden'), link('#/b2b', 'Für Firmen'), link('#/anfrage/neu', 'Neue Anfrage'), link('#/meine-anfragen', 'Meine Anfragen'), link('#/meine-auftraege', 'Meine Aufträge'), link('#/mein-profil', 'Mein Profil'));
+    // Wenige feste Punkte: am Computer oben, am Handy als Leiste unten
+    let tabs = [];
+    if (role === 'kunde' && A.me.role_chosen) tabs = [['#/start', 'Suchen', 'search'], ['#/meine-anfragen', 'Anfragen', 'doc'], ['#/mein-profil', 'Profil', 'user']];
     const teamRole = (A.me && A.me.team_role) || 'inhaber';
-    if (role === 'betrieb' && teamRole === 'mitarbeiter') {
+    if (role === 'betrieb' && A.me.role_chosen && teamRole === 'mitarbeiter') {
       items.push(iconLink('#/meine-auftraege', 'Meine Autos', 'doc'), iconLink('#/kalender', 'Kalender', 'home'), link('#/konto-sicherheit', 'Passwort & Konto'),
-        el('button', { class: 'link', onclick: async () => { await A.post('/api/auth/logout'); await A.loadMe(); A.go('#/'); } }, 'Abmelden'));
-    } else if (role === 'betrieb') {
-      // „Arbeit“: Angebote, Aufträge und Team auf einen Klick
-      const work = [['#/gemerkt', 'Gemerkt'], ['#/meine-angebote', 'Meine Angebote'], ['#/meine-auftraege', 'Meine Aufträge'], ['#/mitarbeiter', 'Mitarbeiter']];
-      const more = [['#/office', 'Office-Übersicht'], ...(teamRole === 'inhaber' ? [['#/team', 'Team & Zugänge']] : []), ...(['buero', 'teamleiter'].includes(teamRole) ? [] : [['#/abos', 'Abos']]), ...(['buero', 'teamleiter'].includes(teamRole) ? [] : [['#/leistungen', 'Meine Leistungen'], ['#/profil', 'Stammdaten']]), ['#/konto-sicherheit', 'Passwort & Konto']];
-      const inMore = more.some(([h]) => ('#' + path).startsWith(h));
-      const inWork = work.some(([h]) => ('#' + path).startsWith(h));
-      items.push(iconLink('#/kalender', 'Übersicht', 'home'), iconLink('#/auftraege', 'Aufträge', 'doc'),
-        el('details', { class: 'nav-more nav-work' + (inWork ? ' active' : '') }, el('summary', {}, 'Arbeit'),
-          el('div', { class: 'nav-more-menu' }, work.map(([h, t]) => link(h, t)))),
-        iconLink('#/auftritt', 'Mein Auftritt', 'user'),
-        el('details', { class: 'nav-more' + (inMore ? ' active' : '') }, el('summary', {}, 'Mehr'),
-          el('div', { class: 'nav-more-menu' }, more.map(([h, t]) => link(h, t)),
-            el('button', { class: 'link', onclick: async () => { await A.post('/api/auth/logout'); await A.loadMe(); A.go('#/'); } }, 'Abmelden'))));
-    }
+        el('button', { class: 'link', onclick: A.logout }, 'Abmelden'));
+    } else if (role === 'betrieb' && A.me.role_chosen) tabs = [['#/heute', 'Heute', 'home'], ['#/auftraege', 'Anfragen', 'search'], ['#/meine-auftraege', 'Aufträge', 'doc'], ['#/auftritt', 'Profil', 'user']];
+    const parent = { '/anfrage': '#/meine-anfragen', '/auftrag': role === 'kunde' ? '#/meine-anfragen' : '#/meine-auftraege', '/job': '#/auftraege', '/kalender': '#/heute', '/meine-angebote': '#/auftraege', '/gemerkt': '#/auftraege' };
+    const here = path === '/anfrage/neu' ? '#/start' : parent['/' + path.split('/')[1]] || '#' + path;
+    const tab = ([href, text, ic]) => { const a = iconLink(href, text, ic); const on = here === href; a.classList.toggle('active', on); if (on) a.setAttribute('aria-current', 'page'); return a; };
+    items.push(...tabs.map(tab));
+    if (tabs.length && role === 'betrieb') items.push(el('details', { class: 'nav-more' }, el('summary', {}, 'Mehr'), el('div', { class: 'nav-more-menu' }, A.moreLinks().map(([h, t]) => link(h, t)), el('button', { class: 'link', onclick: A.logout }, 'Abmelden'))));
+    const bar = document.getElementById('tabbar');
+    bar.replaceChildren(...tabs.map(tab)); bar.hidden = !tabs.length;
+    document.body.classList.toggle('has-tabs', !!tabs.length);
     if (role === 'partner') items.push(link('#/partnerbereich', 'Partnerbereich'), link('#/valu', 'Valu-Abo'), link('#/partner', 'So funktioniert’s'), link('#/konto-sicherheit', 'Passwort & Konto'));
     if (role === 'admin') items.push(link('#/verwaltung', 'Verwaltung'), link('#/auftraege', 'Auftragsübersicht'), link('#/konto-sicherheit', 'Passwort & Konto'));
     if (role && role !== 'betrieb') items.push(el('button', { class: 'link', onclick: async () => { await A.post('/api/auth/logout'); await A.loadMe(); A.go('#/'); } }, 'Abmelden'));
@@ -205,7 +218,7 @@ window.App = (() => {
     // Profil-Symbol oben rechts: führt immer zurück in den eigenen Bereich
     const chip = document.getElementById('userChip');
     if (chip) {
-      const dest = role === 'betrieb' ? (teamRole === 'mitarbeiter' ? ['#/meine-auftraege', 'Deine Autos'] : ['#/auftritt', 'Dein Dienstleisterbereich']) : role === 'partner' ? ['#/partnerbereich', 'Dein Partnerbereich'] : role === 'kunde' ? ['#/mein-profil', 'Mein Profil'] : role === 'admin' ? ['#/verwaltung', 'Verwaltung'] : null;
+      const dest = role === 'betrieb' ? (teamRole === 'mitarbeiter' ? ['#/meine-auftraege', 'Deine Autos'] : ['#/heute', 'Heute']) : role === 'partner' ? ['#/partnerbereich', 'Dein Partnerbereich'] : role === 'kunde' ? ['#/mein-profil', 'Mein Profil'] : role === 'admin' ? ['#/verwaltung', 'Verwaltung'] : null;
       chip.hidden = !dest || (A.me && !A.me.role_chosen);
       if (dest && !chip.hidden) {
         const name = (role === 'betrieb' && A.company && A.company.name) || (role === 'partner' && A.me.company_name) || A.me.name || '';

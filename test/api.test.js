@@ -359,7 +359,6 @@ test('Kundenprofil mit Fahrzeugen, letzte Reinigung wird nach bestätigtem Auftr
   assert.equal((await fremd.post('/api/requests', { ...REQ, vehicle_id: v.body.id })).status, 400);
   const { body: { id: rid } } = await kunde.post('/api/requests', { ...REQ, vehicle_id: v.body.id, vehicle_make: '', vehicle_model: '' });
   assert.equal((await betrieb.get('/api/requests/' + rid)).body.request.vehicle, 'BMW 320d');
-  assert.equal((await kunde.post('/api/requests', { ...REQ, address_private: '' })).status, 400); // verdeckte Angabe ist Pflicht
   const off = await betrieb.post(`/api/requests/${rid}/offers`, OFFER);
   const { body: { order_id } } = await kunde.post(`/api/offers/${off.body.id}/accept`, { accept_terms: true, acknowledge_intermediary: true });
 
@@ -1078,4 +1077,15 @@ test('Mitarbeiterfoto: hochladen, Metadaten weg, nur Freigegebene öffentlich; W
   assert.equal((await b.del(`/api/my/employees/${amir}/photo`)).status, 200);
   assert.equal((await b.get('/api/files/' + up2)).status, 404);
   assert.equal((await b.get('/api/my/employees')).body.employees.find((e) => e.id === amir).photo, null);
+});
+
+test('Anschrift: beim Anfragen freiwillig, spätestens bei der Beauftragung Pflicht', async () => {
+  const k = await register('kunde'), b = await provider();
+  const { id } = (await k.post('/api/requests', { ...REQ, address_private: '', description: '' })).body;
+  const of = (await b.post(`/api/requests/${id}/offers`, OFFER)).body.id;
+  const ja = { accept_terms: true, acknowledge_intermediary: true };
+  assert.equal((await k.post(`/api/offers/${of}/accept`, ja)).status, 400);
+  const r = await k.post(`/api/offers/${of}/accept`, { ...ja, address_private: 'Spätweg 4' });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.ok(JSON.stringify((await b.get('/api/orders/' + r.body.order_id)).body).includes('Spätweg 4'));
 });

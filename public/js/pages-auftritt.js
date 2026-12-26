@@ -25,7 +25,7 @@
     const pic = c.logo ? el('img', { src: '/api/files/' + c.logo, alt: 'Foto oder Logo von ' + c.name, loading: 'lazy' }) : el('span', { class: 'pc-initials', 'aria-hidden': 'true' }, A.initials(c.name));
     const strengths = (c.rating && c.rating.strengths) || [];
     return el('article', { class: 'pcard' + (best ? ' best' : '') + (preview ? ' preview' : '') },
-      best ? el('span', { class: 'chip green pc-flag' }, 'Bester Treffer') : null,
+      best ? el('span', { class: 'chip green pc-flag' }, typeof best === 'string' ? best : 'Bester Treffer') : null,
       el('div', { class: 'pc-head' },
         el('span', { class: 'pc-pic' }, pic),
         el('div', { class: 'pc-id' },
@@ -101,11 +101,6 @@
     const pic = c.logo ? el('img', { src: '/api/files/' + c.logo, alt: 'Foto oder Logo' }) : el('span', {}, A.initials(c.name));
     const thumbs = c.gallery.slice(0, 3);
     return [
-      el('section', { class: 'au-sec' },
-        el('p', { class: 'au-eyebrow' }, 'Leistungsbereiche bei MHL'),
-        el('div', { class: 'au-tiles' }, BEREICHE.map(([k, t, img, alt, on]) => el('figure', { class: 'au-tile' + (on(c) ? ' on' : '') },
-          el('img', { src: img, alt, width: 684, height: 248, loading: 'lazy' }),
-          el('figcaption', {}, t, on(c) ? el('span', { class: 'au-tile-badge' }, '✓ Bietest du an') : null))))),
       d.missing && d.missing.length ? el('div', { class: 'au-open', role: 'status' },
         el('span', { class: 'au-dot', 'aria-hidden': 'true' }),
         el('p', {}, el('b', {}, 'Noch offen: '), d.missing.join(', ').replace(/, ([^,]*)$/, ' und $1') + '.'),
@@ -132,6 +127,8 @@
             : el('div', { class: 'au-rv' }, el('b', {}, 'Deine erste Bewertung zählt.'), el('span', {}, 'Kunden bewerten dich nach abgeschlossenen Aufträgen.')),
           el('p', { class: 'au-rank' }, d.ranking.position ? `Platz ${d.ranking.position} von ${d.ranking.total} (${m.providerTypes[d.ranking.type]})` : 'Noch kein Rang vorhanden'),
           el('a', { class: 'btn au-ghost', href: '#/auftritt?seite=bewertungen' }, 'Bewertungen ansehen'))),
+      el('section', { class: 'more-list' }, el('h2', {}, 'Mehr'), A.moreLinks().map(([h, t]) => el('a', { href: h }, t, el('span', { 'aria-hidden': 'true' }, '→'))), el('button', { class: 'link', type: 'button', onclick: A.logout }, 'Abmelden')),
+      el('details', { class: 'more-box' }, el('summary', {}, 'Abo, Partnerprogramm und mehr'), el('div', { class: 'stack' },
       el('a', { class: 'au-strip', href: '#/auftritt?seite=abo' },
         el('span', { class: 'au-strip-icons' }, ic('web', 26)),
         el('span', { class: 'au-strip-text' }, el('b', {}, 'Mein Abo ', el('span', { class: 'chip' }, 'Basis · Exklusiv · B2B')), el('span', {}, 'Keine Provision – ein fester Monatsbetrag')),
@@ -143,7 +140,7 @@
       el('a', { class: 'au-strip', href: '#/auftritt?seite=website' },
         el('span', { class: 'au-strip-icons' }, ic('web', 26), ic('video', 26)),
         el('span', { class: 'au-strip-text' }, el('b', {}, 'Website & regelmäßige Videos ', el('span', { class: 'chip' }, 'In Planung')), el('span', {}, 'Abo-Umfang noch offen')),
-        el('span', { class: 'au-strip-more' }, 'Mehr erfahren ', ic('arrow', 18)))];
+        el('span', { class: 'au-strip-more' }, 'Mehr erfahren ', ic('arrow', 18)))))];
   }
 
   async function seitePortfolio(d) {
@@ -277,7 +274,7 @@
       el('header', { class: 'au-head' },
         el('div', {},
           el('p', { class: 'au-eyebrow' }, 'Dein Dienstleisterbereich'),
-          el('h1', {}, seite === 'uebersicht' ? 'Dein Auftritt bei MHL' : SEITEN[seite][0]),
+          el('h1', {}, seite === 'uebersicht' ? 'Dein Profil' : SEITEN[seite][0]),
           seite === 'uebersicht' ? el('p', { class: 'au-sub' }, 'Zeige deine Arbeit. Gewinne das Vertrauen deiner Kunden.') : null),
         el('a', { class: 'btn au-ghost au-preview', href: '#/firma/' + d.card.id }, ic('eye', 20), 'Profilvorschau')),
       seite === 'uebersicht' ? null : el('nav', { class: 'au-tabs', 'aria-label': 'Dienstleisterbereich' },

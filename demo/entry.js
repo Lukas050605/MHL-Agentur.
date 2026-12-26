@@ -122,7 +122,7 @@ document.addEventListener('click', async (e) => {
 window.DEMO = {
   async reset() {
     if (!confirm('Alle Testdaten in diesem Browser löschen?')) return;
-    await saving; await idbClear(); setSid(''); location.hash = '#/'; location.reload();
+    await saving; await idbClear(); setSid(''); sessionStorage.clear(); location.hash = '#/'; location.reload();
   },
 };
 

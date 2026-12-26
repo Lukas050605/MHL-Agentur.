@@ -3,7 +3,7 @@
   const A = window.App, el = A.el;
 
   // ---------- Einstieg: Begrüßung → Anmelden/Registrieren → Auswahl ----------
-  const homeFor = () => (!A.me ? '#/konto' : !A.me.role_chosen ? '#/rolle' : A.me.role === 'admin' ? '#/verwaltung' : A.me.role === 'betrieb' ? (A.me.team_role === 'mitarbeiter' ? '#/meine-auftraege' : '#/auftritt') : A.me.role === 'partner' ? '#/partnerbereich' : '#/start');
+  const homeFor = () => (!A.me ? '#/konto' : !A.me.role_chosen ? '#/rolle' : A.me.role === 'admin' ? '#/verwaltung' : A.me.role === 'betrieb' ? (A.me.team_role === 'mitarbeiter' ? '#/meine-auftraege' : '#/heute') : A.me.role === 'partner' ? '#/partnerbereich' : '#/start');
   A.homeFor = homeFor;
 
   A.route('/', () => {
@@ -17,7 +17,7 @@
     const line1 = el('span', { class: 'w-line' }, words.map((w) => el('span', { class: 'w-word', 'data-i': String(i++) }, w)));
     line1.querySelectorAll('.w-word').forEach((s) => s.classList.add('d' + s.dataset.i));
     const go = () => { clearTimeout(timer); A.go('#/wege'); };
-    const timer = setTimeout(go, 5200);
+    const timer = setTimeout(go, 3000);
     // Wer die Seite verlässt (z. B. über einen Link), soll nicht später umgeleitet werden
     window.addEventListener('hashchange', () => clearTimeout(timer), { once: true });
     const layer = (k) => el('img', { class: 'wl wl-' + k, src: '/img/logo-' + k + '.webp', alt: '', width: 1086, height: 362, decoding: 'async' });
@@ -45,12 +45,10 @@
       el('div', { class: 'wege-glow', 'aria-hidden': 'true' }),
       el('div', { class: 'wege-brand' }, el('img', { src: '/img/logo.webp', alt: 'MHL Agentur', width: 1086, height: 362, class: 'wege-logo' }), el('small', {}, 'Autopflege & Lackschäden')),
       el('h1', { id: 'wegeTitel', class: 'wege-title' }, 'Wie können wir dir helfen?'),
-      el('p', { class: 'wege-sub' }, 'Autopflege und ', el('b', {}, 'Lackschäden'), '. Die passenden Profis an ', el('b', {}, 'deiner Seite'), '.'),
       el('div', { class: 'wege-cards' },
-        card(1, 'betrieb', '/img/weg-dienstleister.jpg', 'Aufbereiter poliert den Lack eines schwarzen Autos in der Halle', 'Ich bin Dienstleister', 'Neue Kunden finden und passende Aufträge erhalten.', 'Als Dienstleister starten'),
-        card(2, 'kunde', '/img/weg-kunde.jpg', 'Zufriedene Kundin vor ihrem frisch gepflegten Auto', 'Ich suche eine Dienstleistung', 'Den passenden Profi für dein Fahrzeug finden.', 'Dienstleistung finden')),
-      el('p', { class: 'wege-areas' }, el('span', {}, 'Mobile Autopflege'), el('span', {}, 'Aufbereitung in der Halle'), el('span', {}, 'Lackschäden')),
-      el('p', { class: 'wege-login' }, 'Schon registriert? ', el('a', { href: '#/konto?tab=anmelden', onclick: leave }, 'Anmelden'), ' · Autohaus, Fuhrpark oder Leasing? ', el('a', { href: '#/b2b', onclick: leave }, 'Für Firmen'), ' · Gut im Verkaufen? ', el('a', { href: '#/partner', onclick: leave }, 'Partner werden')));
+        card(1, 'kunde', '/img/weg-kunde.jpg', 'Frau vor ihrem frisch gepflegten Auto', 'Mein Auto braucht Pflege', 'Profis in deiner Nähe ansehen. Ohne Anmeldung.', 'Profi finden'),
+        card(2, 'betrieb', '/img/weg-dienstleister.jpg', 'Aufbereiter poliert den Lack eines schwarzen Autos in der Halle', 'Ich bin Aufbereiter oder Lackierer', 'Anfragen aus deiner Region bekommen.', 'Aufträge bekommen')),
+      el('p', { class: 'wege-login' }, 'Schon dabei? ', el('a', { href: '#/konto?tab=anmelden', onclick: leave }, 'Anmelden'), ' · ', el('a', { href: '#/b2b', onclick: leave }, 'Für Firmen'), ' · ', el('a', { href: '#/partner', onclick: leave }, 'Partner werden')));
   });
 
   // Anmelden / Registrieren auf einer Seite
@@ -101,38 +99,36 @@
     } else if (rolle === 'betrieb') {
       // Anmeldeformular für Dienstleister
       const m = A.meta;
-      const radius = el('div', {}, A.field('Wie weit fährst du? Umkreis in km', A.input('mobile_radius_km', '30', { type: 'number', min: 1, max: 300, inputmode: 'numeric' })));
-      form = el('form', { class: 'stack', novalidate: true },
-        el('h2', {}, 'Über dich'),
-        el('div', { class: 'form-grid' },
-          A.field('Dein Name', A.input('name', '', { autocomplete: 'name', required: true }), 'Ansprechpartner, nicht öffentlich'),
-          A.field('Name deines Auftritts', A.input('company_name', '', { autocomplete: 'organization', required: true, placeholder: 'z. B. Glanzwerk Wetterau' }), 'So sehen dich Kunden in Suche und Ranking')),
-        A.radios('provider_type', m.providerTypes, '', 'Du bist …', { einzelperson: 'Du arbeitest allein', team: 'Ihr seid ein kleines Team', unternehmen: 'Betrieb mit Angestellten' }),
-        el('h2', {}, 'Wo und was'),
-        el('div', { class: 'form-grid' },
-          A.field('PLZ', A.input('plz', '', { inputmode: 'numeric', maxlength: 5, autocomplete: 'postal-code', required: true })),
-          A.field('Ort', A.input('city', '', { autocomplete: 'address-level2', required: true }))),
-        el('fieldset', {}, el('legend', {}, 'Wo arbeitest du?'), el('div', { class: 'stack tight' }, A.checkbox('mobile', 'Mobil beim Kunden', true), radius, A.checkbox('workshop', 'In meiner Halle / Werkstatt', false))),
-        A.checks('services', A.serviceOptions(), [], 'Welche Leistungen bietest du an?', '(mehrere möglich)'),
-        el('p', { class: 'small muted' }, 'Fehlt etwas? Nach der Anmeldung legst du unter „Meine Leistungen“ eigene Kategorien an und ergänzt Beschreibung und „ab“-Preis.'),
-        el('h2', {}, 'Zugang'),
-        el('div', { class: 'form-grid' },
-          A.field('E-Mail', A.input('email', '', { type: 'email', autocomplete: 'email', required: true })),
-          A.field('Telefonnummer', A.input('phone', '', { type: 'tel', autocomplete: 'tel', required: true }), 'Nicht öffentlich. Nur Kunden, die dich beauftragen, bekommen sie.')),
-        A.field('Passwort', A.input('password', '', { type: 'password', autocomplete: 'new-password', minlength: 10, required: true }), 'Mindestens 10 Zeichen'),
+      const plz = A.input('plz', '', { inputmode: 'numeric', maxlength: 5, autocomplete: 'postal-code' }), city = A.input('city', '', { autocomplete: 'address-level2' });
+      A.linkPlz(plz, city);
+      const radius = el('div', {}, A.field('Wie viele Kilometer fährst du?', A.input('mobile_radius_km', '30', { type: 'number', min: 1, max: 300, inputmode: 'numeric' })));
+      const services = A.checks('services', A.serviceOptions(), [], 'Was machst du?', '(antippen, mehrere möglich)'); services.classList.add('compact');
+      const next1 = el('button', { class: 'btn primary', type: 'button' }, 'Weiter');
+      const step1 = el('div', { class: 'stack' }, services,
+        el('div', { class: 'form-grid' }, A.field('PLZ', plz), A.field('Ort', city)),
+        el('fieldset', {}, el('legend', {}, 'Wo arbeitest du?'), A.checkbox('mobile', 'Ich komme zum Kunden', true), radius, A.checkbox('workshop', 'In meiner Halle oder Werkstatt', false)), next1);
+      const type = A.radios('provider_type', m.providerTypes, 'einzelperson', 'Du arbeitest als'); type.classList.add('compact');
+      const step2 = el('div', { class: 'stack', hidden: true },
+        A.field('Name deines Betriebs', A.input('company_name', '', { autocomplete: 'organization', placeholder: 'z. B. Glanzwerk Wetterau' }), 'So sehen dich Kunden.'), type,
+        A.field('Dein Name', A.input('name', '', { autocomplete: 'name' })),
+        A.field('Telefonnummer', A.input('phone', '', { type: 'tel', autocomplete: 'tel' }), 'Bekommen nur Kunden, die dich beauftragen.'),
+        A.field('E-Mail', A.input('email', '', { type: 'email', autocomplete: 'email' })),
+        A.field('Passwort', A.input('password', '', { type: 'password', autocomplete: 'new-password' }), 'Mindestens 10 Zeichen'),
         el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'accept_terms' }), el('span', {}, 'Ich habe die ', el('a', { href: '#/rechtliches/vermittlungsbedingungen', target: '_blank' }, 'Vermittlungsbedingungen'), ' und die ', el('a', { href: '#/rechtliches/datenschutz', target: '_blank' }, 'Datenschutzinformationen'), ' gelesen.')),
-        el('p', { class: 'small muted' }, 'Keine Provision. Nach dem Start wählst du eines von drei Abos (Basis, Exklusiv, B2B) – in der Gründerphase kostenlos oder vergünstigt. ', el('a', { href: '#/abos', target: '_blank' }, 'Abos ansehen'), ' · ', el('a', { href: '#/wege' }, 'Doch als Kunde registrieren?')),
-        msg, el('button', { class: 'btn primary', type: 'submit' }, 'Als Dienstleister registrieren'));
+        el('p', { class: 'small muted' }, 'Keine Provision. In der Gründerphase kostenlos oder vergünstigt. ', el('a', { href: '#/abos', target: '_blank' }, 'Abos ansehen')),
+        el('div', { class: 'row' }, el('button', { class: 'btn ghost', type: 'button', onclick: () => { step1.hidden = false; step2.hidden = true; msg.replaceChildren(); } }, 'Zurück'), el('button', { class: 'btn primary', type: 'submit' }, 'Los geht’s')));
+      form = el('form', { class: 'stack', novalidate: true }, step1, step2, msg, el('p', { class: 'small' }, el('a', { href: '#/auftraege' }, 'Erst mal offene Aufträge ansehen')));
       const sync = () => { radius.hidden = !A.formData(form).mobile; };
       form.addEventListener('change', sync); sync();
+      const err1 = (f) => (!(f.services || []).length ? 'Tippe an, was du machst.' : !/^\d{5}$/.test(f.plz) ? 'Bitte deine PLZ mit 5 Ziffern angeben.' : !f.city ? 'Bitte deinen Ort angeben.' : !f.mobile && !f.workshop ? 'Bitte angeben, wo du arbeitest.' : '');
+      next1.addEventListener('click', () => { const e = err1(A.formData(form)); if (e) { msg.replaceChildren(A.alert('err', e)); return; } msg.replaceChildren(); step1.hidden = true; step2.hidden = false; window.scrollTo(0, 0); });
       form.addEventListener('submit', async (ev) => {
         ev.preventDefault();
+        if (step2.hidden) { next1.click(); return; }
         const f = A.formData(form);
-        const need = [['name', 'Bitte deinen Namen angeben'], ['company_name', 'Bitte den Namen deines Auftritts angeben'], ['provider_type', 'Bitte wählen: Einzelperson, Team oder Unternehmen'], ['plz', 'Bitte die PLZ angeben'], ['city', 'Bitte den Ort angeben'], ['email', 'Bitte deine E-Mail angeben'], ['phone', 'Bitte deine Telefonnummer angeben'], ['password', 'Bitte ein Passwort wählen']].find(([k]) => !f[k]);
+        const need = [['company_name', 'Bitte den Namen deines Betriebs angeben'], ['name', 'Bitte deinen Namen angeben'], ['phone', 'Bitte deine Telefonnummer angeben'], ['email', 'Bitte deine E-Mail angeben'], ['password', 'Bitte ein Passwort wählen']].find(([k]) => !f[k]);
         if (need) { msg.replaceChildren(A.alert('err', need[1])); return; }
-        if (!f.mobile && !f.workshop) { msg.replaceChildren(A.alert('err', 'Bitte angeben, ob du mobil, in der Halle oder beides arbeitest.')); return; }
-        if (!(f.services || []).length) { msg.replaceChildren(A.alert('err', 'Bitte mindestens eine Leistung auswählen.')); return; }
-        try { await A.post('/api/auth/register', { ...f, role: 'betrieb', provider_form: true, ref }); await A.loadMe(); A.go('#/auftritt'); }
+        try { await A.post('/api/auth/register', { ...f, role: 'betrieb', provider_form: true, ref }); await A.loadMe(); A.go('#/heute'); }
         catch (e) { msg.replaceChildren(A.alert('err', e.message)); }
       });
     } else {
@@ -153,13 +149,14 @@
         try {
           await A.post('/api/auth/register', f); await A.loadMe();
           if (rolle) A.go(rolle === 'betrieb' ? '#/profil' : (next && next.startsWith('#/anfrage') ? next : '#/start'));
+          else if (next && next.startsWith('#/anfrage')) { await A.post('/api/auth/choose-role', { role: 'kunde' }); await A.loadMe(); A.go(next); }
           else A.go('#/rolle' + (next ? '?next=' + encodeURIComponent(next) : ''));
         }
         catch (e) { msg.replaceChildren(A.alert('err', e.message)); }
       });
     }
     return A.page(el('div', { class: 'narrow stack' },
-      el('h1', {}, tab === 'anmelden' ? 'Willkommen zurück' : rolle === 'betrieb' ? 'Als Dienstleister anmelden' : rolle === 'partner' ? 'Vertriebspartner werden' : 'Konto anlegen'),
+      el('h1', {}, tab === 'anmelden' ? 'Willkommen zurück' : rolle === 'betrieb' ? 'Aufträge aus deiner Region' : rolle === 'partner' ? 'Vertriebspartner werden' : 'Konto anlegen'),
       refBox,
       el('p', { class: 'muted' }, 'MHL-Agentur. – kostenlos für Kunden, keine Provision für Betriebe.'),
       el('div', { class: 'card pad-lg stack' }, tabs, form)));

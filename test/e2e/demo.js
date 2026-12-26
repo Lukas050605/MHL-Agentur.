@@ -22,28 +22,19 @@ const errors = [];
   await p.goto(BASE + '/#/'); await p.waitForSelector('.w-logo');
   if (await p.locator('.demo-banner').count()) errors.push('Demo-Balken ist noch sichtbar');
   await p.click('button:has-text("Los geht")'); await p.waitForSelector('h1:has-text("Wie können wir dir helfen")');
-  await p.click('a.weg-card:has-text("Dienstleistung finden")'); await p.waitForSelector('h1:has-text("Wo steht dein Auto")'); // Suche geht ohne Konto
+  await p.click('a.weg-card:has-text("Profi finden")'); await p.waitForSelector('h1:has-text("Was braucht dein Auto")'); // Suche geht ohne Konto
   if (!(await p.textContent('footer')).includes('Testversion')) errors.push('Hinweis „Testversion“ fehlt im Fußbereich');
   await shot('1-suche-ohne-konto');
 
   // Kunde stellt Anfrage
   await register('Test Kundin', 'kunde@test.de', '0170 1111111', 'Ich suche einen Profi');
   // Start nach der Anmeldung: Umkreissuche
-  await p.waitForSelector('h1:has-text("Wo steht dein Auto")');
-  await p.fill('#f_adresse', 'Teststraße 1, 63694 Limeshain'); await p.click('button:has-text("Aufbereiter finden")');
-  await p.waitForSelector('h2:has-text("passende")');
-  await p.click('a:has-text("Anfrage stellen") >> nth=0');
-  await p.waitForSelector('text=Wo wohnst du');
-  await p.fill('#f_plz', '63694'); await p.fill('#f_city', 'Limeshain');
-  await p.click('label.choice:has-text("Mobile Aufbereitung")'); await p.click('label.choice:has-text("Innenreinigung")'); await p.click('label.choice:has-text("Außenreinigung")');
-  await p.click('button:has-text("Weiter")');
-  for (const q of ['Stellplatz', 'Strom', 'Wasser']) await p.click(`fieldset:has-text("${q}") label.choice:has-text("Ja")`);
-  await p.click('button:has-text("Weiter")');
+  await p.waitForSelector('h1:has-text("Was braucht dein Auto")');
+  await p.fill('#f_plz', '63694'); await p.click('button:has-text("Profis zeigen")');
+  await p.click('a:has-text("Anfrage einstellen")'); await p.waitForSelector('text=Schritt 1 von 2');
+  await p.click('label.choice:has-text("Innenreinigung")'); await p.click('label.choice:has-text("Außenreinigung")'); await p.click('button:has-text("Weiter")');
   await p.fill('#f_vehicle_make', 'BMW'); await p.fill('#f_vehicle_model', '320d'); await p.selectOption('#f_vehicle_type', 'kombi');
-  await p.click('button:has-text("Weiter")');
-  await p.fill('#f_description', 'Innen und außen gründlich reinigen, bitte.'); await p.selectOption('#f_timeframe', 'flexibel');
-  await p.click('button:has-text("Weiter")');
-  await p.fill('#f_address_private', 'Teststraße 1'); await p.click('button:has-text("Anfrage kostenlos einstellen")');
+  await p.click('button:has-text("Kostenlos anfragen")');
   await p.waitForSelector('text=Noch keine Angebote'); await shot('2-anfrage');
   await logout();
 
@@ -64,24 +55,27 @@ const errors = [];
   // Kunde beauftragt
   await p.goto(BASE + '/#/konto?tab=anmelden'); await p.reload();
   await p.fill('#f_email', 'kunde@test.de'); await p.fill('#f_password', 'testpasswort1'); await p.click('form button[type=submit]');
-  await p.waitForSelector('h1:has-text("Wo steht dein Auto")'); // Start nach der Anmeldung
+  await p.waitForSelector('h1:has-text("Was braucht dein Auto")'); // Start nach der Anmeldung
   await p.goto(BASE + '/#/meine-anfragen'); await p.waitForSelector('h1:has-text("Meine Anfragen")');
   await p.click('text=Angebote vergleichen'); await p.waitForSelector('text=Test Glanz GmbH');
   await p.click('button:has-text("verbindlich beauftragen")');
-  await p.check('dialog label.check:nth-of-type(1) input'); await p.check('dialog label.check:nth-of-type(2) input');
+  await p.check('dialog label.check >> nth=0'); await p.check('dialog label.check >> nth=1');
+  await p.fill('#f_accept_address', 'Teststraße 1');
   await p.click('dialog button:has-text("Jetzt verbindlich beauftragen")'); await p.waitForURL(/auftrag\/\d+/);
   await p.waitForSelector('text=Werkweg 2'); await shot('3-auftrag');
   await p.reload(); await p.waitForSelector('text=Werkweg 2'); // bleibt nach Neuladen erhalten
 
   // Dienstleister über „Zwei Wege“ mit eigenem Anmeldeformular
   await logout();
-  await p.goto(BASE + '/#/wege'); await p.reload(); await p.click('a.weg-card:has-text("Als Dienstleister starten")');
-  await p.waitForSelector('h1:has-text("Als Dienstleister anmelden")'); await shot('4-dienstleister-anmeldung');
-  await p.fill('#f_name', 'Dana Glanz'); await p.fill('#f_company_name', 'Glanzwerk Dana'); await p.click('label.choice:has-text("Einzelperson")');
-  await p.fill('#f_plz', '63694'); await p.fill('#f_city', 'Limeshain'); await p.click('label.choice:has-text("Politur und Lackaufbereitung")');
+  await p.goto(BASE + '/#/wege'); await p.reload(); await p.click('a.weg-card:has-text("Aufträge bekommen")');
+  await p.waitForSelector('h1:has-text("Aufträge aus deiner Region")'); await shot('4-dienstleister-anmeldung');
+  await p.click('button:has-text("Weiter")'); await p.waitForSelector('text=Tippe an, was du machst');
+  await p.click('label.choice:has-text("Politur und Lackaufbereitung")'); await p.fill('#f_plz', '63694'); await p.waitForFunction(() => document.querySelector('#f_city').value === 'Limeshain');
+  await p.click('button:has-text("Weiter")'); await p.fill('#f_company_name', 'Glanzwerk Dana'); await p.fill('#f_name', 'Dana Glanz');
   await p.fill('#f_email', 'dana@test.de'); await p.fill('#f_phone', '0170 3333333'); await p.fill('#f_password', 'testpasswort1');
-  await p.check('input[name=accept_terms]'); await p.click('button:has-text("Als Dienstleister registrieren")');
-  await p.waitForSelector('h1:has-text("Dein Auftritt bei MHL")'); await p.waitForSelector('.au-card:has-text("Noch keine Bewertungen")'); await shot('5-auftritt');
+  await p.check('input[name=accept_terms]'); await p.click('button:has-text("Los geht")');
+  await p.waitForSelector('h2:has-text("Fast fertig")'); await p.waitForTimeout(700); await shot('5-heute');
+  await p.click('#tabbar a:has-text("Profil")'); await p.waitForSelector('h1:has-text("Dein Profil")'); await p.waitForTimeout(900); await shot('5b-profil');
 
   // Partnerprogramm: Vertriebspartner wirbt einen Dienstleister
   await logout();
@@ -108,32 +102,29 @@ const errors = [];
 
   // Gast sucht, wählt einen Betrieb und bekommt sein Konto erst beim Absenden
   await p.evaluate(() => fetch('/api/auth/logout', { method: 'POST', headers: { 'X-Requested-With': 'fetch' } })); await p.goto(BASE + '/#/wege'); await p.reload(); await p.goto(BASE + '/#/start');
-  await p.fill('#f_adresse', '61169 Friedberg'); await p.click('button:has-text("Aufbereiter finden")');
-  const karte = p.locator('article, .card, .pcard').filter({ hasText: 'Test Glanz GmbH' }).last(); await karte.waitFor();
+  await p.fill('#f_plz', '61169'); await p.waitForTimeout(700); await shot('11-gast-start'); await p.click('button:has-text("Profis zeigen")');
+  await p.waitForSelector('.pcard:has-text("Test Glanz GmbH")'); await p.waitForTimeout(900);
   if (!/\d km/.test(await p.textContent('main'))) errors.push('Keine Kilometer in der Umkreissuche');
-  await shot('11-gast-suche');
-  await p.locator('a[href*="betrieb="]').first().click(); await p.waitForSelector('h1:has-text("Anfrage an Test Glanz GmbH")'); await shot('12-gezielt');
+  await shot('11b-gast-treffer');
+  await p.locator('a[href*="betrieb="]').first().click(); await p.waitForSelector('h1:has-text("Anfrage an Test Glanz GmbH")'); await p.waitForTimeout(700); await shot('12-gezielt');
   if (await p.locator('label.choice:has-text("Politur")').count()) errors.push('Leistung wählbar, die der Betrieb nicht anbietet');
-  await p.fill('#f_city', 'Friedberg'); await p.click('label.choice:has-text("Innenreinigung")'); await p.click('button:has-text("Weiter")');
-  for (const q of ['Stellplatz', 'Strom', 'Wasser']) await p.click(`fieldset:has-text("${q}") label.choice:has-text("Ja")`);
-  await p.click('button:has-text("Weiter")');
-  await p.fill('#f_vehicle_make', 'Audi'); await p.fill('#f_vehicle_model', 'A4'); await p.selectOption('#f_vehicle_type', 'kombi'); await p.click('button:has-text("Weiter")');
-  await p.fill('#f_description', 'Bitte innen einmal gründlich.'); await p.selectOption('#f_timeframe', 'flexibel'); await p.click('button:has-text("Weiter")');
-  await p.fill('#f_address_private', 'Gastweg 3'); await p.click('button:has-text("Anfrage kostenlos einstellen")'); await p.waitForSelector('text=Bitte deine E-Mail angeben');
+  await p.click('button:has-text("Weiter")'); // einzige Leistung ist schon gewählt
+  await p.fill('#f_vehicle_make', 'Audi'); await p.fill('#f_vehicle_model', 'A4'); await p.selectOption('#f_vehicle_type', 'kombi'); await shot('12b-auto'); await p.click('button:has-text("Weiter")');
+  await p.click('button:has-text("Kostenlos anfragen")'); await p.waitForSelector('text=Bitte deine E-Mail angeben');
   await p.fill('#f_acc_email', 'gast@test.de'); await p.fill('#f_acc_password', 'gastpasswort1'); await p.fill('#f_acc_name', 'Gabi Gast'); await p.fill('#f_acc_phone', '0170 7777777'); await p.check('input[name=acc_terms]'); await shot('13-konto-beim-absenden');
   if (/gastpasswort1|gast@test/.test(await p.evaluate(() => JSON.stringify(sessionStorage)))) errors.push('Zugangsdaten im Entwurf gespeichert');
-  await p.click('button:has-text("Anfrage kostenlos einstellen")'); await p.waitForSelector('text=Diese Anfrage sieht nur'); await shot('14-nur-ein-betrieb');
+  await p.click('button:has-text("Kostenlos anfragen")'); await p.waitForSelector('text=Diese Anfrage sieht nur'); await shot('14-nur-ein-betrieb');
   await p.click('button:has-text("Für alle passenden Betriebe öffnen")'); await p.waitForSelector('text=Diese Anfrage sieht nur', { state: 'detached' });
   // Passwort vergessen, ändern, Konto löschen
   await logout(); await p.goto(BASE + '/#/konto?tab=anmelden'); await p.click('a:has-text("Passwort vergessen")'); await p.waitForSelector('h1:has-text("Passwort vergessen")'); await p.fill('#f_email', 'gast@test.de'); await p.click('button:has-text("Link anfordern")');
   await p.click('a:has-text("Neues Passwort festlegen")'); await p.waitForSelector('h1:has-text("Neues Passwort")'); await p.fill('#f_password', 'neuespasswort1'); await p.click('button:has-text("Passwort speichern")');
   await p.waitForSelector('h1:has-text("Willkommen zurück")'); await p.fill('#f_email', 'gast@test.de'); await p.fill('#f_password', 'neuespasswort1'); await p.click('form button[type=submit]');
-  await p.waitForSelector('h1:has-text("Wo steht dein Auto")'); await p.goto(BASE + '/#/mein-profil'); await p.waitForSelector('h2:has-text("Passwort ändern")'); await p.click('summary:has-text("Konto löschen")'); await shot('15-profil');
+  await p.waitForSelector('h1:has-text("Was braucht dein Auto")'); await p.goto(BASE + '/#/mein-profil'); await p.waitForSelector('summary:has-text("Passwort ändern")'); await p.click('summary:has-text("Konto löschen")'); await shot('15-profil');
   await p.fill('.acc-del input[type=password]', 'neuespasswort1'); await p.check('.acc-del input[type=checkbox]'); await p.click('button:has-text("Konto löschen")');
   await p.waitForSelector('h1:has-text("Wie können wir dir helfen")');
 
   // Testdaten löschen
-  await p.goto(BASE + '/#/start'); await p.waitForSelector('h1:has-text("Wo steht dein Auto")');
+  await p.goto(BASE + '/#/start'); await p.waitForSelector('h1:has-text("Was braucht dein Auto")');
   p.once('dialog', (d) => d.accept());
   await p.click('footer button:has-text("Testdaten löschen")'); await p.waitForSelector('.w-logo');
   await p.goto(BASE + '/#/auftraege'); await p.waitForSelector('text=Keine passenden Anfragen');
