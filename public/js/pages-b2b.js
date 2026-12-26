@@ -112,7 +112,7 @@
             el('h1', {}, el('span', { class: 'b2b-l1' }, 'Sie suchen Aufbereiter?'), el('span', { class: 'b2b-l2' }, 'Wir finden die passenden Betriebe.')),
             el('p', { class: 'b2b-lead' }, 'Beschreiben Sie Ihren Bedarf in einem Satz. ', el('b', {}, 'MHL Match'), ' erkennt Leistungen, Ort, Menge und Rhythmus und zeigt passende Betriebe aus unserem Netzwerk – mobil, in der Halle oder für Lackschäden.'),
             el('ul', { class: 'b2b-points' },
-              ['Kostenlos anfragen, keine Vermittlungsgebühr für Sie', 'Bewertungen nur aus echten, bestätigten Aufträgen', 'Keine bezahlten Platzierungen'].map((t) => el('li', {}, ico(I.check, 18), t))),
+              ['Kostenlos anfragen, Gesamtpreis vor der Beauftragung', 'Bewertungen nur aus echten, bestätigten Aufträgen', 'Keine bezahlten Platzierungen'].map((t) => el('li', {}, ico(I.check, 18), t))),
             el('div', { class: 'row' }, el('a', { class: 'btn b2b-go', href: '#b2bText', onclick: (e) => { e.preventDefault(); ta.focus(); } }, 'Bedarf beschreiben »'),
               el('img', { class: 'b2b-logo', src: '/img/logo.webp', alt: 'MHL Agentur', width: 1086, height: 362 }))),
           el('div', { class: 'b2b-engine-wrap' }, form))),

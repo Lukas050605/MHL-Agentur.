@@ -136,7 +136,7 @@
         el('td', {}, A.statusChip(o.status), o.dispute_reason ? el('div', { class: 'small muted' }, o.dispute_reason) : null),
         el('td', { class: 'small' }, `Betrieb: ${o.provider_paid_cents != null ? A.eur(o.provider_paid_cents) : '–'}`, el('br'), `Kunde: ${o.customer_paid_cents != null ? A.eur(o.customer_paid_cents) : '–'}`),
         el('td', {}, el('div', { class: 'stack' },
-          ['klaerung', 'fertig_gemeldet', 'vergeben', 'in_bearbeitung'].includes(o.status) ? el('button', { class: 'link', onclick: () => prompt2('Als durchgeführt & bezahlt bestätigen', [['paid_amount', 'Tatsächlich gezahlter Betrag (brutto, €)', (o.gross_cents / 100).toFixed(2).replace('.', ',')], ['note', 'Klärungsvermerk (Beleg, Rücksprache …)', '', { textarea: true }]], (v) => A.post(`/api/admin/orders/${o.id}/resolve`, { action: 'bestaetigen', ...v })) }, 'Klären: bestätigen') : null,
+          ['klaerung', 'fertig_gemeldet', 'vergeben', 'in_bearbeitung'].includes(o.status) ? el('button', { class: 'link', onclick: () => prompt2('Als durchgeführt & bezahlt bestätigen', [['paid_amount', 'Tatsächlich gezahlter Gesamtpreis (€)', (o.gross_cents / 100).toFixed(2).replace('.', ',')], ['note', 'Klärungsvermerk (Beleg, Rücksprache …)', '', { textarea: true }]], (v) => A.post(`/api/admin/orders/${o.id}/resolve`, { action: 'bestaetigen', ...v })) }, 'Klären: bestätigen') : null,
           ['klaerung', 'fertig_gemeldet', 'vergeben', 'in_bearbeitung'].includes(o.status) ? el('button', { class: 'link', onclick: () => prompt2('Auftrag stornieren', [['note', 'Begründung', '', { textarea: true }]], (v) => A.post(`/api/admin/orders/${o.id}/resolve`, { action: 'stornieren', ...v })) }, 'Klären: stornieren') : null,
           o.status !== 'storniert' ? el('button', { class: 'link', onclick: () => prompt2('Rückerstattung erfassen', [['amount', 'Erstatteter Betrag an den Kunden (brutto, €)', ''], ['note', 'Vermerk', '']], (v) => A.post(`/api/admin/orders/${o.id}/refund`, v)) }, 'Rückerstattung') : null)))));
     },
@@ -146,7 +146,7 @@
         A.meta.commissionEnabled ? null : A.alert('info', 'Die Provision ist derzeit ausgeschaltet (Abo-Modell). Hier stehen nur ältere Provisionen. Einschalten unter „Einstellungen“.'),
         el('div', { class: 'row' }, el('a', { class: 'btn ghost sm', href: '/api/admin/export/commissions.csv' }, 'Abrechnungsübersicht exportieren (CSV)')),
         A.alert('info', 'Die PDF-Rechnung selbst wird noch nicht erzeugt. „Rechnung erstellen“ vergibt eine fortlaufende, eindeutige Rechnungsnummer; die Rechnung schreibst du vorerst in deinem Buchhaltungsprogramm.'),
-        table(['#', 'Auftrag', 'Betrieb', 'Netto-Auftragswert', 'Provision', 'USt.', 'Status', 'Rechnung', 'Eingang', 'Aktionen'], commissions.map((k) => el('tr', {},
+        table(['#', 'Auftrag', 'Betrieb', 'Berechnet auf', 'Vermittlung', 'USt.', 'Status', 'Rechnung', 'Eingang', 'Aktionen'], commissions.map((k) => el('tr', {},
           el('td', {}, k.id), el('td', {}, el('a', { href: '#/auftrag/' + k.order_id }, k.order_id), el('div', { class: 'small muted' }, A.label('requestStatus', k.order_status))),
           el('td', {}, k.company_name), el('td', {}, A.eur(k.net_cents)), el('td', {}, `${A.eur(k.amount_cents)} (${A.pct(k.rate_bp)})`), el('td', {}, A.eur(k.vat_cents)),
           el('td', {}, A.label('commissionStatus', k.status), k.note ? el('div', { class: 'small muted' }, k.note) : null), el('td', {}, k.invoice_number || '–'), el('td', {}, A.eur(k.paid_cents)),
@@ -161,9 +161,9 @@
       const vat = A.select('agency_vat_bp', { 1900: '19 % (Agentur ist umsatzsteuerpflichtig)', 0: '0 % (Agentur ist Kleinunternehmer)' }, String(s.agency_vat_bp));
       const m = el('div');
       const on = el('input', { type: 'checkbox', checked: s.commission_enabled });
-      return el('div', { class: 'card pad-lg stack narrow' }, el('h3', {}, 'Provision für künftige Angebote'),
-        el('label', { class: 'check' }, on, el('span', {}, el('b', {}, 'Provision einschalten'), ' – Betriebe zahlen pro erledigtem Auftrag. Abos erscheinen als „Bald verfügbar“, bis du sie unter „Abos & Partner“ auf buchbar stellst.')),
-        A.field('Provisionssatz in %', pct), A.field('Umsatzsteuer auf die Provision', vat),
+      return el('div', { class: 'card pad-lg stack narrow' }, el('h3', {}, 'Vermittlung für künftige Angebote'),
+        el('label', { class: 'check' }, on, el('span', {}, el('b', {}, 'Vermittlung einschalten'), ' – kommt auf den Festpreis des Betriebs oben drauf, der Kunde zahlt sie. Abos erscheinen als „Bald verfügbar“, bis du sie unter „Abos & Partner“ auf buchbar stellst.')),
+        A.field('Vermittlung in % vom Festpreis', pct), A.field('Umsatzsteuer auf die Vermittlung', vat),
         A.alert('info', 'Änderungen gelten nur für künftig abgegebene Angebote. Der beim Angebot gezeigte Satz wird gespeichert und gilt für den daraus entstehenden Auftrag.'), m,
         el('button', { class: 'btn primary', onclick: async () => { try { const r = await A.api('PUT', '/api/admin/settings', { commission_percent: pct.value, agency_vat_bp: Number(vat.value), commission_enabled: on.checked }); m.replaceChildren(A.alert('ok', r.note)); A.meta = await A.get('/api/meta'); } catch (e) { m.replaceChildren(A.alert('err', e.message)); } } }, 'Speichern'));
     },

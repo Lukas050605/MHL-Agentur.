@@ -47,7 +47,7 @@
           el('a', { class: 'st-login', href: '#/konto?tab=anmelden', onclick: leave }, ico('<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>'), 'Anmelden'))),
       el('div', { class: 'st-mark', 'aria-hidden': 'true' }, el('img', { src: '/img/start-mhl.webp', alt: '', width: 1727, height: 365, decoding: 'async' }), el('i', { class: 'st-sweep' }), el('i', { class: 'st-star' })),
       el('div', { class: 'st-head' }, el('h1', { id: 'wegeTitel', 'aria-label': 'Wie können wir dir helfen?' }, 'Wie können wir dir helfen?'.split(' ').map((w, i) => [el(i === 4 ? 'em' : 'span', { class: 'sw' + i, 'aria-hidden': 'true' }, w), ' '])), el('p', {}, 'Du kennst den Preis, bevor jemand an dein Auto geht.'),
-        el('ul', { class: 'st-plus' }, ['Preis vorher klar', 'Kostenlos für Kunden', 'Kontakt geschützt', 'Echte Bewertungen'].map((t) => el('li', {}, ico('<path d="M5 12.5l4.5 4.5L19 7.5"/>'), t)))),
+        el('ul', { class: 'st-plus' }, ['Preis vorher klar', 'Kostenlos anfragen', 'Kontakt geschützt', 'Echte Bewertungen'].map((t) => el('li', {}, ico('<path d="M5 12.5l4.5 4.5L19 7.5"/>'), t)))),
       el('div', { class: 'st-cards' },
         card(1, '#/konto?tab=registrieren&rolle=betrieb', '/img/start-profi.webp', 'Ich bin Dienstleister', 'Neue Aufträge in meiner Nähe finden.'),
         card(2, '#/start', '/img/start-kunde.webp', 'Ich suche einen Profi', 'Angebote für mein Auto erhalten.')),
@@ -57,8 +57,8 @@
         area('<path d="M4 6h10v4H9l-2 10H4l2-10H4z"/><path d="M14 8h2M19 5h.01M19 8h.01M19 11h.01M22 3.5h.01M22 8h.01M22 12.5h.01"/>', 'Lackschäden')),
       el('div', { class: 'st-why' }, numbered(el('h2', {}, 'Dafür steht ', el('em', {}, 'MHL')), 'Vier Grundlagen, an die wir uns halten.', el('a', { class: 'btn primary', href: '#/start', onclick: leave }, 'Profi finden'), [
         ['Vertrauen', 'Bewerten kann nur, wer wirklich einen Auftrag hatte. Deine Kontaktdaten bekommt nur der Betrieb, den du beauftragst.'],
-        ['Klarheit', 'Endpreis, Termin und Leistung stehen im Angebot, bevor jemand an dein Auto geht.'],
-        ['Fairness', 'Für Kunden ist die Vermittlung kostenlos. Und kein Betrieb kann sich Sterne kaufen.'],
+        ['Klarheit', 'Gesamtpreis, Termin und Leistung stehen im Angebot, bevor jemand an dein Auto geht.'],
+        ['Fairness', 'Anfragen kostet nichts. Unsere Vermittlung steht offen im Angebot. Und kein Betrieb kann sich Sterne kaufen.'],
         ['Einfachheit', 'Auto, Postleitzahl, Profi finden. Ein Konto brauchst du erst beim Absenden.']])),
       el('nav', { class: 'st-foot', 'aria-label': 'Rechtliches' }, el('a', { href: '#/rechtliches/impressum', onclick: leave }, 'Impressum'), el('a', { href: '#/rechtliches/datenschutz', onclick: leave }, 'Datenschutz')));
   });
@@ -170,7 +170,7 @@
     return A.page(el('div', { class: 'narrow stack' },
       el('h1', {}, tab === 'anmelden' ? 'Willkommen zurück' : rolle === 'betrieb' ? 'Aufträge aus deiner Region' : rolle === 'partner' ? 'Vertriebspartner werden' : 'Konto anlegen'),
       refBox,
-      el('p', { class: 'muted' }, 'Kostenlos für Kunden. Betriebe zahlen keine Grundgebühr.'),
+      el('p', { class: 'muted' }, 'Anmelden ist kostenlos, für Kunden und Betriebe.'),
       el('div', { class: 'card pad-lg stack' }, tabs, form)));
   });
   // ---------- Passwort vergessen: Link anfordern, dann neues Passwort setzen ----------
@@ -294,8 +294,8 @@
   const numbered = (title, text, cta, items) => el('section', { class: 'num-sec' }, el('div', { class: 'num-head' }, title, el('p', { class: 'muted' }, text), cta),
     el('ol', { class: 'num-list' }, items.map(([t, d], i) => el('li', {}, el('span', { class: 'num', 'aria-hidden': 'true' }, String(i + 1).padStart(2, '0')), el('h3', {}, t), el('p', {}, d)))));
   A.whyBlock = () => numbered(el('h2', {}, 'Warum ', el('em', {}, 'MHL?')), 'Damit du vorher weißt, was es kostet und wer an dein Auto geht.', el('a', { class: 'btn ghost', href: '#/so-funktionierts' }, 'So funktioniert’s'), [
-    ['Kostenlos für dich', 'Anfragen und Angebote vergleichen kostet nichts. Du zahlst nur den Betrieb.'],
-    ['Preis vorher klar', 'Im Angebot stehen Endpreis, Termin und was genau gemacht wird.'],
+    ['Kostenlos anfragen', 'Anfragen und vergleichen kostet nichts. Du zahlst erst, wenn du jemanden beauftragst.'],
+    ['Preis vorher klar', 'Im Angebot stehen Gesamtpreis, Termin und was genau gemacht wird. Unsere Vermittlung ist schon drin.'],
     ['Deine Daten bleiben bei dir', 'Name, Nummer und Adresse bekommt nur der Betrieb, den du beauftragst.'],
     ['Echte Bewertungen', 'Sterne gibt es erst, wenn beide Seiten den Auftrag bestätigt haben.']]);
   A.route('/so-funktionierts', () => {
@@ -309,7 +309,7 @@
         el('h1', {}, 'Dein Auto. ', el('em', {}, 'Der passende Profi.')),
         el('p', { class: 'lead' }, 'Mobile Autopflege, Aufbereitung in der Werkstatt und Hilfe bei Lackschäden. Stelle kostenlos eine Anfrage und finde den passenden Betrieb.'),
         el('div', { class: 'row' }, el('a', { class: 'btn primary', href: '#/start' }, 'Profi finden'), el('a', { class: 'btn onDark', href: '#/auftraege' }, 'Aufträge finden')),
-        el('p', { class: 'note' }, 'Die Vermittlung ist für Kunden kostenlos. Die Aufbereitung oder Reparatur selbst kostet den vereinbarten Angebotspreis.'))),
+        el('p', { class: 'note' }, 'Anfragen kostet nichts. Du zahlst nur, wenn du ein Angebot annimmst.'))),
       el('section', { class: 'block' }, el('div', { class: 'wrap' },
         el('h2', {}, 'Was brauchst du?'),
         el('p', { class: 'muted' }, 'Wähle einen Bereich. Wo gearbeitet wird – bei dir oder beim Betrieb – legst du in der Anfrage fest.'),
@@ -320,22 +320,21 @@
       el('section', { class: 'block' }, el('div', { class: 'wrap' },
         numbered(el('h2', {}, 'In vier Schritten zum ', el('em', {}, 'fertigen Auto')), 'Ein Konto brauchst du erst, wenn du deine Anfrage absendest.', el('a', { class: 'btn primary', href: '#/start' }, 'Los geht’s'), [
           ['Anfragen', 'Leistung, Auto und Ort angeben. Ein Foto hilft beim Preis.'],
-          ['Vergleichen', 'Betriebe nennen Endpreis, Leistung und Termin. Deine Kontaktdaten sehen sie nicht.'],
+          ['Vergleichen', 'Du siehst Gesamtpreis, Leistung und Termin. Deine Kontaktdaten sehen sie nicht.'],
           ['Beauftragen', 'Der Vertrag läuft zwischen dir und dem Betrieb. Erst dann werden Kontaktdaten ausgetauscht.'],
           ['Abschließen', 'Du zahlst direkt beim Betrieb. Beide bestätigen, danach kannst du bewerten.']]))),
       A.meta.commissionEnabled ?       el('section', { class: 'block' }, el('div', { class: 'wrap' }, el('div', { class: 'card pad-lg layout' },
         el('div', { class: 'main stack' },
-          el('h2', {}, 'Transparente Provision'),
-          el('p', {}, el('b', {}, 'Für Kunden: '), 'Die Vermittlung ist kostenlos. Es gibt keine Vermittlungsgebühr. Du zahlst nur den vereinbarten Angebotspreis an den Betrieb.'),
-          el('p', {}, el('b', {}, 'Für Betriebe: '), `Profil und Angebote sind kostenlos, ohne Monatsgebühr. Nur wenn ein vermittelter Auftrag erledigt und bezahlt ist, bekommt MHL ${A.pct(bp)} vom Netto-Auftragswert.`),
-          el('p', { class: 'muted' }, 'Keine Provision auf abgelehnte oder stornierte Aufträge.')),
+          el('h2', {}, 'So setzt sich der Preis zusammen'),
+          el('p', {}, el('b', {}, 'Für Kunden: '), `Anfragen kostet nichts. Beauftragst du einen Betrieb, zahlst du seinen Festpreis plus ${A.pct(bp)} Vermittlung. Beides steht als Gesamtpreis im Angebot.`),
+          el('p', {}, el('b', {}, 'Für Betriebe: '), 'Profil und Angebote sind kostenlos, ohne Monatsgebühr. Du behältst deinen ganzen Festpreis und gibst nur die Vermittlung weiter, die der Kunde mitbezahlt hat.'),
+          el('p', { class: 'muted' }, 'Bei abgelehnten oder stornierten Aufträgen fällt keine Vermittlung an.')),
         el('aside', { class: 'calc', 'aria-label': 'Rechenbeispiel' },
           el('p', { class: 'eyebrow' }, `Rechenbeispiel (${A.pct(bp)})`),
-          el('div', {}, el('span', {}, 'Kundenpreis inkl. 19 % USt.'), el('b', {}, '119,00 €')),
-          el('div', {}, el('span', {}, 'Netto-Auftragswert'), el('b', {}, '100,00 €')),
-          el('div', {}, el('span', {}, 'Provision ' + A.pct(bp)), el('b', {}, A.eur(bp))),
-          A.meta.agencyVatBp ? el('div', { class: 'muted' }, el('span', {}, `zzgl. ${A.pct(A.meta.agencyVatBp)} USt. auf die Provision`), el('span', {}, A.eur(Math.round(bp * A.meta.agencyVatBp / 10000)))) : null,
-          el('div', { class: 'sum' }, el('span', {}, 'Beim Betrieb verbleiben netto'), el('span', {}, A.eur(10000 - bp))))))) : el('section', { class: 'block' }, el('div', { class: 'wrap stack' },
+          el('div', {}, el('span', {}, 'Festpreis des Betriebs'), el('b', {}, '100,00 €')),
+          el('div', {}, el('span', {}, 'Vermittlung MHL ' + A.pct(bp)), el('b', {}, A.eur(bp))),
+          A.meta.agencyVatBp ? el('div', { class: 'muted' }, el('span', {}, `zzgl. ${A.pct(A.meta.agencyVatBp)} USt. auf die Vermittlung`), el('span', {}, A.eur(Math.round(bp * A.meta.agencyVatBp / 10000)))) : null,
+          el('div', { class: 'sum' }, el('span', {}, 'Gesamtpreis für den Kunden'), el('span', {}, A.eur(10000 + bp + Math.round(bp * A.meta.agencyVatBp / 10000)))))))) : el('section', { class: 'block' }, el('div', { class: 'wrap stack' },
         el('h2', {}, 'Fair für beide Seiten'),
         el('p', {}, el('b', {}, 'Für Kunden: '), 'Die Vermittlung ist kostenlos. Du zahlst nur den vereinbarten Angebotspreis an den Betrieb.'),
         el('p', {}, el('b', {}, 'Für Betriebe: '), 'Keine Provision. Ein festes Monats-Abo – Basis, Exklusiv mit Gebietsschutz oder B2B für Firmenaufträge. Dein ganzer Auftragswert bleibt bei dir.'),
@@ -423,17 +422,17 @@
       el('h2', {}, '8. Deine Rechte'), el('p', {}, 'Auskunft, Berichtigung, Löschung, Einschränkung, Datenübertragbarkeit, Widerspruch sowie Beschwerde bei einer Aufsichtsbehörde. ', M('zuständige Aufsichtsbehörde'))],
     vermittlungsbedingungen: () => [el('h1', {}, 'Vermittlungsbedingungen'), draft(),
       el('h2', {}, '1. Rolle der Agentur'), el('p', {}, 'Die MHL Agentur betreibt eine Plattform, über die Kundinnen und Kunden Anfragen einstellen und Betriebe Angebote abgeben können. Die Agentur ist ausschließlich Vermittlerin. Verträge über Fahrzeugaufbereitung oder Reparatur kommen direkt zwischen dem Kunden und dem ausführenden Betrieb zustande. Die Agentur wird nicht Vertragspartei dieser Verträge und schuldet weder die Durchführung noch einen bestimmten Erfolg.'),
-      el('h2', {}, '2. Kosten für Kunden'), el('p', {}, 'Die Nutzung der Plattform und die Vermittlung sind für Kunden kostenlos. Für die Leistung selbst zahlt der Kunde den im angenommenen Angebot genannten Endpreis direkt an den Betrieb.'),
+      el('h2', {}, '2. Kosten für Kunden'), el('p', {}, A.meta.commissionEnabled ? 'Registrierung, Anfragen und Angebotsvergleich sind für Kunden kostenlos. Nimmt der Kunde ein Angebot an, zahlt er den dort genannten Gesamtpreis. Er besteht aus dem Festpreis des Betriebs und der Vermittlungsgebühr der MHL Agentur. Beide Beträge werden vor der Annahme einzeln angezeigt. Der Kunde zahlt den Gesamtpreis an den Betrieb, der die Vermittlungsgebühr für die Agentur entgegennimmt und an sie weiterleitet. Wird der Auftrag storniert, fällt keine Vermittlungsgebühr an. ' : 'Die Nutzung der Plattform und die Vermittlung sind für Kunden kostenlos. Für die Leistung selbst zahlt der Kunde den im angenommenen Angebot genannten Preis direkt an den Betrieb. ', A.meta.commissionEnabled ? M('Einzug der Gebühr durch den Betrieb, Rechnungsstellung und Widerruf rechtlich und steuerlich prüfen') : null),
       el('h2', {}, '3. Kosten für Betriebe'), A.meta.commissionEnabled
-        ? el('p', {}, 'Profil, Ansehen von Anfragen und Abgabe von Angeboten sind kostenlos; es gibt keine Monatsgebühr. Für jeden über die Plattform vermittelten, ausgeführten und bezahlten Auftrag schuldet der Betrieb der Agentur eine Provision auf den Netto-Auftragswert. Maßgeblich ist der bei Angebotsabgabe angezeigte und gespeicherte Provisionssatz, zuzüglich gesetzlicher Umsatzsteuer, soweit diese anfällt. Für abgelehnte, stornierte oder vollständig erstattete Aufträge fällt keine Provision an. ', M('Zahlungsziel, Rechnungsstellung, Umgang mit Teilerstattungen prüfen'))
+        ? el('p', {}, 'Profil, Ansehen von Anfragen und Abgabe von Angeboten sind kostenlos; es gibt keine Monatsgebühr. Der Betrieb behält seinen Festpreis. Für jeden über die Plattform vermittelten, ausgeführten und bezahlten Auftrag leitet er die vom Kunden mitbezahlte Vermittlungsgebühr an die Agentur weiter. Maßgeblich ist der bei Angebotsabgabe angezeigte und gespeicherte Satz auf den Festpreis, zuzüglich gesetzlicher Umsatzsteuer, soweit diese anfällt. Für abgelehnte, stornierte oder vollständig erstattete Aufträge fällt keine Gebühr an. ', M('Zahlungsziel, Rechnungsstellung, Umgang mit Teilerstattungen prüfen'))
         : el('p', {}, 'Betriebe zahlen keine Provision auf vermittelte Aufträge. Die Nutzung der Plattform für Betriebe erfolgt über ein Abo (Basis, Exklusiv oder B2B) zum jeweils vereinbarten monatlichen Preis. Leistungsumfang, Preis und Mindestlaufzeit ergeben sich aus der Abo-Übersicht zum Zeitpunkt des Abschlusses. ', M('Abo-Bedingungen: Preise, Mindestlaufzeit, Kündigungsfrist, Zahlungsweise, Gebietsschutz-Regeln bei Exklusiv, Gründerphase')),
-      el('h2', {}, '4. Angebote'), el('p', {}, 'Angebote müssen den Leistungsumfang, den Ausführungsort, Termin oder Zeitfenster, den Endpreis für den Kunden einschließlich anfallender Steuern und enthaltener Anfahrtskosten sowie die geschätzte Dauer enthalten. Zusatzleistungen sind nur geschuldet, wenn sie ausdrücklich benannt und vereinbart sind. Fotos ersetzen keine Begutachtung. Eine mobile Lackreparatur gilt erst als möglich, wenn der Fachbetrieb dies im Angebot bestätigt.'),
+      el('h2', {}, '4. Angebote'), el('p', {}, 'Angebote müssen den Leistungsumfang, den Ausführungsort, Termin oder Zeitfenster, den Festpreis einschließlich anfallender Steuern und enthaltener Anfahrtskosten sowie die geschätzte Dauer enthalten. Zusatzleistungen sind nur geschuldet, wenn sie ausdrücklich benannt und vereinbart sind. Fotos ersetzen keine Begutachtung. Eine mobile Lackreparatur gilt erst als möglich, wenn der Fachbetrieb dies im Angebot bestätigt.'),
       el('h2', {}, '5. Bestätigung und Klärung'), el('p', {}, 'Nach Abschluss bestätigen Betrieb und Kunde getrennt die Durchführung und den gezahlten Betrag. Bei abweichenden Angaben prüft die Agentur den Vorgang manuell.'),
       el('h2', {}, '6. Haftung, Laufzeit, Kündigung, Gerichtsstand'), el('p', {}, M('durch Rechtsberatung zu ergänzen'))],
     verbraucherinformationen: () => [el('h1', {}, 'Verbraucherinformationen'), draft(),
-      el('h2', {}, 'Wer ist mein Vertragspartner?'), el('p', {}, 'Für die Aufbereitung oder Reparatur ist dein Vertragspartner der Betrieb, dessen Angebot du annimmst. Name, Anschrift und Kontaktdaten des Betriebs siehst du vor der Annahme im Angebot und nach der Beauftragung vollständig in deinem Auftrag. Für die Nutzung der Plattform ist die MHL Agentur dein Vertragspartner (kostenlos).'),
-      el('h2', {}, 'Wesentliche Eigenschaften und Preis'), el('p', {}, 'Leistungsumfang, Ausführungsort, Termin und der Gesamtpreis inklusive Steuern und Anfahrt stehen im Angebot. Für Kunden fällt keine Vermittlungsgebühr an.'),
-      el('h2', {}, 'Zahlung'), el('p', {}, 'Du bezahlst direkt beim Betrieb auf dem mit ihm vereinbarten Weg. Über die Plattform werden derzeit keine Zahlungen abgewickelt.'),
+      el('h2', {}, 'Wer ist mein Vertragspartner?'), el('p', {}, 'Für die Aufbereitung oder Reparatur ist dein Vertragspartner der Betrieb, dessen Angebot du annimmst. Name, Anschrift und Kontaktdaten des Betriebs siehst du vor der Annahme im Angebot und nach der Beauftragung vollständig in deinem Auftrag. Für die Nutzung der Plattform ist die MHL Agentur dein Vertragspartner.'),
+      el('h2', {}, 'Wesentliche Eigenschaften und Preis'), el('p', {}, 'Leistungsumfang, Ausführungsort, Termin und der Gesamtpreis inklusive Steuern und Anfahrt stehen im Angebot. ' + (A.meta.commissionEnabled ? 'Der Gesamtpreis enthält die Vermittlungsgebühr der MHL Agentur, die dort einzeln ausgewiesen ist.' : 'Für Kunden fällt keine Vermittlungsgebühr an.')),
+      el('h2', {}, 'Zahlung'), el('p', {}, 'Du bezahlst den Gesamtpreis direkt beim Betrieb auf dem mit ihm vereinbarten Weg. Über die Plattform werden derzeit keine Zahlungen abgewickelt.'),
       el('h2', {}, 'Widerrufsrecht'), el('p', {}, 'Ob und wie dir beim Vertrag mit dem Betrieb ein Widerrufsrecht zusteht (z. B. bei Fernabsatz oder außerhalb von Geschäftsräumen geschlossenen Verträgen), hängt vom Einzelfall ab. Der Betrieb ist verpflichtet, dich darüber zu informieren. ', M('Muster-Widerrufsbelehrung für Betriebe und Hinweis zum vorzeitigen Beginn der Dienstleistung durch Rechtsberatung erstellen lassen')),
       el('h2', {}, 'Beschwerden'), el('p', {}, 'Bei Problemen nutze im Auftrag die Funktion „Problem melden“. Die Agentur vermittelt, kann aber keine Leistung des Betriebs garantieren.')],
   };

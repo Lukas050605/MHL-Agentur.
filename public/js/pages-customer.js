@@ -116,7 +116,7 @@
     A.linkPlz(plzIn, cityIn);
     const more = el('details', { class: 'more-box', open: existing || d.customer_type === 'flotte' ? true : null }, el('summary', {}, 'Mehr angeben (freiwillig)'),
       el('div', { class: 'stack' },
-        A.field('Budget in €', A.input('budget', budgetEuro, { inputmode: 'decimal', placeholder: 'z. B. 150' }), 'Betriebe sehen es.'),
+        A.field('Budget in €', A.input('budget', budgetEuro, { inputmode: 'decimal', placeholder: 'z. B. 150' }), 'Was darf es insgesamt kosten? Betriebe sehen es.'),
         A.radios('recurrence', { einmalig: 'Einmalig', regelmaessig: 'Regelmäßig' }, d.recurrence || 'einmalig', 'Wie oft?'),
         A.radios('customer_type', { privat: 'Mein Auto', flotte: 'Firmenflotte' }, d.customer_type || 'privat', 'Privat oder Firma?'), fleetBox, mobileBox,
         target && !existing ? A.checkbox('target_open', `Auch andere Betriebe dürfen mir ein Angebot machen (sonst sieht nur ${target.name} die Anfrage)`, false) : null));
@@ -260,7 +260,7 @@
           el('a', { class: 'btn primary sm', href: newReq + '&betrieb=' + c.id }, 'Anfragen'),
           el('a', { class: 'btn ghost sm', href: '#/firma/' + c.id }, 'Ansehen')] }))
           : el('div', { class: 'card stack' }, el('p', {}, 'Stell deine Anfrage trotzdem ein. Sobald ein passender Betrieb dazukommt, kann er dir ein Angebot machen.'), el('div', {}, el('a', { class: 'btn primary', href: newReq }, 'Anfrage einstellen'))),
-        el('p', { class: 'small muted' }, 'Für dich kostenlos. Deine Kontaktdaten bekommt nur der Betrieb, den du beauftragst.'));
+        el('p', { class: 'small muted' }, 'Anfragen kostet nichts. Deine Kontaktdaten bekommt nur der Betrieb, den du beauftragst.'));
       if (!A.reduceScroll) setTimeout(() => document.getElementById('treffer')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 350);
     }
     return A.page(el('div', { class: 'narrow stack' }, el('p', { class: 'eyebrow-line' }, 'Profis in deiner Nähe'), el('h1', { class: 'h-center' }, 'Was braucht ', el('em', {}, 'dein Auto?')), form, results), results ? null : A.whyBlock());
@@ -323,14 +323,15 @@
       try { await A.post(`/api/requests/${r.id}/withdraw`); A.toast('Anfrage zurückgezogen'); A.render(); } catch (e) { A.toast(e.message); }
     };
     const offerCard = (o) => el('article', { class: 'card stack' },
-      el('div', { class: 'row between' }, el('h3', {}, el('a', { href: '#/firma/' + o.company.id }, o.company.name)), el('strong', { class: 'eyebrow' }, A.eur(o.gross_cents), ' Endpreis')),
+      el('div', { class: 'row between' }, el('h3', {}, el('a', { href: '#/firma/' + o.company.id }, o.company.name)), el('strong', { class: 'eyebrow' }, A.eur(o.gross_cents), ' Gesamtpreis')),
       el('div', { class: 'chips' }, A.locChip(o.location), o.status !== 'offen' ? el('span', { class: 'chip' }, { angenommen: 'Angenommen', abgelehnt: 'Nicht gewählt', zurueckgezogen: 'Zurückgezogen' }[o.status]) : null,
         o.request_changed_after ? el('span', { class: 'chip warn' }, 'Anfrage wurde nach diesem Angebot geändert') : null),
       A.companyBadges(o.company),
       el('div', { class: 'facts' },
         el('span', {}, el('b', {}, 'Termin: '), o.appointment), el('span', {}, el('b', {}, 'Dauer: '), o.duration),
-        el('span', {}, el('b', {}, 'Anfahrt: '), o.location === 'mobil' ? (o.travel_included ? 'im Endpreis enthalten' : o.travel_note) : 'entfällt (beim Betrieb)'),
-        el('span', {}, el('b', {}, 'Preis: '), o.provider_vat_bp ? `inkl. ${A.pct(o.provider_vat_bp)} USt.` : 'Kleinunternehmer, keine USt. ausgewiesen')),
+        el('span', {}, el('b', {}, 'Anfahrt: '), o.location === 'mobil' ? (o.travel_included ? 'im Preis enthalten' : o.travel_note) : 'entfällt (beim Betrieb)'),
+        el('span', {}, el('b', {}, o.fee_cents ? 'Festpreis des Betriebs: ' : 'Preis: '), o.fee_cents ? A.eur(o.fixed_cents) + ' ' : '', o.provider_vat_bp ? `inkl. ${A.pct(o.provider_vat_bp)} USt.` : '(Kleinunternehmer, keine USt. ausgewiesen)'),
+        o.fee_cents ? el('span', {}, el('b', {}, `Vermittlung MHL (${A.pct(o.commission_bp)}): `), A.eur(o.fee_cents)) : null),
       el('div', {}, el('b', {}, 'Leistungsumfang'), el('p', {}, o.scope)),
       o.extras ? el('div', {}, el('b', {}, 'Mögliche Zusatzleistungen (nur nach ausdrücklicher Vereinbarung)'), el('p', {}, o.extras)) : null,
       o.status === 'offen' && data.editable ? el('div', { class: 'row' }, el('button', { class: 'btn primary', onclick: () => acceptDialog(o) }, 'Dieses Angebot verbindlich beauftragen'), el('button', { class: 'link small', onclick: () => A.reportDialog('offer', o.id) }, 'Angebot melden')) : null);
@@ -345,7 +346,8 @@
           el('div', {}, el('span', {}, 'Ausführender Betrieb'), el('b', {}, o.company.name)),
           el('div', {}, el('span', {}, 'Ausführungsort'), el('b', {}, o.location === 'mobil' ? 'Mobil bei dir' : 'Beim Betrieb')),
           el('div', {}, el('span', {}, 'Termin / Zeitfenster'), el('b', {}, o.appointment)),
-          el('div', { class: 'sum' }, el('span', {}, 'Vollständiger Preis'), el('span', {}, A.eur(o.gross_cents)))),
+          ...A.feeRows(o),
+          el('div', { class: 'sum' }, el('span', {}, 'Gesamtpreis'), el('span', {}, A.eur(o.gross_cents)))),
         el('p', {}, el('b', {}, 'Leistungsumfang: '), o.scope),
         team.length ? el('fieldset', { class: 'wish' }, el('legend', {}, 'Wunsch-Mitarbeiter', el('span', { class: 'legend-hint' }, ' (optional)')),
           el('p', { class: 'small muted' }, `Hast du bei ${o.company.name} jemanden, der dein Auto machen soll? Der Betrieb sieht deinen Wunsch und teilt ihn direkt zu.`),
@@ -355,10 +357,10 @@
               el('span', {}, el('b', {}, m.name), el('span', { class: 'small muted' }, [m.role_title, m.rating && m.rating.count ? `★ ${String(m.rating.avg).replace('.', ',')} (${m.rating.count})` : null].filter(Boolean).join(' · ') || 'Mitarbeiter')))))) : null,
         r.address_private ? null : A.field('Deine Straße und Hausnummer', addr, 'Bekommt nur dieser Betrieb.'),
         el('label', { class: 'check' }, c1, el('span', {}, `Mir ist bewusst: Mit der Beauftragung schließe ich einen Vertrag direkt mit ${o.company.name}. Die MHL Agentur vermittelt nur und wird nicht Vertragspartner.`)),
-        el('label', { class: 'check' }, c2, el('span', {}, 'Ich habe Preis, Leistungsumfang und Termin geprüft. Ich bezahle direkt beim Betrieb. Für mich fällt keine Vermittlungsgebühr an. Meine Kontaktdaten werden dafür an diesen Betrieb weitergegeben. ', el('a', { href: '#/rechtliches/verbraucherinformationen', target: '_blank' }, 'Verbraucherinformationen'))),
+        el('label', { class: 'check' }, c2, el('span', {}, 'Ich habe Preis, Leistungsumfang und Termin geprüft. Ich bezahle den Gesamtpreis' + (o.fee_cents ? ` inklusive ${A.eur(o.fee_cents)} Vermittlung` : '') + ' direkt beim Betrieb. Meine Kontaktdaten werden dafür an diesen Betrieb weitergegeben. ', el('a', { href: '#/rechtliches/verbraucherinformationen', target: '_blank' }, 'Verbraucherinformationen'))),
         msg,
         el('div', { class: 'row' },
-          el('button', { class: 'btn primary', onclick: async () => { try { const res = await A.post(`/api/offers/${o.id}/accept`, { acknowledge_intermediary: c1.checked, accept_terms: c2.checked, address_private: addr.value || undefined, wish_employee_id: (d.querySelector('input[name=wish]:checked') || {}).value || undefined }); d.close(); A.go('#/auftrag/' + res.order_id); } catch (e) { msg.replaceChildren(A.alert('err', e.message)); } } }, 'Jetzt verbindlich beauftragen'),
+          el('button', { class: 'btn primary', onclick: async () => { try { const res = await A.post(`/api/offers/${o.id}/accept`, { acknowledge_intermediary: c1.checked, accept_terms: c2.checked, address_private: addr.value || undefined, wish_employee_id: (d.querySelector('input[name=wish]:checked') || {}).value || undefined }); d.close(); A.go('#/auftrag/' + res.order_id); } catch (e) { msg.replaceChildren(A.alert('err', e.message)); } } }, 'Zahlungspflichtig beauftragen'),
           el('button', { class: 'btn ghost', onclick: () => d.close() }, 'Abbrechen'))]);
     };
 
@@ -371,7 +373,7 @@
           el('h2', {}, data.offers.length ? `Angebote (${open.length} offen)` : 'Angebote'),
           data.order_id ? A.alert('ok', 'Du hast einen Betrieb beauftragt. ', el('a', { href: '#/auftrag/' + data.order_id }, 'Zum Auftrag')) : null,
           onlyOne ? el('div', { class: 'card stack' }, el('p', {}, 'Diese Anfrage sieht nur ', el('b', {}, r.target.name), '.'), el('div', {}, el('button', { class: 'btn ghost sm', onclick: openForAll }, 'Für alle passenden Betriebe öffnen'))) : null,
-          open.length > 1 ? A.alert('info', 'Sortiert nach Endpreis. Vergleiche auch Leistungsumfang, Termin und Betrieb – der günstigste Preis ist nicht immer das passende Angebot.') : null,
+          open.length > 1 ? A.alert('info', 'Sortiert nach Gesamtpreis. Vergleiche auch Leistungsumfang, Termin und Betrieb – der günstigste Preis ist nicht immer das passende Angebot.') : null,
           data.offers.length ? data.offers.map(offerCard) : el('div', { class: 'card empty' }, el('h3', {}, 'Noch keine Angebote'), el('p', { class: 'muted' }, (onlyOne ? `${r.target.name} hat deine Anfrage bekommen. Das Angebot erscheint hier.` : 'Passende Betriebe sehen deine Anfrage jetzt in der Auftragsübersicht. Neue Angebote erscheinen hier.')
             + (A.meta.mailEnabled ? ' Wir schicken dir eine E-Mail, sobald eins da ist.' : ' Bitte schau gelegentlich vorbei, E-Mails verschicken wir noch nicht.')))),
         el('aside', { class: 'card stack' },

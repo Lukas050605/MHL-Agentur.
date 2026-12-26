@@ -84,7 +84,7 @@ test('Neues Angebot: Kunde bekommt eine E-Mail, ein Mailfehler stört das Angebo
   mails.length = 0;
   ok(await a.post(`/api/requests/${id}/offers`, OFFER)); await tick();
   assert.equal(mails.length, 1); assert.equal(mails[0].to, k.email);
-  assert.match(mails[0].text, new RegExp(`https://mhl\\.test/#/anfrage/${id}\\b`)); assert.match(mails[0].text, /119,00/);
+  assert.match(mails[0].text, new RegExp(`https://mhl\\.test/#/anfrage/${id}\\b`)); assert.match(mails[0].text, /136,85 € Gesamtpreis/);
   failMail = true; ok(await b.post(`/api/requests/${id}/offers`, OFFER)); await tick(); failMail = false;
 });
 

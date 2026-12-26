@@ -77,16 +77,16 @@ const errors = [];
   await b.waitForSelector('text=Angebot abgeben');
   await b.fill('textarea[name=scope]', 'Tierhaare entfernen, Innenraum saugen, Kofferraum reinigen.');
   await b.fill('#f_appointment', 'KW 50 vormittags'); await b.fill('#f_duration', 'ca. 3 Stunden'); await b.fill('#f_price', '119');
-  await b.waitForSelector('text=Dir verbleiben netto'); await shot(b, '08-angebot-provision');
-  const calcTxt = await b.textContent('.calc'); if (!/15 %/.test(calcTxt) || !/15,00\s€/.test(calcTxt) || !/85,00\s€/.test(calcTxt)) errors.push('Provisionsvorschau falsch: ' + calcTxt);
+  await b.waitForSelector('text=Dir bleiben'); await shot(b, '08-angebot-provision');
+  const calcTxt = await b.textContent('.calc'); if (!/15 %/.test(calcTxt) || !/17,85\s€/.test(calcTxt) || !/136,85\s€/.test(calcTxt)) errors.push('Preisvorschau falsch: ' + calcTxt);
   await b.click('button:has-text("Angebot verbindlich senden")'); await b.waitForSelector('text=liegt dem Kunden vor');
 
   // Kunde nimmt an
   await k.goto(reqUrl); await k.reload(); await k.waitForSelector('text=Glanzwerk Beispiel'); await shot(k, '09-angebote-vergleichen');
   await k.click('button:has-text("verbindlich beauftragen")');
-  await k.click('dialog button:has-text("Jetzt verbindlich beauftragen")'); await k.waitForSelector('dialog >> text=Bitte bestätige');
+  await k.click('dialog button:has-text("Zahlungspflichtig beauftragen")'); await k.waitForSelector('dialog >> text=Bitte bestätige');
   await k.fill('#f_accept_address', 'Musterweg 12'); await k.check('dialog label.check >> nth=0'); await k.check('dialog label.check >> nth=1');
-  await k.click('dialog button:has-text("Jetzt verbindlich beauftragen")');
+  await k.click('dialog button:has-text("Zahlungspflichtig beauftragen")');
   await k.waitForURL(/#\/auftrag\/\d+/); await k.waitForSelector('h1:has-text("Auftrag #")'); const orderUrl = k.url();
   await k.fill('textarea[name=body]', 'Parkplatz ist direkt vor dem Haus.'); await k.click('button:has-text("Senden")'); await k.waitForSelector('.msg.mine');
 
@@ -101,7 +101,7 @@ const errors = [];
   await b.goto(orderUrl); await b.reload(); await b.waitForSelector('button:has-text("Arbeit beginnen")'); await shot(b, '10b-naechster-schritt');
   await b.click('button:has-text("Arbeit beginnen")'); await b.waitForSelector('text=Auftrag fertig melden');
   await b.click('.ns-choice:has-text("Ja, Geld ist da")'); await b.click('button:has-text("Fertigstellung melden")');
-  await b.waitForSelector('text=Zahlung 119,00 € erhalten');
+  await b.waitForSelector('text=Zahlung 136,85 € erhalten');
 
   // Kunde bestätigt
   await k.goto(orderUrl); await k.reload(); await k.waitForSelector('text=Durchführung und Bezahlung bestätigen');
@@ -135,7 +135,7 @@ const errors = [];
   // Verwaltung
   const a = await mk();
   await a.goto(BASE + '/#/konto?tab=anmelden'); await a.fill('#f_email', 'admin@mhl.test'); await a.fill('#f_password', 'admin-passwort-123'); await a.click('form button[type=submit]');
-  await a.waitForSelector('h1:has-text("Verwaltung")'); await a.goto(BASE + '/#/verwaltung?tab=provisionen'); await a.waitForSelector('text=Netto-Auftragswert'); if (await a.locator('text=derzeit ausgeschaltet').count()) errors.push('Provision ist aus');
+  await a.waitForSelector('h1:has-text("Verwaltung")'); await a.goto(BASE + '/#/verwaltung?tab=provisionen'); await a.waitForSelector('th:has-text("Berechnet auf")'); if (await a.locator('text=derzeit ausgeschaltet').count()) errors.push('Provision ist aus');
   await a.goto(BASE + '/#/verwaltung?tab=partner'); await a.waitForSelector('h3:has-text("Die drei MHL-Abos")'); await shot(a, '13-verwaltung-abos');
   // Kunde darf nicht in die Verwaltung
   await k.goto(BASE + '/#/verwaltung'); await k.waitForSelector('text=Kein Zugriff');

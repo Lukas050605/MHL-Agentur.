@@ -8,16 +8,20 @@
   const BADGE = { abo2: 'Mit Gebietsschutz', abo3: 'Für Teams & Firmen' };
   A.priceLabel = (p) => (p.price_cents != null ? [el('b', { class: 'ab-price' }, A.eur(p.price_cents).replace(/,00\s/, ' ')), el('span', { class: 'ab-per' }, ' / Monat zzgl. USt.')] : [el('b', { class: 'ab-price soon' }, 'Preis folgt')]);
 
+  // Aufteilung des Gesamtpreises: Festpreis des Betriebs + Vermittlung (für Kunden und Auftragsansicht)
+  A.feeRows = (o) => (o.fee_cents > 0 ? [el('div', {}, el('span', {}, 'Festpreis des Betriebs'), el('b', {}, A.eur(o.fixed_cents))), el('div', {}, el('span', {}, `Vermittlung MHL (${A.pct(o.commission_bp || A.meta.commissionBp)})`), el('b', {}, A.eur(o.fee_cents)))] : []);
+  // Betriebspreis → Preis, den Kunden sehen (inkl. Vermittlung)
+  A.withFee = (c) => { const f = Math.round(c * (A.meta.commissionBp || 0) / 10000); return c + f + Math.round(f * (A.meta.agencyVatBp || 0) / 10000); };
   // Kurzer Kostensatz für Formulare und Hinweise
-  A.costLine = () => (A.meta.commissionEnabled ? `Keine Grundgebühr. ${A.pct(A.meta.commissionBp)} Provision, nur wenn ein Auftrag erledigt und bezahlt ist.` : 'Keine Provision, festes Monats-Abo.');
+  A.costLine = () => (A.meta.commissionEnabled ? `Für dich kostenlos: Du behältst deinen Festpreis. Der Kunde zahlt ${A.pct(A.meta.commissionBp)} Vermittlung oben drauf.` : 'Keine Provision, festes Monats-Abo.');
   // Modell zum Start: Provision
   A.provisionCard = (action) => {
     const bp = A.meta.commissionBp, share = Math.round(10000 * bp / 10000);
     return el('section', { class: 'pv-card' },
       el('div', {}, el('span', { class: 'pv-now' }, 'Jetzt verfügbar'), el('h2', {}, 'Provisionsbasis'),
-        el('p', { class: 'pv-big' }, el('b', {}, A.pct(bp)), el('span', {}, 'vom Netto-Auftragswert, nur bei Erfolg')), action || null),
-      el('div', {}, el('ul', { class: 'ab-feats' }, ['Keine Grundgebühr und keine Laufzeit', 'Alle Anfragen sehen und Angebote abgeben', 'Erst fällig, wenn beide Seiten Arbeit und Zahlung bestätigt haben', 'Stornierte Aufträge kosten nichts'].map((f) => el('li', {}, ico(CHECK), f))),
-        el('p', { class: 'pv-ex' }, el('b', {}, 'Beispiel: '), `Auftrag über ${A.eur(10000)} netto. MHL bekommt ${A.eur(share)}, dir bleiben ${A.eur(10000 - share)}.`, A.meta.agencyVatBp ? ` Auf die Provision kommen ${A.pct(A.meta.agencyVatBp)} USt.` : '')));
+        el('p', { class: 'pv-big' }, el('b', {}, A.pct(bp)), el('span', {}, 'zahlt der Kunde oben drauf')), action || null),
+      el('div', {}, el('ul', { class: 'ab-feats' }, ['Du behältst deinen ganzen Festpreis', 'Keine Grundgebühr und keine Laufzeit', 'Der Kunde sieht den Gesamtpreis, bevor er beauftragt', 'Du kassierst den Gesamtpreis und gibst die Vermittlung nach dem Auftrag an MHL weiter'].map((f) => el('li', {}, ico(CHECK), f))),
+        el('p', { class: 'pv-ex' }, el('b', {}, 'Beispiel: '), `Dein Festpreis ${A.eur(10000)} + ${A.eur(share)} Vermittlung = ${A.eur(10000 + share)} für den Kunden. Dir bleiben ${A.eur(10000)}.`, A.meta.agencyVatBp ? ` Auf die Provision kommen ${A.pct(A.meta.agencyVatBp)} USt.` : '')));
   };
 
   // Karten für die drei Abos; action(p) liefert den Knopf je Abo
@@ -49,8 +53,8 @@
     return el('div', { class: 'ab' },
       el('section', { class: 'ab-top' }, el('div', { class: 'wrap' },
         el('p', { class: 'b2b-kicker' }, 'Für Aufbereiter, Lackierer & Smart Repair'),
-        prov ? el('h1', {}, el('span', { class: 'b2b-l1' }, 'Starte kostenlos.'), el('span', { class: 'b2b-l2' }, 'Zahl nur bei Erfolg.')) : el('h1', {}, el('span', { class: 'b2b-l1' }, 'Drei Abos. Keine Provision.'), el('span', { class: 'b2b-l2' }, 'Du behältst deinen ganzen Auftragswert.')),
-        el('p', { class: 'b2b-lead' }, prov ? 'MHL verdient erst, wenn du verdienst. Für Kunden bleibt die Vermittlung kostenlos.' : 'Du zahlst MHL einen festen Monatsbetrag. Für Kunden bleibt die Vermittlung kostenlos.'))),
+        prov ? el('h1', {}, el('span', { class: 'b2b-l1' }, 'Starte kostenlos.'), el('span', { class: 'b2b-l2' }, 'Behalte deinen ganzen Preis.')) : el('h1', {}, el('span', { class: 'b2b-l1' }, 'Drei Abos. Keine Provision.'), el('span', { class: 'b2b-l2' }, 'Du behältst deinen ganzen Auftragswert.')),
+        el('p', { class: 'b2b-lead' }, prov ? 'Du nennst deinen Festpreis. Unsere Vermittlung kommt für den Kunden oben drauf, nur wenn er dich beauftragt.' : 'Du zahlst MHL einen festen Monatsbetrag. Für Kunden bleibt die Vermittlung kostenlos.'))),
       el('section', { class: 'wrap ab-body stack' },
         prov ? A.provisionCard(start) : null,
         prov ? el('h2', { class: 'ab-next' }, plans.some((p) => p.active) ? 'Oder als Abo' : 'Bald auch als Abo') : null,

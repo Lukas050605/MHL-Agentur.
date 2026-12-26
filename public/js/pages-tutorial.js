@@ -17,7 +17,7 @@
       ['Später noch ändern', 'Solange du niemanden beauftragt hast, kannst du die Anfrage bearbeiten, Fotos ergänzen oder sie zurückziehen.', '#/meine-anfragen', 'Meine Anfragen'],
     ] },
     angebote: { rolle: 'kunde', icon: '💶', titel: 'Angebote & Beauftragen', kurz: 'Vergleichen und den Richtigen wählen', steps: [
-      ['Angebote ansehen', 'Die Glocke oben meldet neue Angebote. Du siehst Endpreis, Termin, Dauer und was genau gemacht wird.', '#/meine-anfragen', 'Meine Anfragen'],
+      ['Angebote ansehen', 'Die Glocke oben meldet neue Angebote. Du siehst Gesamtpreis, Termin, Dauer und was genau gemacht wird. Der Gesamtpreis besteht aus dem Festpreis des Betriebs und der Vermittlung von MHL.', '#/meine-anfragen', 'Meine Anfragen'],
       ['Nicht nur auf den Preis schauen', 'Lies den Leistungsumfang und die Bewertungen. Das günstigste Angebot ist nicht immer das passende.'],
       ['Verbindlich beauftragen', 'Jetzt gibst du deine Anschrift an. Nur dieser Betrieb bekommt deine Kontaktdaten. Der Vertrag läuft direkt zwischen dir und dem Betrieb.'],
     ] },
@@ -38,7 +38,7 @@
       ['Profilbild oder Logo', 'Tippe auf deiner Profil-Seite auf den Kreis. Mit Bild wirkst du gleich greifbarer.', '#/auftritt', 'Mein Profil'],
       ['Arbeitsbilder hochladen', 'Zeig Vorher und Nachher. Zwei, drei gute Bilder reichen für den Anfang.', '#/auftritt?seite=portfolio', 'Bilder hochladen'],
       ['Leistungen und Preise', 'Trag bei deinen Leistungen einen „ab“-Preis und einen kurzen Satz ein.', '#/leistungen', 'Leistungen & Preise'],
-      ['Was kostet dich MHL?', 'Anmelden und Angebote abgeben ist kostenlos. MHL bekommt eine Provision, aber erst, wenn ein Auftrag erledigt und bezahlt ist. Wie viel es ist, siehst du vor jedem Angebot.', '#/abos', 'Preise ansehen'],
+      ['Was kostet dich MHL?', 'Nichts. Du nennst deinen Festpreis und behältst ihn ganz. Die Vermittlung kommt für den Kunden oben drauf. Du kassierst alles zusammen und gibst die Vermittlung nach dem Auftrag an MHL weiter.', '#/abos', 'Preise ansehen'],
     ] },
     heute: { rolle: 'betrieb', icon: '🏠', titel: 'Heute', kurz: 'Deine Startseite', steps: [
       ['Das steht an', 'Ganz oben steht, was du als Nächstes tun musst: Termin eintragen, Arbeit beginnen, fertig melden oder Zahlung bestätigen. Antippen führt direkt hin.', '#/heute', 'Heute öffnen'],
@@ -48,7 +48,7 @@
     anfragen: { rolle: 'betrieb', icon: '👆', titel: 'Anfragen & Angebote', kurz: 'Swipen, merken, Preis nennen', steps: [
       ['Swipen', 'Nach rechts wischen heißt merken, nach links heißt weg. Mit dem Pfeil machst du es rückgängig.', '#/auftraege', 'Anfragen öffnen'],
       ['Direkt an dich', 'Diese Anfragen hat ein Kunde gezielt dir geschickt. Sie stehen ganz vorne. Hier lohnt sich eine schnelle Antwort.'],
-      ['Angebot abgeben', 'Öffne die Anfrage und trag Leistung, Termin, Dauer und Endpreis ein. Der Endpreis enthält Steuern und, wenn angekreuzt, die Anfahrt.', '#/gemerkt', 'Gemerkte Anfragen'],
+      ['Angebot abgeben', 'Öffne die Anfrage und trag Leistung, Termin, Dauer und deinen Festpreis ein. Der Festpreis enthält Steuern und, wenn angekreuzt, die Anfahrt.', '#/gemerkt', 'Gemerkte Anfragen'],
       ['Warten oder zurückziehen', 'Unter „Meine Angebote“ siehst du, was offen ist. Ein offenes Angebot kannst du zurückziehen und neu abgeben.', '#/meine-angebote', 'Meine Angebote'],
     ] },
     abwickeln: { rolle: 'betrieb', icon: '🔧', titel: 'Auftrag abwickeln', kurz: 'Von der Zusage bis zur Zahlung', steps: [
@@ -101,7 +101,7 @@
       ['Betriebe & Nachweise', 'Hier prüfst du hochgeladene Nachweise und hältst fest, was du wann geprüft hast.', '#/verwaltung?tab=betriebe', 'Betriebe & Nachweise'],
       ['Meldungen und Streitfälle', 'Meldungen bearbeitest du unter „Meldungen“, abweichende Beträge und Probleme unter „Aufträge & Streitfälle“.', '#/verwaltung?tab=auftraege', 'Streitfälle'],
       ['Abos & Partner', 'Abo-Anfragen freischalten, Preise pflegen, Valu-Kunden bestätigen.', '#/verwaltung?tab=partner', 'Abos & Partner'],
-      ['Einstellungen', 'Provision ein- oder ausschalten und den Satz ändern. Das gilt nur für neue Angebote.', '#/verwaltung?tab=einstellungen', 'Einstellungen'],
+      ['Einstellungen', 'Vermittlung ein- oder ausschalten und den Satz ändern. Das gilt nur für neue Angebote.', '#/verwaltung?tab=einstellungen', 'Einstellungen'],
     ] },
   };
   const GROUPS = { kunde: 'Für Kunden', betrieb: 'Für Betriebe', mitarbeiter: 'Für Mitarbeiter', firma: 'Für Firmen', partner: 'Für Partner', admin: 'Für die Verwaltung' };

@@ -347,11 +347,11 @@
     const withCommission = !!A.meta.commissionEnabled;
     const preview = el('div', { class: 'calc', 'aria-live': 'polite' },
       el('div', { class: 'calc-budget' }, el('span', {}, 'Budget des Kunden'), el('b', {}, r.budget_cents != null ? A.eur(r.budget_cents) : 'keins angegeben')),
-      el('p', { class: 'small muted' }, withCommission ? 'Gib einen Endpreis ein, um die Provision zu sehen.' : 'Keine Provision: Du zahlst nur dein MHL-Abo und behältst den ganzen Auftragswert.'));
+      el('p', { class: 'small muted' }, withCommission ? 'Gib deinen Festpreis ein, dann siehst du, was der Kunde insgesamt zahlt.' : 'Keine Provision: Du zahlst nur dein MHL-Abo und behältst den ganzen Auftragswert.'));
     const msg = el('div');
     const priceInput = A.input('price', '', { inputmode: 'decimal', placeholder: 'z. B. 119,00' });
     const feas = el('div', {}, A.checkbox('feasibility_confirmed', 'Ich habe die Angaben und Fotos geprüft und halte die Reparatur mobil für machbar. (Ohne diese Bestätigung bitte im Betrieb anbieten.)', false));
-    const travel = el('div', { class: 'stack' }, A.checkbox('travel_included', 'Anfahrtskosten sind im Endpreis enthalten', true), A.field('Hinweis zur Anfahrt (falls nicht enthalten: Betrag nennen)', A.input('travel_note', '')));
+    const travel = el('div', { class: 'stack' }, A.checkbox('travel_included', 'Anfahrtskosten sind im Festpreis enthalten', true), A.field('Hinweis zur Anfahrt (falls nicht enthalten: Betrag nennen)', A.input('travel_note', '')));
     // Termin: Kalender öffnen (Tag antippen oder Auftrag auf einen Tag ziehen); freies Eintippen bleibt möglich
     const apptInput = A.input('appointment', '', { placeholder: 'Antippen: Kalender öffnen', autocomplete: 'off' });
     const durInput = A.input('duration', '', { placeholder: 'z. B. ca. 4 Stunden' });
@@ -377,9 +377,9 @@
       el('div', { class: 'form-grid' },
         A.field('Termin oder Zeitfenster', apptWrap, 'Antippen öffnet den Kalender. Du kannst auch frei eintippen.'),
         A.field('Geschätzte Dauer', durInput)),
-      A.field('Endpreis für den Kunden in € (inkl. anfallender Steuern)', priceInput, A.company ? null : ''),
+      A.field('Dein Festpreis in € (inkl. anfallender Steuern)', priceInput, withCommission ? `Den behältst du ganz. Für den Kunden kommen ${A.pct(A.meta.commissionBp)} Vermittlung oben drauf.` : null),
       A.field('Mögliche Zusatzleistungen (optional, ausdrücklich benennen)', el('textarea', { name: 'extras', maxlength: 1000 }), 'z. B. „Ozonbehandlung gegen Geruch: 40 € extra, nur nach Absprache“'),
-      el('h3', {}, withCommission ? 'Deine Kosten bei Beauftragung' : 'Dein Ergebnis bei Beauftragung'), preview, msg,
+      el('h3', {}, 'So setzt sich der Preis zusammen'), preview, msg,
       el('button', { class: 'btn primary', type: 'submit' }, 'Angebot verbindlich senden'));
     const sync = () => {
       const f = A.formData(form);
@@ -399,17 +399,13 @@
           const diff = bud != null ? k.grossCents - bud : null;
           preview.replaceChildren(
             el('div', { class: 'calc-budget' }, el('span', {}, 'Budget des Kunden'), el('b', {}, bud != null ? A.eur(bud) : 'keins angegeben')),
-            el('div', {}, el('span', {}, 'Dein Endpreis für den Kunden'), el('b', {}, A.eur(k.grossCents))),
+            el('div', {}, el('span', {}, 'Dein Festpreis'), el('b', {}, A.eur(k.fixedCents))),
+            ...(k.commissionTotalCents ? [el('div', {}, el('span', {}, `Vermittlung MHL (${A.pct(k.commissionBp)}${k.agencyVatBp ? ' zzgl. USt.' : ''})`), el('b', {}, '+ ' + A.eur(k.commissionTotalCents)))] : []),
+            el('div', {}, el('span', {}, 'Gesamtpreis für den Kunden'), el('b', {}, A.eur(k.grossCents))),
             diff != null ? el('div', { class: 'calc-diff ' + (diff > 0 ? 'over' : 'ok') }, el('span', {}, diff > 0 ? 'Über dem Budget' : diff < 0 ? 'Unter dem Budget' : 'Genau im Budget'),
               el('b', {}, (diff > 0 ? '+' : diff < 0 ? '−' : '') + A.eur(Math.abs(diff)) + (bud ? ` (${diff > 0 ? '+' : diff < 0 ? '−' : ''}${Math.round(Math.abs(diff) / bud * 100)} %)` : ''))) : null,
-            el('div', {}, el('span', {}, vat_mode === 'klein' ? 'Netto-Auftragswert (Kleinunternehmer: = Endpreis)' : `Netto-Auftragswert (ohne ${A.pct(k.providerVatBp)} USt.)`), el('b', {}, A.eur(k.netCents))),
-            ...(withCommission ? [
-              el('div', {}, el('span', {}, 'Provisionssatz'), el('b', {}, A.pct(k.commissionBp))),
-              el('div', {}, el('span', {}, 'Provision der Agentur (netto)'), el('b', {}, A.eur(k.commissionCents))),
-              k.agencyVatBp ? el('div', {}, el('span', {}, `zzgl. ${A.pct(k.agencyVatBp)} USt. auf die Provision`), el('b', {}, A.eur(k.commissionVatCents))) : null]
-              : [el('div', {}, el('span', {}, 'Provision'), el('b', {}, 'keine'))]),
-            el('div', { class: 'sum' }, el('span', {}, 'Dir verbleiben netto'), el('span', {}, A.eur(k.providerKeepsNetCents))),
-            el('p', { class: 'small muted' }, withCommission ? 'Fällig nur, wenn der Auftrag über die Plattform vergeben, ausgeführt und bezahlt wird. Der Satz wird mit deinem Angebot gespeichert.' : 'Statt Provision zahlst du ein festes MHL-Abo.'));
+            el('div', { class: 'sum' }, el('span', {}, 'Dir bleiben'), el('span', {}, A.eur(k.fixedCents))),
+            el('p', { class: 'small muted' }, (vat_mode === 'klein' ? 'Kleinunternehmer: ohne USt. ' : `Netto ${A.eur(k.netCents)}, dazu ${A.eur(k.providerVatCents)} USt. `) + (k.commissionTotalCents ? 'Der Kunde zahlt dir den Gesamtpreis. Die Vermittlung gibst du nach dem Auftrag an MHL weiter.' : '')));
         } catch (e) { preview.replaceChildren(A.alert('err', e.message)); }
       }, 300);
     });
@@ -421,7 +417,7 @@
     sync();
 
     const offerBox = data.order_id ? A.alert('ok', 'Du wurdest beauftragt. ', el('a', { href: '#/auftrag/' + data.order_id }, 'Zum Auftrag'))
-      : openOffer ? el('div', { class: 'stack' }, A.alert('ok', `Dein Angebot über ${A.eur(openOffer.gross_cents)} liegt dem Kunden vor.`), openOffer.request_changed_after ? A.alert('warn', 'Der Kunde hat die Anfrage nach deinem Angebot geändert. Prüfe, ob dein Angebot noch passt.') : null,
+      : openOffer ? el('div', { class: 'stack' }, A.alert('ok', `Dein Angebot liegt dem Kunden vor: Festpreis ${A.eur(openOffer.fixed_cents)}, Gesamtpreis ${A.eur(openOffer.gross_cents)}.`), openOffer.request_changed_after ? A.alert('warn', 'Der Kunde hat die Anfrage nach deinem Angebot geändert. Prüfe, ob dein Angebot noch passt.') : null,
         el('button', { class: 'btn danger sm', onclick: async () => { if (confirm('Angebot zurückziehen?')) { await A.post(`/api/offers/${openOffer.id}/withdraw`); A.render(); } } }, 'Angebot zurückziehen'))
         : r.status === 'offen' || r.status === 'angebote'
           ? (A.company && A.company.complete ? form : A.alert('warn', 'Bitte vervollständige zuerst dein ', el('a', { href: '#/profil' }, 'Unternehmensprofil'), '.'))
@@ -442,11 +438,11 @@
     const { offers } = await A.get('/api/my/offers');
     const st = { offen: ['Liegt dem Kunden vor', 'blue'], angenommen: ['Angenommen', 'green'], abgelehnt: ['Nicht gewählt', ''], zurueckgezogen: ['Zurückgezogen', ''] };
     return A.page(el('div', { class: 'stack' }, el('h1', {}, 'Meine Angebote'),
-      offers.length ? el('div', { class: 'tablebox' }, el('table', {}, el('thead', {}, el('tr', {}, ['Anfrage', 'Gebiet', 'Endpreis', 'Provision', 'Status', ''].map((x) => el('th', {}, x)))),
+      offers.length ? el('div', { class: 'tablebox' }, el('table', {}, el('thead', {}, el('tr', {}, ['Anfrage', 'Gebiet', 'Dein Festpreis', 'Kunde zahlt', 'Status', ''].map((x) => el('th', {}, x)))),
         el('tbody', {}, offers.map((o) => el('tr', {},
           el('td', {}, A.serviceText(o), el('br'), el('span', { class: 'small muted' }, o.vehicle)),
-          el('td', {}, `${o.area_approx} ${o.city}`), el('td', {}, A.eur(o.gross_cents)),
-          el('td', {}, o.commission_bp ? `${A.eur(o.commission_cents)} (${A.pct(o.commission_bp)})` : 'keine'),
+          el('td', {}, `${o.area_approx} ${o.city}`), el('td', {}, A.eur(o.fixed_cents)),
+          el('td', {}, A.eur(o.gross_cents)),
           el('td', {}, el('span', { class: 'chip ' + st[o.status][1] }, st[o.status][0])),
           el('td', {}, o.order_id ? el('a', { href: '#/auftrag/' + o.order_id }, 'Auftrag') : el('a', { href: '#/job/' + o.request_id }, 'Anfrage')))))))
         : el('div', { class: 'card empty' }, el('p', { class: 'muted' }, 'Noch keine Angebote abgegeben.'), el('a', { class: 'btn primary', href: '#/auftraege' }, 'Aufträge finden'))));
@@ -487,7 +483,7 @@
             el('button', { type: 'button', class: 'btn ghost sm', 'aria-label': 'Entfernen', title: 'Entfernen', onclick: () => remove(i) }, '✕'))),
         el('div', { class: 'form-grid svc-fields' },
           A.field('Kurzbeschreibung (optional)', desc, 'Max. 200 Zeichen. Erscheint auf deinem Profil.'),
-          A.field('„ab“-Preis in € (optional)', price, 'Nur als Orientierung für Kunden.')));
+          A.field('„ab“-Preis in € (optional)', price, 'Dein Preis als Orientierung.' + (A.meta.commissionEnabled ? ' Kunden sehen ihn inklusive Vermittlung.' : ''))));
     };
 
     const countH = el('h2', {});
@@ -595,7 +591,7 @@
         el('div', { class: 'choices' }, Object.entries({ ...A.serviceOptions(), ...Object.fromEntries(c.services.map((k) => [k, A.label('services', k)])) }).map(([k, v]) => el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'services', value: k, 'data-multi': '1', checked: c.services.includes(k) }), el('span', {}, v)))),
         el('p', {}, el('a', { class: 'btn ghost sm', href: '#/leistungen' }, 'Leistungen gestalten'), ' ', el('span', { class: 'small muted' }, 'Eigene Kategorien anlegen, Beschreibung, „ab“-Preis und Reihenfolge.'))),
       el('fieldset', {}, el('legend', {}, 'Wo arbeitest du?'), A.checkbox('mobile', 'Mobil beim Kunden', c.mobile), radius, A.checkbox('workshop', 'Halle / Werkstatt vorhanden', c.workshop), wsBox),
-      A.radios('vat_mode', { regel: 'Umsatzsteuerpflichtig (19 %)', klein: 'Kleinunternehmer (§ 19 UStG)' }, c.vat_mode, 'Umsatzsteuer', { regel: 'Deine Endpreise enthalten 19 % USt.', klein: 'Keine USt. auf deinen Rechnungen; Netto = Endpreis' }),
+      A.radios('vat_mode', { regel: 'Umsatzsteuerpflichtig (19 %)', klein: 'Kleinunternehmer (§ 19 UStG)' }, c.vat_mode, 'Umsatzsteuer', { regel: 'Deine Festpreise enthalten 19 % USt.', klein: 'Keine USt. auf deinen Rechnungen; Netto = Festpreis' }),
       A.field('Beschreibung des Betriebs', el('textarea', { name: 'description', maxlength: 3000 }, c.description)),
       el('h3', {}, 'Selbstauskunft'),
       A.alert('info', 'Selbstauskünfte werden Kunden als „Selbstauskunft“ angezeigt. Ein Prüfvermerk erscheint erst, wenn die Agentur einen hochgeladenen Nachweis geprüft und dokumentiert hat.'),

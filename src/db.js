@@ -258,6 +258,9 @@ function openDb(dataDir) {
     if (!db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
   };
   addCol('requests', 'vehicle_id', 'INTEGER REFERENCES vehicles(id) ON DELETE SET NULL');
+  // Festpreis des Betriebs; gross_cents ist der Gesamtpreis des Kunden inkl. Vermittlung. Leer = alter Auftrag, Provision im Preis enthalten
+  addCol('offers', 'fixed_cents', 'INTEGER');
+  addCol('orders', 'fixed_cents', 'INTEGER');
   addCol('orders', 'scheduled_start', 'TEXT');
   addCol('orders', 'scheduled_end', 'TEXT');
   // 0 = registriert, aber noch nicht gewählt: „Ich suche einen Profi“ oder „Ich bin der Profi“

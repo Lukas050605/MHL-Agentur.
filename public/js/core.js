@@ -65,7 +65,7 @@ window.App = (() => {
   // Leistungen eines Betriebs mit eigener Beschreibung und „ab“-Preis
   A.serviceDetailList = (c) => el('ul', { class: 'svc-list' }, (c.services || []).map((k) => {
     const d = (c.service_details || {})[k] || {};
-    return el('li', {}, el('div', { class: 'svc-head' }, el('b', {}, A.label('services', k)), d.price_cents != null ? el('span', { class: 'svc-price' }, 'ab ' + A.eur(d.price_cents)) : null),
+    return el('li', {}, el('div', { class: 'svc-head' }, el('b', {}, A.label('services', k)), d.price_cents != null ? el('span', { class: 'svc-price' }, 'ab ' + A.eur(A.withFee(d.price_cents))) : null),
       d.desc ? el('p', { class: 'small muted' }, d.desc) : null);
   }));
   A.label = (map, k) => (A.meta && A.meta[map] && A.meta[map][k]) || k || '–';

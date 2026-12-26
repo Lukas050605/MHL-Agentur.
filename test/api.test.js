@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { createApp } = require('../src/server');
-const { calcOffer, parseEuroToCents } = require('../src/money');
+const { calcOffer, calcFromTotal, parseEuroToCents } = require('../src/money');
 const { hashPassword } = require('../src/auth');
 
 let server, base, dataDir, db;
@@ -68,7 +68,11 @@ const OFFER = { location: 'mobil', scope: 'Innenraum komplett saugen, Tierhaare 
 // ---------------------------------------------------------------------------
 test('Provisionsrechnung in Cent: Beispiel aus der Vorgabe und Kleinunternehmer', () => {
   const k = calcOffer(11900, 1900, 1500, 1900);
-  assert.equal(k.netCents, 10000); assert.equal(k.commissionCents, 1500); assert.equal(k.commissionVatCents, 285); assert.equal(k.providerKeepsNetCents, 8500);
+  assert.equal(k.netCents, 10000); assert.equal(k.fixedCents, 11900); assert.equal(k.commissionCents, 1785); assert.equal(k.commissionVatCents, 339); assert.equal(k.grossCents, 14024);
+  // Festpreis 100 € + 15 % oben drauf = 115 € für den Kunden, der Betrieb behält 100 €
+  assert.equal(calcOffer(10000, 0, 1500, 0).grossCents, 11500);
+  // Rückwärts aus dem Gesamtpreis, auf den Cent genau
+  for (const f of [1, 99, 10000, 11900, 9999, 123457]) for (const v of [0, 1900]) { const a = calcOffer(f, 1900, 1500, v), z = calcFromTotal(a.grossCents, 1900, 1500, v); assert.ok(Math.abs(z.fixedCents - f) <= 1); assert.equal(z.fixedCents + z.commissionCents + z.commissionVatCents, a.grossCents); }
   const klein = calcOffer(11900, 0, 1500, 1900);
   assert.equal(klein.netCents, 11900); assert.equal(klein.commissionCents, 1785);
   assert.equal(calcOffer(9999, 1900, 1500, 0).netCents, 8403); // 99,99 / 1,19 = 84,025 → 84,03
@@ -119,7 +123,7 @@ test('Gesamter Ablauf: Anfrage → Angebot → Annahme → Bestätigungen → Re
 
   // Angebot: Vorschau und Speicherung serverseitig
   const pv = await betrieb.post('/api/offers/preview', { price: '119,00' });
-  assert.equal(pv.body.calc.commissionCents, 1500);
+  assert.equal(pv.body.calc.commissionCents, 1785); assert.equal(pv.body.calc.grossCents, 14024);
   assert.equal((await betrieb.post(`/api/requests/${rid}/offers`, { ...OFFER, location: 'betrieb' })).status, 400); // Kunde will mobil
   const off = await betrieb.post(`/api/requests/${rid}/offers`, OFFER);
   assert.equal(off.status, 200, JSON.stringify(off.body));
@@ -131,6 +135,8 @@ test('Gesamter Ablauf: Anfrage → Angebot → Annahme → Bestätigungen → Re
   const view = await kunde.get('/api/requests/' + rid);
   assert.equal(view.body.offers.length, 2);
   assert.equal(view.body.offers[0].commission_cents, undefined);
+  const vo = view.body.offers.find((x) => x.fixed_cents === 11900); // Kunde sieht Gesamtpreis und Aufteilung
+  assert.equal(vo.gross_cents, 14024); assert.equal(vo.fee_cents, 2124);
   assert.ok(!JSON.stringify(view.body).includes('06187'));
 
   // Annahme: Bestätigungen nötig, danach kein zweiter Auftrag
@@ -151,10 +157,10 @@ test('Gesamter Ablauf: Anfrage → Angebot → Annahme → Bestätigungen → Re
   assert.equal(ob.body.commission.status, 'voraussichtlich');
 
   // Kunde kann nicht vor der Fertigmeldung bestätigen; Betrieb allein bestätigt keine Kundenzahlung
-  assert.equal((await kunde.post(`/api/orders/${oid}/customer-confirm`, { work_done: true, amount: '119' })).status, 409);
-  assert.equal((await betrieb.post(`/api/orders/${oid}/customer-confirm`, { work_done: true, amount: '119' })).status, 403);
+  assert.equal((await kunde.post(`/api/orders/${oid}/customer-confirm`, { work_done: true, amount: '140,24' })).status, 409);
+  assert.equal((await betrieb.post(`/api/orders/${oid}/customer-confirm`, { work_done: true, amount: '140,24' })).status, 403);
   await betrieb.post(`/api/orders/${oid}/start`);
-  await betrieb.post(`/api/orders/${oid}/report-done`, { payment_received: true, amount: '119,00' });
+  await betrieb.post(`/api/orders/${oid}/report-done`, { payment_received: true, amount: '140,24' });
   let o = (await betrieb.get('/api/orders/' + oid)).body;
   assert.equal(o.order.status, 'fertig_gemeldet');
   assert.equal(o.commission.status, 'voraussichtlich'); // eine Seite reicht nicht
@@ -163,12 +169,12 @@ test('Gesamter Ablauf: Anfrage → Angebot → Annahme → Bestätigungen → Re
   const inv0 = await adm.post(`/api/admin/commissions/${o.commission.id}/invoice`);
   assert.equal(inv0.status, 409); // noch nicht abrechenbar
 
-  await kunde.post(`/api/orders/${oid}/customer-confirm`, { work_done: true, amount: '119,00' });
+  await kunde.post(`/api/orders/${oid}/customer-confirm`, { work_done: true, amount: '140,24' });
   o = (await betrieb.get('/api/orders/' + oid)).body;
   assert.equal(o.order.status, 'bestaetigt');
   assert.equal(o.commission.status, 'abrechenbar');
-  assert.equal(o.commission.amount_cents, 1500); assert.equal(o.commission.vat_cents, 285);
-  assert.equal((await kunde.post(`/api/orders/${oid}/customer-confirm`, { work_done: true, amount: '119' })).status, 409);
+  assert.equal(o.commission.amount_cents, 1785); assert.equal(o.commission.vat_cents, 339);
+  assert.equal((await kunde.post(`/api/orders/${oid}/customer-confirm`, { work_done: true, amount: '140,24' })).status, 409);
 
   // Rechnung nur einmal
   const inv = await adm.post(`/api/admin/commissions/${o.commission.id}/invoice`);
@@ -181,15 +187,15 @@ test('Gesamter Ablauf: Anfrage → Angebot → Annahme → Bestätigungen → Re
   await adm.post(`/api/admin/commissions/${o.commission.id}/payment`, { amount: '10,00', received_on: '2026-12-01', reference: 'x' });
   let ks = (await adm.get('/api/admin/commissions')).body.commissions.find((k) => k.id === o.commission.id);
   assert.equal(ks.status, 'rechnung_erstellt'); assert.equal(ks.paid_cents, 1000);
-  await adm.post(`/api/admin/commissions/${o.commission.id}/payment`, { amount: '7,85', received_on: '2026-12-02' });
+  await adm.post(`/api/admin/commissions/${o.commission.id}/payment`, { amount: '11,24', received_on: '2026-12-02' });
   ks = (await adm.get('/api/admin/commissions')).body.commissions.find((k) => k.id === o.commission.id);
   assert.equal(ks.status, 'bezahlt');
   assert.equal((await kunde.get('/api/orders/' + oid)).body.order.status, 'abgeschlossen');
   const ov = (await adm.get('/api/admin/overview')).body;
-  assert.equal(ov.payments_received_cents, 1785);
+  assert.equal(ov.payments_received_cents, 2124);
 
   const csv = await adm.get('/api/admin/export/commissions.csv');
-  assert.match(csv.text, /AMP-\d{4}-00001/); assert.match(csv.text, /17,85/);
+  assert.match(csv.text, /AMP-\d{4}-00001/); assert.match(csv.text, /21,24/);
 });
 
 test('Stornierung: keine Provision, keine Rechnung möglich', async () => {
@@ -210,20 +216,20 @@ test('Abweichende Zahlungsangaben → Klärung; Verwaltung klärt manuell; Rück
   const kunde = await register('kunde'); const betrieb = await provider('klein');
   const { body: { id: rid } } = await kunde.post('/api/requests', REQ);
   const off = await betrieb.post(`/api/requests/${rid}/offers`, { ...OFFER, price: '200' });
-  assert.equal(off.body.calc.netCents, 20000); // Kleinunternehmer: netto = Endpreis
+  assert.equal(off.body.calc.netCents, 20000); // Kleinunternehmer: netto = Festpreis
   const { body: { order_id } } = await kunde.post(`/api/offers/${off.body.id}/accept`, { accept_terms: true, acknowledge_intermediary: true });
-  await betrieb.post(`/api/orders/${order_id}/report-done`, { payment_received: true, amount: '200' });
+  await betrieb.post(`/api/orders/${order_id}/report-done`, { payment_received: true, amount: '235,70' });
   await kunde.post(`/api/orders/${order_id}/customer-confirm`, { work_done: true, amount: '150' });
   const adm = await admin();
   let o = (await adm.get('/api/admin/orders')).body.orders.find((x) => x.id === order_id);
   assert.equal(o.status, 'klaerung'); assert.equal(o.commission.status, 'klaerung');
-  assert.equal((await adm.post(`/api/admin/orders/${order_id}/resolve`, { action: 'bestaetigen', paid_amount: '200', note: 'Kontoauszug des Betriebs geprüft' })).status, 200);
+  assert.equal((await adm.post(`/api/admin/orders/${order_id}/resolve`, { action: 'bestaetigen', paid_amount: '235,70', note: 'Kontoauszug des Betriebs geprüft' })).status, 200);
   o = (await adm.get('/api/admin/orders')).body.orders.find((x) => x.id === order_id);
   assert.equal(o.status, 'bestaetigt'); assert.equal(o.commission.status, 'abrechenbar'); assert.equal(o.commission.amount_cents, 3000);
-  await adm.post(`/api/admin/orders/${order_id}/refund`, { amount: '50', note: 'Teilerstattung wegen Restfleck' });
+  await adm.post(`/api/admin/orders/${order_id}/refund`, { amount: '58,93', note: 'Teilerstattung wegen Restfleck' });
   o = (await adm.get('/api/admin/orders')).body.orders.find((x) => x.id === order_id);
-  assert.equal(o.commission.amount_cents, 2250); // 15 % von 150 €
-  await adm.post(`/api/admin/orders/${order_id}/refund`, { amount: '150', note: 'Rest erstattet' });
+  assert.equal(o.commission.amount_cents, 2250); // 15 % von 150 € Festpreis
+  await adm.post(`/api/admin/orders/${order_id}/refund`, { amount: '176,77', note: 'Rest erstattet' });
   o = (await adm.get('/api/admin/orders')).body.orders.find((x) => x.id === order_id);
   assert.equal(o.commission.status, 'storniert'); assert.equal(o.status, 'storniert');
 });
@@ -378,8 +384,8 @@ test('Kundenprofil mit Fahrzeugen, letzte Reinigung wird nach bestätigtem Auftr
   assert.ok(msgs.some((m) => m.system && /Termin festgelegt/.test(m.body)));
   assert.ok(msgs.some((m) => m.body === 'Parkplatz ist hinter dem Haus.'));
 
-  await betrieb.post(`/api/orders/${order_id}/report-done`, { payment_received: true, amount: '119' });
-  await kunde.post(`/api/orders/${order_id}/customer-confirm`, { work_done: true, amount: '119' });
+  await betrieb.post(`/api/orders/${order_id}/report-done`, { payment_received: true, amount: '140,24' });
+  await kunde.post(`/api/orders/${order_id}/customer-confirm`, { work_done: true, amount: '140,24' });
   const veh = (await kunde.get('/api/my/profile')).body.vehicles.find((x) => x.id === v.body.id);
   assert.ok(veh.last_cleaning_on <= new Date().toISOString().slice(0, 10)); // geplanter Termin in der Zukunft → Bestätigungsdatum assert.equal(veh.last_cleaning_source, 'plattform'); assert.equal(veh.jobs_done, 1);
 });
@@ -498,8 +504,8 @@ test('Dienstleister-Anmeldung, Portfolio, Bewertungen und Ranking', async () => 
   const off = await dl.post(`/api/requests/${rid}/offers`, OFFER);
   const oid = (await kunde.post(`/api/offers/${off.body.id}/accept`, { accept_terms: true, acknowledge_intermediary: true })).body.order_id;
   assert.equal((await kunde.post(`/api/orders/${oid}/review`, { stars: 5 })).status, 409);
-  await dl.post(`/api/orders/${oid}/report-done`, { payment_received: true, amount: '119' });
-  await kunde.post(`/api/orders/${oid}/customer-confirm`, { work_done: true, amount: '119' });
+  await dl.post(`/api/orders/${oid}/report-done`, { payment_received: true, amount: '140,24' });
+  await kunde.post(`/api/orders/${oid}/customer-confirm`, { work_done: true, amount: '140,24' });
   assert.equal((await kunde.get('/api/orders/' + oid)).body.can_review, true);
   assert.equal((await fremd.post(`/api/orders/${oid}/review`, { stars: 5 })).status, 404);
   assert.equal((await dl.post(`/api/orders/${oid}/review`, { stars: 5 })).status, 403);
@@ -631,7 +637,7 @@ test('Abo-Modell: Provision aus, drei Abos, Abo-Anfrage durch Dienstleister', as
     assert.equal((await client().get('/api/meta')).body.commissionEnabled, false);
     const kunde = await register('kunde'); const b = await provider();
     const pv = (await b.post('/api/offers/preview', { price: '119,00' })).body.calc;
-    assert.equal(pv.commissionCents, 0); assert.equal(pv.providerKeepsNetCents, 10000);
+    assert.equal(pv.commissionCents, 0); assert.equal(pv.grossCents, 11900);
     const rid = (await kunde.post('/api/requests', REQ)).body.id;
     const off = (await b.post(`/api/requests/${rid}/offers`, OFFER)).body;
     const oid = (await kunde.post(`/api/offers/${off.id}/accept`, { accept_terms: true, acknowledge_intermediary: true })).body.order_id;
@@ -744,7 +750,7 @@ test('Benachrichtigungen: neues Angebot, Annahme, Absage, Nachricht, Termin – 
   assert.equal(n.unread, 2);
   assert.equal(n.items[0].kind, 'neues_angebot');
   assert.equal(n.items[0].link, '#/anfrage/' + rid);
-  assert.ok(n.items[0].body.includes('99,00 €'));
+  assert.ok(n.items[0].body.includes('116,67 €'));
 
   const acc = await kunde.post(`/api/offers/${o1}/accept`, { accept_terms: true, acknowledge_intermediary: true });
   assert.equal(acc.status, 200, JSON.stringify(acc.body));
@@ -817,8 +823,8 @@ test('Mitarbeiter: anlegen, Autos zuteilen, Kunde sieht Vornamen und bewertet de
   assert.equal((await betrieb.put(`/api/orders/${oid}/employee`, { employee_id: kevin })).status, 200);
 
   // abschließen und bewerten
-  await betrieb.post(`/api/orders/${oid}/report-done`, { payment_received: true, amount: '119,00' });
-  await kunde.post(`/api/orders/${oid}/customer-confirm`, { work_done: true, amount: '119,00' });
+  await betrieb.post(`/api/orders/${oid}/report-done`, { payment_received: true, amount: '140,24' });
+  await kunde.post(`/api/orders/${oid}/customer-confirm`, { work_done: true, amount: '140,24' });
   assert.equal((await kunde.post(`/api/orders/${oid}/review`, { stars: 4, employee_stars: 9 })).status, 400);
   assert.equal((await kunde.post(`/api/orders/${oid}/review`, { stars: 4, employee_stars: 5 })).status, 200);
   team = (await betrieb.get('/api/my/employees')).body;
@@ -886,13 +892,13 @@ test('Umsatz Ist/Soll: erledigte zählen als Ist, geplante offene als Soll, stor
     if (day) assert.equal((await b.put(`/api/orders/${oid}/schedule`, { start: `${day}T09:00`, end: `${day}T12:00` })).status, 200);
     return oid;
   };
-  const a = await mk('100', '2027-03-02'); // Woche 1, wird erledigt (95 € erhalten)
+  const a = await mk('100', '2027-03-02'); // Woche 1, wird erledigt (weniger erhalten: 111,96 € gesamt = 95 € für den Betrieb)
   await mk('200', '2027-03-04');           // Woche 1, offen
   await mk('300', '2027-03-20');           // Woche 3, offen
   const s = await mk('400', '2027-03-03'); // storniert
   await mk('50');                          // ohne Termin
-  await b.post(`/api/orders/${a}/report-done`, { payment_received: true, amount: '95' });
-  await b.post(`/api/orders/${a}/provider-payment`, { amount: '95' });
+  await b.post(`/api/orders/${a}/report-done`, { payment_received: true, amount: '111,96' });
+  await b.post(`/api/orders/${a}/provider-payment`, { amount: '111,96' });
   await b.post(`/api/orders/${s}/cancel`, { reason: 'abgesagt' });
   const r = (await b.get('/api/my/revenue?start=2027-03-01')).body;
   assert.equal(r.week.ist_cents, 9500);
@@ -1016,14 +1022,14 @@ test('Abnahme: Mitarbeiter meldet zur Abnahme, Teamleiter gibt zur Nacharbeit od
   await ma.post(`/api/orders/${oid}/review-request`, { note: 'Kofferraum gesaugt' });
   assert.equal((await ma.get(`/api/orders/${oid}/export?type=auftrag`)).status, 403);
   assert.equal((await tl.get(`/api/orders/${oid}/export?type=auftrag`)).status, 409); // noch nicht fertig
-  assert.equal((await tl.post(`/api/orders/${oid}/report-done`, { payment_received: true, amount: '119' })).status, 200);
+  assert.equal((await tl.post(`/api/orders/${oid}/report-done`, { payment_received: true, amount: '140,24' })).status, 200);
   const view = (await chef.get('/api/orders/' + oid)).body;
   assert.equal(view.abnahme.approved_by, 'leiter');
   // Export
   const csvA = await chef.get(`/api/orders/${oid}/export?type=auftrag`);
   assert.equal(csvA.status, 200);
   assert.match(csvA.text, /Auftragsnummer;Datum Fertigstellung/);
-  assert.match(csvA.text, /MHL-\d+;.*;100,00;19 %;19,00;119,00;119,00;Mobil beim Kunden;Kevin Schmidt;leiter/);
+  assert.match(csvA.text, /MHL-\d+;.*;100,00;19 %;19,00;119,00;21,24;140,24;140,24;Mobil beim Kunden;Kevin Schmidt;leiter/);
   const csvK = await chef.get(`/api/orders/${oid}/export?type=kunde`);
   assert.match(csvK.text, /Musterweg|Weg|Straße/);
   // Büro-Export ausschalten (nur Inhaber/Verwalter)

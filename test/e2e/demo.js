@@ -48,7 +48,7 @@ const errors = [];
   await p.click('a.sw-btn.info'); await p.waitForSelector('text=Angebot abgeben');
   await p.fill('textarea[name=scope]', 'Innenraum saugen und wischen, Außenwäsche von Hand.');
   await p.fill('#f_appointment', 'Samstag vormittags'); await p.fill('#f_duration', 'ca. 3 Stunden'); await p.fill('#f_price', '119');
-  await p.waitForSelector('text=Dir verbleiben netto');
+  await p.waitForSelector('text=Dir bleiben');
   await p.click('button:has-text("Angebot verbindlich senden")'); await p.waitForSelector('text=liegt dem Kunden vor');
   await logout();
 
@@ -58,10 +58,11 @@ const errors = [];
   await p.waitForSelector('h1:has-text("Was braucht dein Auto")'); // Start nach der Anmeldung
   await p.goto(BASE + '/#/meine-anfragen'); await p.waitForSelector('h1:has-text("Meine Anfragen")');
   await p.click('text=Angebote vergleichen'); await p.waitForSelector('text=Test Glanz GmbH');
-  await p.click('button:has-text("verbindlich beauftragen")');
+  const ot = await p.textContent('main'); if (!/136,85\s€ Gesamtpreis/.test(ot) || !/Vermittlung MHL \(15 %\)/.test(ot)) errors.push('Kunde sieht Gesamtpreis oder Vermittlung nicht'); await shot('2b-angebot-kunde');
+  await p.click('button:has-text("verbindlich beauftragen")'); await p.waitForSelector('dialog .sum:has-text("136,85")'); await p.waitForTimeout(500); await p.screenshot({ path: SHOTS + '/dlg.png' });
   await p.check('dialog label.check >> nth=0'); await p.check('dialog label.check >> nth=1');
   await p.fill('#f_accept_address', 'Teststraße 1');
-  await p.click('dialog button:has-text("Jetzt verbindlich beauftragen")'); await p.waitForURL(/auftrag\/\d+/);
+  await p.click('dialog button:has-text("Zahlungspflichtig beauftragen")'); await p.waitForURL(/auftrag\/\d+/);
   await p.waitForSelector('text=Werkweg 2'); await shot('3-auftrag');
   await p.reload(); await p.waitForSelector('text=Werkweg 2'); // bleibt nach Neuladen erhalten
 

@@ -6,7 +6,7 @@ const express = require('express');
 const multer = require('multer');
 const C = require('./catalog');
 const { openDb } = require('./db');
-const { calcOffer, parseEuroToCents, formatCents } = require('./money');
+const { calcOffer, calcFromTotal, calcIncluded, parseEuroToCents, formatCents } = require('./money');
 const auth = require('./auth');
 const { storeUpload, filePath } = require('./uploads');
 const { parseNeed } = require('./match');
@@ -759,11 +759,15 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     throw notFound();
   }));
 
+  // Anteil des Betriebs am Gesamtpreis (ohne Vermittlung), auch bei abweichend gezahltem Betrag
+  const fixedOf = (o) => o.fixed_cents ?? o.gross_cents;
+  const shareOf = (o, total) => (total === o.gross_cents ? fixedOf(o) : Math.round(total * fixedOf(o) / o.gross_cents));
+  const recalc = (o, total) => { const a = [total, o.provider_vat_bp, o.commission_bp, o.agency_vat_bp]; if (o.fixed_cents == null) return calcIncluded(...a); const k = calcFromTotal(...a); return { ...k, baseCents: k.fixedCents }; };
   const companyById = (id) => db.prepare('SELECT * FROM companies WHERE id = ?').get(id);
   function customerOffer(o, r, forProvider = false) {
     const x = {
       id: o.id, request_id: o.request_id, company_id: o.company_id, scope: o.scope, location: o.location, appointment: o.appointment, duration: o.duration,
-      travel_included: !!o.travel_included, travel_note: o.travel_note, extras: o.extras, gross_cents: o.gross_cents,
+      travel_included: !!o.travel_included, travel_note: o.travel_note, extras: o.extras, gross_cents: o.gross_cents, fixed_cents: fixedOf(o), fee_cents: o.gross_cents - fixedOf(o), commission_bp: o.commission_bp,
       provider_vat_bp: o.provider_vat_bp, status: o.status, created_at: o.created_at,
       request_changed_after: r ? r.updated_at > o.created_at : false,
     };
@@ -1224,10 +1228,10 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
 
   app.post('/api/offers/preview', need('betrieb'), h((req) => {
     const c = requireCompany(req);
-    const gross = parseEuroToCentsSafe((req.body || {}).price);
-    if (gross <= 0) throw bad('Preis muss größer als 0 sein');
+    const fixed = parseEuroToCentsSafe((req.body || {}).price);
+    if (fixed <= 0) throw bad('Preis muss größer als 0 sein');
     const { commissionBp, agencyVatBp } = currentRates();
-    return { calc: calcOffer(gross, vatBpOf(c), commissionBp, agencyVatBp), vat_mode: c.vat_mode };
+    return { calc: calcOffer(fixed, vatBpOf(c), commissionBp, agencyVatBp), vat_mode: c.vat_mode };
   }));
 
   app.post('/api/requests/:id/offers', need('betrieb'), h((req) => {
@@ -1243,10 +1247,10 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     if (r.service === 'lack' && location === 'mobil' && !truthy(b.feasibility_confirmed)) {
       throw bad('Bitte bestätige, dass du die mobile Reparatur anhand der Angaben für machbar hältst – oder biete die Reparatur im Betrieb an');
     }
-    const gross = parseEuroToCentsSafe(b.price);
-    if (gross <= 0 || gross > 10000000) throw bad('Preis bitte zwischen 0,01 € und 100.000 € angeben');
+    const fixed = parseEuroToCentsSafe(b.price); // Festpreis des Betriebs
+    if (fixed <= 0 || fixed > 10000000) throw bad('Preis bitte zwischen 0,01 € und 100.000 € angeben');
     const { commissionBp, agencyVatBp } = currentRates();
-    const k = calcOffer(gross, vatBpOf(c), commissionBp, agencyVatBp);
+    const k = calcOffer(fixed, vatBpOf(c), commissionBp, agencyVatBp);
     const o = {
       scope: str(b.scope, 'Leistungsumfang', { min: 10, max: 3000 }),
       appointment: str(b.appointment, 'Termin oder Zeitfenster', { max: 200 }),
@@ -1255,12 +1259,12 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
       travel_note: str(b.travel_note, 'Anfahrt', { max: 200, required: false }),
       extras: str(b.extras, 'Zusatzleistungen', { max: 1000, required: false }),
     };
-    if (location === 'mobil' && !o.travel_included && !o.travel_note) throw bad('Bitte angeben, ob Anfahrtskosten im Endpreis enthalten sind');
+    if (location === 'mobil' && !o.travel_included && !o.travel_note) throw bad('Bitte angeben, ob Anfahrtskosten im Festpreis enthalten sind');
     if (db.prepare("SELECT 1 FROM offers WHERE request_id = ? AND company_id = ? AND status = 'offen'").get(r.id, c.id)) throw new HttpError(409, 'Du hast bereits ein offenes Angebot. Ziehe es zurück, um ein neues abzugeben.');
-    const res = db.prepare(`INSERT INTO offers (request_id, company_id, scope, location, appointment, duration, travel_included, travel_note, extras, gross_cents, provider_vat_bp, net_cents, commission_bp, commission_cents, agency_vat_bp, commission_vat_cents)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(r.id, c.id, o.scope, location, o.appointment, o.duration, o.travel_included, o.travel_note, o.extras, k.grossCents, k.providerVatBp, k.netCents, k.commissionBp, k.commissionCents, k.agencyVatBp, k.commissionVatCents);
-    audit(req.user.id, 'create', 'offer', Number(res.lastInsertRowid), formatCents(gross));
-    notify(r.customer_id, 'neues_angebot', 'Neues Angebot erhalten', `${c.name} bietet „${reqTitle(r)}“ für ${formatCents(gross)} an.`, '#/anfrage/' + r.id);
+    const res = db.prepare(`INSERT INTO offers (request_id, company_id, scope, location, appointment, duration, travel_included, travel_note, extras, gross_cents, fixed_cents, provider_vat_bp, net_cents, commission_bp, commission_cents, agency_vat_bp, commission_vat_cents)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(r.id, c.id, o.scope, location, o.appointment, o.duration, o.travel_included, o.travel_note, o.extras, k.grossCents, k.fixedCents, k.providerVatBp, k.netCents, k.commissionBp, k.commissionCents, k.agencyVatBp, k.commissionVatCents);
+    audit(req.user.id, 'create', 'offer', Number(res.lastInsertRowid), formatCents(k.grossCents));
+    notify(r.customer_id, 'neues_angebot', 'Neues Angebot erhalten', `${c.name} bietet „${reqTitle(r)}“ für ${formatCents(k.grossCents)} Gesamtpreis an.`, '#/anfrage/' + r.id);
     return { id: Number(res.lastInsertRowid), calc: k };
   }));
 
@@ -1295,8 +1299,8 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
       if (o.status !== 'offen') throw new HttpError(409, 'Dieses Angebot ist nicht mehr gültig');
       // Die genaue Anschrift braucht erst der beauftragte Betrieb
       if (!r.address_private) db.prepare('UPDATE requests SET address_private = ? WHERE id = ?').run(str(b.address_private, 'Straße und Hausnummer', { min: 4, max: 200 }), r.id);
-      const res = db.prepare(`INSERT INTO orders (request_id, offer_id, company_id, customer_id, gross_cents, net_cents, provider_vat_bp, commission_bp, agency_vat_bp, status, terms_accepted_at)
-        VALUES (?,?,?,?,?,?,?,?,?,'vergeben',datetime('now'))`).run(r.id, o.id, o.company_id, r.customer_id, o.gross_cents, o.net_cents, o.provider_vat_bp, o.commission_bp, o.agency_vat_bp);
+      const res = db.prepare(`INSERT INTO orders (request_id, offer_id, company_id, customer_id, gross_cents, fixed_cents, net_cents, provider_vat_bp, commission_bp, agency_vat_bp, status, terms_accepted_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,'vergeben',datetime('now'))`).run(r.id, o.id, o.company_id, r.customer_id, o.gross_cents, o.fixed_cents, o.net_cents, o.provider_vat_bp, o.commission_bp, o.agency_vat_bp);
       const orderId = Number(res.lastInsertRowid);
       // Wunsch-Mitarbeiter: wird direkt zugeteilt, der Betrieb kann umteilen
       if (b.wish_employee_id !== undefined && b.wish_employee_id !== null && b.wish_employee_id !== '') {
@@ -1308,12 +1312,12 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
       db.prepare("UPDATE offers SET status = 'angenommen' WHERE id = ?").run(o.id);
       const losers = db.prepare("SELECT company_id FROM offers WHERE request_id = ? AND id <> ? AND status = 'offen'").all(r.id, o.id);
       db.prepare("UPDATE offers SET status = 'abgelehnt' WHERE request_id = ? AND id <> ? AND status = 'offen'").run(r.id, o.id);
-      notify(companyUserId(o.company_id), 'angebot_angenommen', 'Dein Angebot wurde angenommen! 🎉', `Der Kunde hat dich für „${reqTitle(r)}“ (${formatCents(o.gross_cents)}) beauftragt. Die Kontaktdaten sind jetzt freigegeben. Trag den Termin ein.${wish ? ` Wunsch-Mitarbeiter: ${wish.name}.` : ''}`, '#/auftrag/' + orderId);
+      notify(companyUserId(o.company_id), 'angebot_angenommen', 'Dein Angebot wurde angenommen! 🎉', `Der Kunde hat dich für „${reqTitle(r)}“ (dein Festpreis: ${formatCents(fixedOf(o))}) beauftragt. Die Kontaktdaten sind jetzt freigegeben. Trag den Termin ein.${wish ? ` Wunsch-Mitarbeiter: ${wish.name}.` : ''}`, '#/auftrag/' + orderId);
       for (const l of losers) notify(companyUserId(l.company_id), 'angebot_abgelehnt', 'Anderer Betrieb gewählt', `Für „${reqTitle(r)}“ hat sich der Kunde für ein anderes Angebot entschieden.`, '#/meine-angebote');
       db.prepare("UPDATE requests SET status = 'vergeben' WHERE id = ?").run(r.id);
       // voraussichtliche Provision – wird erst nach beidseitiger Bestätigung abrechenbar (nur wenn Provision gilt)
       if (o.commission_bp > 0) db.prepare("INSERT INTO commissions (order_id, company_id, net_cents, rate_bp, amount_cents, vat_bp, vat_cents, status) VALUES (?,?,?,?,?,?,?,'voraussichtlich')")
-        .run(orderId, o.company_id, o.net_cents, o.commission_bp, o.commission_cents, o.agency_vat_bp, o.commission_vat_cents);
+        .run(orderId, o.company_id, o.fixed_cents ?? o.net_cents, o.commission_bp, o.commission_cents, o.agency_vat_bp, o.commission_vat_cents);
       return orderId;
     });
     audit(req.user.id, 'accept', 'order', id);
@@ -1411,7 +1415,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     const rows = req.user.role === 'kunde'
       ? db.prepare('SELECT o.*, r.service, r.services, r.vehicle_make, r.vehicle_model, c.name AS company_name FROM orders o JOIN requests r ON r.id = o.request_id JOIN companies c ON c.id = o.company_id WHERE o.customer_id = ? ORDER BY o.id DESC').all(req.user.id)
       : db.prepare('SELECT o.*, r.service, r.services, r.vehicle_make, r.vehicle_model, c.name AS company_name, e.name AS employee_name FROM orders o JOIN requests r ON r.id = o.request_id JOIN companies c ON c.id = o.company_id LEFT JOIN employees e ON e.id = o.employee_id WHERE o.company_id = ? ORDER BY o.id DESC').all(requireCompany(req).id).filter((o) => req.user.team_role !== 'mitarbeiter' || (req.user.employee_id && o.employee_id === req.user.employee_id));
-    return { orders: rows.map((o) => ({ id: o.id, status: o.status, employee_name: req.user.role === 'betrieb' ? o.employee_name || null : undefined, service: o.service, services: servicesOf(o), vehicle: `${o.vehicle_make} ${o.vehicle_model}`, company_name: o.company_name, gross_cents: o.gross_cents, created_at: o.created_at, provider_paid_cents: o.provider_paid_cents, commission: req.user.role === 'betrieb' ? commissionOf(o.id) : undefined })) };
+    return { orders: rows.map((o) => ({ id: o.id, status: o.status, employee_name: req.user.role === 'betrieb' ? o.employee_name || null : undefined, service: o.service, services: servicesOf(o), vehicle: `${o.vehicle_make} ${o.vehicle_model}`, company_name: o.company_name, gross_cents: req.user.role === 'betrieb' ? fixedOf(o) : o.gross_cents, created_at: o.created_at, provider_paid_cents: o.provider_paid_cents, commission: req.user.role === 'betrieb' ? commissionOf(o.id) : undefined })) };
   }));
 
   app.post('/api/orders/:id/start', need('betrieb'), h((req) => {
@@ -1631,12 +1635,12 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     const active = db.prepare(`SELECT o.id, o.status, o.employee_id, o.scheduled_start, o.scheduled_end, o.provider_paid_cents, o.created_at, r.service, r.services, r.vehicle_make, r.vehicle_model, r.city, e.name AS employee_name, e.color AS employee_color
       FROM orders o JOIN requests r ON r.id = o.request_id LEFT JOIN employees e ON e.id = o.employee_id WHERE o.company_id = ? AND o.status IN ('vergeben','in_bearbeitung','fertig_gemeldet','klaerung')`).all(c.id)
       .map((o) => ({ ...o, label: `${servicesOf(o).map((k) => allServices()[k] || k).join(' + ')} · ${o.vehicle_make} ${o.vehicle_model}` }));
-    const openOffers = db.prepare("SELECT of.id, of.request_id, of.created_at, of.gross_cents, r.vehicle_make, r.vehicle_model FROM offers of JOIN requests r ON r.id = of.request_id WHERE of.company_id = ? AND of.status = 'offen' ORDER BY of.id").all(c.id);
+    const openOffers = db.prepare("SELECT of.id, of.request_id, of.created_at, of.gross_cents, of.fixed_cents, r.vehicle_make, r.vehicle_model FROM offers of JOIN requests r ON r.id = of.request_id WHERE of.company_id = ? AND of.status = 'offen' ORDER BY of.id").all(c.id);
     const todos = [
       { key: 'kein_termin', title: 'Aufträge ohne Termin', items: active.filter((o) => !o.scheduled_start && ['vergeben', 'in_bearbeitung'].includes(o.status)).map((o) => ({ label: o.label, link: '#/auftrag/' + o.id })) },
       { key: 'kein_mitarbeiter', title: 'Aufträge ohne Mitarbeiter', items: active.filter((o) => !o.employee_id && ['vergeben', 'in_bearbeitung'].includes(o.status)).map((o) => ({ label: o.label, link: '#/auftrag/' + o.id })) },
       { key: 'zahlung', title: 'Zahlung noch nicht bestätigt', items: active.filter((o) => o.status === 'fertig_gemeldet' && o.provider_paid_cents == null).map((o) => ({ label: o.label, link: '#/auftrag/' + o.id })) },
-      { key: 'angebote', title: 'Angebote warten auf Antwort', items: openOffers.map((o) => ({ label: `${o.vehicle_make} ${o.vehicle_model} · ${formatCents(o.gross_cents)}`, link: '#/job/' + o.request_id })) },
+      { key: 'angebote', title: 'Angebote warten auf Antwort', items: openOffers.map((o) => ({ label: `${o.vehicle_make} ${o.vehicle_model} · ${formatCents(fixedOf(o))}`, link: '#/job/' + o.request_id })) },
       { key: 'klaerung', title: 'In Klärung', items: active.filter((o) => o.status === 'klaerung').map((o) => ({ label: o.label, link: '#/auftrag/' + o.id })) },
     ];
     // Plantafel: 7 Tage ab heute (Datum kommt vom Browser), Zeilen = Mitarbeiter
@@ -1656,8 +1660,8 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
       offers_30: off30.length, accepted_30: off30.filter((o) => o.status === 'angenommen').length,
       accept_rate: decided.length ? Math.round(off30.filter((o) => o.status === 'angenommen').length / decided.length * 100) : null,
       active_orders: active.length, rating: ratingOf(c.id),
-      revenue_30_cents: money ? db.prepare("SELECT COALESCE(SUM(COALESCE(provider_paid_cents, customer_paid_cents, gross_cents)),0) AS s FROM orders WHERE company_id = ? AND status IN ('fertig_gemeldet','bestaetigt','abgeschlossen') AND COALESCE(done_reported_at, updated_at, created_at) >= ?").get(c.id, since).s : null,
-      pipeline_cents: money ? active.filter((o) => o.status !== 'fertig_gemeldet').reduce((s, o) => s + (db.prepare('SELECT gross_cents FROM orders WHERE id = ?').get(o.id).gross_cents), 0) : null,
+      revenue_30_cents: money ? db.prepare("SELECT COALESCE(SUM(ROUND(COALESCE(provider_paid_cents, customer_paid_cents, gross_cents) * 1.0 * COALESCE(fixed_cents, gross_cents) / gross_cents)),0) AS s FROM orders WHERE company_id = ? AND status IN ('fertig_gemeldet','bestaetigt','abgeschlossen') AND COALESCE(done_reported_at, updated_at, created_at) >= ?").get(c.id, since).s : null,
+      pipeline_cents: money ? active.filter((o) => o.status !== 'fertig_gemeldet').reduce((s, o) => s + fixedOf(db.prepare('SELECT gross_cents, fixed_cents FROM orders WHERE id = ?').get(o.id)), 0) : null,
     };
     return { members, activity, todos, plan: { start, end, employees, orders: planned, blocks }, stats, money };
   }));
@@ -1844,10 +1848,10 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
         body = csv([['Kundennummer', 'Firma', 'Vorname', 'Nachname', 'Straße', 'PLZ', 'Ort', 'Land', 'E-Mail', 'Telefon', 'Notiz'],
           ['', r.customer_type === 'flotte' ? (r.company_name || '') : '', first || '', rest.join(' '), addr, r.plz, r.city, 'Deutschland', cu.email, cu.phone || '', `Kunde aus MHL-Auftrag ${nr}`]]);
       } else {
-        const net = o.net_cents, gross = o.gross_cents, vat = gross - net;
-        body = csv([['Auftragsnummer', 'Datum Fertigstellung', 'Kunde', 'E-Mail', 'Straße', 'PLZ', 'Ort', 'Fahrzeug', 'Leistung', 'Leistungsumfang', 'Netto (EUR)', 'USt.-Satz', 'USt. (EUR)', 'Brutto (EUR)', 'Erhalten (EUR)', 'Ausführungsort', 'Mitarbeiter', 'Abgenommen von'],
+        const net = o.net_cents, gross = fixedOf(o), vat = gross - net;
+        body = csv([['Auftragsnummer', 'Datum Fertigstellung', 'Kunde', 'E-Mail', 'Straße', 'PLZ', 'Ort', 'Fahrzeug', 'Leistung', 'Leistungsumfang', 'Netto (EUR)', 'USt.-Satz', 'USt. (EUR)', 'Brutto (EUR)', 'Vermittlung MHL (EUR)', 'Gesamtpreis (EUR)', 'Erhalten (EUR)', 'Ausführungsort', 'Mitarbeiter', 'Abgenommen von'],
           [nr, o.done_reported_at ? new Date(o.done_reported_at).toLocaleDateString('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric' }) : '', cu.name, cu.email, addr, r.plz, r.city, `${r.vehicle_make} ${r.vehicle_model}`, servicesOf(r).map((k) => allServices()[k] || k).join(' + '), of.scope,
-            euro(net), (o.provider_vat_bp / 100) + ' %', euro(vat), euro(gross), euro(o.provider_paid_cents ?? o.customer_paid_cents), of.location === 'mobil' ? 'Mobil beim Kunden' : 'Im Betrieb', emp ? emp.name : '', appr ? appr.name : '']]);
+            euro(net), (o.provider_vat_bp / 100) + ' %', euro(vat), euro(gross), euro(o.gross_cents - gross), euro(o.gross_cents), euro(o.provider_paid_cents ?? o.customer_paid_cents), of.location === 'mobil' ? 'Mobil beim Kunden' : 'Im Betrieb', emp ? emp.name : '', appr ? appr.name : '']]);
       }
       audit(req.user.id, 'export_' + type, 'order', o.id);
       res.set('Content-Type', 'text/csv; charset=utf-8');
@@ -1876,18 +1880,18 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     const start = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.start || '')) ? String(req.query.start) : (() => { const d = new Date(); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); })();
     const addDays = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
     const DONE = ['fertig_gemeldet', 'bestaetigt', 'abgeschlossen'], OPEN = ['vergeben', 'in_bearbeitung', 'klaerung'];
-    const rows = db.prepare(`SELECT id, status, gross_cents, provider_paid_cents, customer_paid_cents, scheduled_start FROM orders WHERE company_id = ? AND status <> 'storniert'`).all(c.id);
-    const amount = (o) => o.provider_paid_cents ?? o.customer_paid_cents ?? o.gross_cents;
+    const rows = db.prepare(`SELECT id, status, gross_cents, fixed_cents, provider_paid_cents, customer_paid_cents, scheduled_start FROM orders WHERE company_id = ? AND status <> 'storniert'`).all(c.id);
+    const amount = (o) => shareOf(o, o.provider_paid_cents ?? o.customer_paid_cents ?? o.gross_cents);
     const win = (days) => {
       const end = addDays(start, days - 1);
       const inWin = rows.filter((o) => o.scheduled_start && o.scheduled_start.slice(0, 10) >= start && o.scheduled_start.slice(0, 10) <= end);
       const ist = inWin.filter((o) => DONE.includes(o.status));
       const offen = inWin.filter((o) => OPEN.includes(o.status));
-      const istC = ist.reduce((s, o) => s + amount(o), 0), offenC = offen.reduce((s, o) => s + o.gross_cents, 0);
+      const istC = ist.reduce((s, o) => s + amount(o), 0), offenC = offen.reduce((s, o) => s + fixedOf(o), 0);
       return { from: start, to: end, ist_cents: istC, soll_cents: istC + offenC, offen_cents: offenC, done: ist.length, open: offen.length };
     };
     const noDate = rows.filter((o) => OPEN.includes(o.status) && !o.scheduled_start);
-    return { week: win(7), four_weeks: win(28), unscheduled: { count: noDate.length, cents: noDate.reduce((s, o) => s + o.gross_cents, 0) } };
+    return { week: win(7), four_weeks: win(28), unscheduled: { count: noDate.length, cents: noDate.reduce((s, o) => s + fixedOf(o), 0) } };
   }));
 
   app.get('/api/my/calendar', need('betrieb'), h((req) => {
@@ -2071,9 +2075,9 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
         const paid = parseEuroToCentsSafe(b.paid_amount);
         const k = commissionOf(o.id);
         if (k && ['rechnung_erstellt', 'bezahlt'].includes(k.status)) throw new HttpError(409, 'Provision ist bereits abgerechnet. Änderungen nur per Gutschrift.');
-        const calc = calcOffer(paid, o.provider_vat_bp, o.commission_bp, o.agency_vat_bp);
+        const calc = recalc(o, paid);
         setOrderStatus(o, 'bestaetigt', { provider_paid_cents: paid, customer_paid_cents: paid, dispute_reason: (o.dispute_reason || '') + ' | Geklärt: ' + note });
-        db.prepare("UPDATE commissions SET net_cents = ?, amount_cents = ?, vat_cents = ?, status = 'abrechenbar', note = ?, updated_at = datetime('now') WHERE order_id = ?").run(calc.netCents, calc.commissionCents, calc.commissionVatCents, 'Nach Klärung: ' + note, o.id);
+        db.prepare("UPDATE commissions SET net_cents = ?, amount_cents = ?, vat_cents = ?, status = 'abrechenbar', note = ?, updated_at = datetime('now') WHERE order_id = ?").run(calc.baseCents, calc.commissionCents, calc.commissionVatCents, 'Nach Klärung: ' + note, o.id);
         markCleaned(o);
       }
     });
@@ -2101,8 +2105,8 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
         db.prepare("UPDATE commissions SET status = 'storniert', amount_cents = 0, vat_cents = 0, net_cents = 0, note = ?, updated_at = datetime('now') WHERE id = ?").run('Vollständig erstattet. ' + note, k.id);
         setOrderStatus(o, 'storniert', { cancel_reason: 'Vollständige Rückerstattung', cancelled_at: new Date().toISOString(), cancelled_by: req.user.id });
       } else {
-        const calc = calcOffer(o.gross_cents - totalRefund, o.provider_vat_bp, o.commission_bp, o.agency_vat_bp);
-        db.prepare("UPDATE commissions SET net_cents = ?, amount_cents = ?, vat_cents = ?, note = ?, updated_at = datetime('now') WHERE id = ?").run(calc.netCents, calc.commissionCents, calc.commissionVatCents, `Teilerstattung ${formatCents(refund)}. ${note}`, k.id);
+        const calc = recalc(o, o.gross_cents - totalRefund);
+        db.prepare("UPDATE commissions SET net_cents = ?, amount_cents = ?, vat_cents = ?, note = ?, updated_at = datetime('now') WHERE id = ?").run(calc.baseCents, calc.commissionCents, calc.commissionVatCents, `Teilerstattung ${formatCents(refund)}. ${note}`, k.id);
       }
     });
     audit(req.user.id, 'refund', 'order', o.id, formatCents(refund));
@@ -2294,7 +2298,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
         FROM commissions k JOIN companies c ON c.id = k.company_id ORDER BY k.id`).all();
       const eur = (c) => (c / 100).toFixed(2).replace('.', ',');
       const esc = (v) => { v = String(v ?? ''); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; };
-      const head = ['Provision-ID', 'Rechnungsnummer', 'Rechnungsdatum', 'Status', 'Betrieb', 'Straße', 'PLZ', 'Ort', 'Auftrag', 'Netto-Auftragswert €', 'Satz %', 'Provision netto €', 'USt %', 'USt €', 'Provision brutto €', 'Zahlungseingang €', 'Offen €', 'Vermerk'];
+      const head = ['Provision-ID', 'Rechnungsnummer', 'Rechnungsdatum', 'Status', 'Betrieb', 'Straße', 'PLZ', 'Ort', 'Auftrag', 'Berechnet auf €', 'Satz %', 'Vermittlung netto €', 'USt %', 'USt €', 'Vermittlung brutto €', 'Zahlungseingang €', 'Offen €', 'Vermerk'];
       const lines = rows.map((r) => [r.id, r.invoice_number, r.invoiced_at, C.COMMISSION_STATUS[r.status], r.betrieb, r.street, r.plz, r.city, r.order_id, eur(r.net_cents), (r.rate_bp / 100).toFixed(2).replace('.', ','), eur(r.amount_cents), (r.vat_bp / 100).toFixed(0), eur(r.vat_cents), eur(r.amount_cents + r.vat_cents), eur(r.paid_cents), eur(['storniert', 'voraussichtlich'].includes(r.status) ? 0 : r.amount_cents + r.vat_cents - r.paid_cents), r.note].map(esc).join(';'));
       res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="provisionen.csv"' });
       res.send('﻿' + [head.map(esc).join(';'), ...lines].join('\r\n'));

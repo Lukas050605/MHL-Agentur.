@@ -24,12 +24,12 @@
 
     const disputeDialog = () => {
       const ta = el('textarea', {}); const m = el('div');
-      const dl = A.dialog('Problem melden', [el('p', {}, 'Die Agentur prüft den Vorgang manuell. Bis zur Klärung wird keine Provision abgerechnet.'), A.field('Was ist passiert?', ta), m,
+      const dl = A.dialog('Problem melden', [el('p', {}, 'Die Agentur prüft den Vorgang manuell. Bis zur Klärung wird keine Vermittlung abgerechnet.'), A.field('Was ist passiert?', ta), m,
         el('div', { class: 'row' }, el('button', { class: 'btn primary', onclick: async () => { try { await A.post(`/api/orders/${o.id}/dispute`, { reason: ta.value }); dl.close(); A.render(); } catch (e) { m.replaceChildren(A.alert('err', e.message)); } } }, 'Meldung senden'), el('button', { class: 'btn ghost', onclick: () => dl.close() }, 'Abbrechen'))]);
     };
     const cancelDialog = () => {
       const ta = el('textarea', {}); const m = el('div');
-      const dl = A.dialog('Auftrag stornieren', [el('p', {}, 'Eine Stornierung ist möglich, solange die Fertigstellung noch nicht gemeldet wurde. Für stornierte Aufträge fällt keine Provision an. Vertragliche Ansprüche zwischen Kunde und Betrieb bleiben davon unberührt.'), A.field('Grund', ta), m,
+      const dl = A.dialog('Auftrag stornieren', [el('p', {}, 'Eine Stornierung ist möglich, solange die Fertigstellung noch nicht gemeldet wurde. Für stornierte Aufträge fällt keine Vermittlung an. Vertragliche Ansprüche zwischen Kunde und Betrieb bleiben davon unberührt.'), A.field('Grund', ta), m,
         el('div', { class: 'row' }, el('button', { class: 'btn danger', onclick: async () => { try { await A.post(`/api/orders/${o.id}/cancel`, { reason: ta.value }); dl.close(); A.render(); } catch (e) { m.replaceChildren(A.alert('err', e.message)); } } }, 'Verbindlich stornieren'), el('button', { class: 'btn ghost', onclick: () => dl.close() }, 'Zurück'))]);
     };
 
@@ -54,7 +54,7 @@
     if (role === 'betrieb' && ['vergeben', 'in_bearbeitung', 'fertig_gemeldet'].includes(o.status) && !(o.status === 'fertig_gemeldet' && (o.provider_paid_cents != null || isMa))) {
       const paidState = { v: null }; // null = noch nicht gewählt, true/false
       const amt = amountInput();
-      const amtField = A.field('Erhaltener Betrag in €', amt, `Vereinbart waren ${A.eur(o.gross_cents)}. Weicht der Betrag ab, trag den tatsächlichen ein.`);
+      const amtField = A.field('Erhaltener Betrag in €', amt, `Vereinbart waren ${A.eur(o.gross_cents)}${o.fixed_cents != null && o.gross_cents > o.fixed_cents ? ' inklusive Vermittlung' : ''}. Weicht der Betrag ab, trag den tatsächlichen ein.`);
       amtField.hidden = true;
       const pm = el('div');
       const choice = (val, ico, title, sub) => el('button', { type: 'button', class: 'ns-choice', 'aria-pressed': 'false', onclick: (e) => {
@@ -143,7 +143,9 @@
           el('div', { class: 'card stack' }, el('h2', {}, 'Vereinbarung'),
             el('p', { class: 'small muted' }, `Vertrag zwischen Kunde und ${cc.name}. Die MHL Agentur hat vermittelt und ist nicht Vertragspartei.`),
             el('div', { class: 'facts' },
-              el('span', {}, el('b', {}, 'Endpreis: '), A.eur(o.gross_cents), off.provider_vat_bp ? ` inkl. ${A.pct(off.provider_vat_bp)} USt.` : ' (Kleinunternehmer)'),
+              el('span', {}, el('b', {}, 'Gesamtpreis: '), A.eur(o.gross_cents)),
+              el('span', {}, el('b', {}, 'Festpreis des Betriebs: '), A.eur(o.fixed_cents ?? o.gross_cents), off.provider_vat_bp ? ` inkl. ${A.pct(off.provider_vat_bp)} USt.` : ' (Kleinunternehmer)'),
+              o.fixed_cents != null && o.gross_cents > o.fixed_cents ? el('span', {}, el('b', {}, `Vermittlung MHL (${A.pct(o.commission_bp)}): `), A.eur(o.gross_cents - o.fixed_cents)) : null,
               el('span', {}, el('b', {}, 'Ort: '), off.location === 'mobil' ? 'Mobil beim Kunden' : 'Beim Betrieb'),
               el('span', {}, el('b', {}, 'Termin: '), off.appointment), el('span', {}, el('b', {}, 'Dauer: '), off.duration),
               off.location === 'mobil' ? el('span', {}, el('b', {}, 'Anfahrt: '), off.travel_included ? 'im Preis enthalten' : off.travel_note) : null,
@@ -166,14 +168,14 @@
           cu ? el('div', { class: 'card stack' }, el('h3', {}, 'Kunde'), cu.photo ? el('img', { class: 'cu-photo', src: '/api/files/' + cu.photo, alt: 'Profilbild von ' + cu.name }) : null, el('p', {}, el('b', {}, cu.name), el('br'), cu.address || '(keine genaue Anschrift angegeben)', el('br'), `${cu.plz} ${cu.city}`),
             el('p', {}, cu.phone ? el('a', { href: 'tel:' + cu.phone }, cu.phone) : 'kein Telefon angegeben', el('br'), el('a', { href: 'mailto:' + cu.email }, cu.email)),
             el('p', { class: 'small muted' }, 'Diese Daten dürfen nur für diesen Auftrag verwendet werden.')) : null,
-          k ? el('div', { class: 'card calc stack' }, el('h3', {}, 'Provision'),
+          k ? el('div', { class: 'card calc stack' }, el('h3', {}, o.fixed_cents != null ? 'Vermittlung an MHL' : 'Provision'),
             el('div', {}, el('span', {}, 'Status'), el('b', {}, A.label('commissionStatus', k.status))),
-            el('div', {}, el('span', {}, 'Netto-Auftragswert'), el('b', {}, A.eur(k.net_cents))),
+            el('div', {}, el('span', {}, o.fixed_cents != null ? 'Dein Festpreis' : 'Netto-Auftragswert'), el('b', {}, A.eur(k.net_cents))),
             el('div', {}, el('span', {}, 'Satz (gespeichert)'), el('b', {}, A.pct(k.rate_bp))),
-            el('div', {}, el('span', {}, 'Provision netto'), el('b', {}, A.eur(k.amount_cents))),
-            el('div', {}, el('span', {}, `USt. ${A.pct(k.vat_bp)}`), el('b', {}, A.eur(k.vat_cents))),
+            el('div', {}, el('span', {}, 'Betrag'), el('b', {}, A.eur(k.amount_cents))),
+            k.vat_bp ? el('div', {}, el('span', {}, `USt. ${A.pct(k.vat_bp)}`), el('b', {}, A.eur(k.vat_cents))) : null,
             k.invoice_number ? el('div', {}, el('span', {}, 'Rechnung'), el('b', {}, k.invoice_number)) : null,
-            el('p', { class: 'small muted' }, k.status === 'voraussichtlich' ? 'Wird erst abrechenbar, wenn Durchführung und Bezahlung von beiden Seiten bestätigt sind.' : 'Die Rechnung der Agentur erhältst du gesondert.')) : null))));
+            el('p', { class: 'small muted' }, k.status === 'voraussichtlich' ? (o.fixed_cents != null ? 'Der Kunde zahlt sie mit dem Gesamtpreis an dich. ' : '') + 'Fällig wird sie erst, wenn beide Seiten Durchführung und Bezahlung bestätigt haben.' : 'Die Rechnung der Agentur erhältst du gesondert.')) : null))));
   });
 
   // ---------- Fertiger Auftrag fürs Büro: Auftragsbogen und Exporte für Lexware Office, sevDesk & Co. ----------
@@ -210,7 +212,7 @@
   A.route('/auftrag/:id/bogen', async ({ id }) => {
     const d = await A.get('/api/orders/' + encodeURIComponent(id));
     const o = d.order, off = d.offer, r = d.request, cc = d.company_contact, cu = d.customer_contact || {}, rv = d.abnahme || {};
-    const vat = o.gross_cents - o.net_cents;
+    const fixed = o.fixed_cents ?? o.gross_cents, vat = fixed - o.net_cents;
     const row = (k, v) => el('tr', {}, el('th', {}, k), el('td', {}, v || '–'));
     return el('div', { class: 'bogen-page' },
       el('div', { class: 'bogen-tools no-print' }, el('a', { class: 'btn ghost sm', href: '#/auftrag/' + o.id }, '← Zurück zum Auftrag'), el('button', { class: 'btn primary sm', type: 'button', onclick: () => window.print() }, '🖨️ Drucken / als PDF speichern')),
@@ -226,7 +228,8 @@
           row('Ausgeführt von', d.employee ? d.employee.name : ''), row('Abgenommen von', rv.approved_by ? `${rv.approved_by}${rv.approved_at ? ' am ' + A.date(rv.approved_at) : ''}` : ''))),
         el('section', {}, el('h2', {}, 'Betrag'), el('table', { class: 'bogen-sum' },
           row('Netto', A.eur(o.net_cents)), row(off.provider_vat_bp ? `USt. ${A.pct(off.provider_vat_bp)}` : 'USt.', off.provider_vat_bp ? A.eur(vat) : 'keine (Kleinunternehmer, § 19 UStG)'),
-          el('tr', { class: 'total' }, el('th', {}, 'Gesamt (brutto)'), el('td', {}, A.eur(o.gross_cents))),
+          o.gross_cents > fixed ? [row('Festpreis', A.eur(fixed)), row(`Vermittlung MHL (${A.pct(o.commission_bp)})`, A.eur(o.gross_cents - fixed))] : null,
+          el('tr', { class: 'total' }, el('th', {}, 'Gesamtpreis'), el('td', {}, A.eur(o.gross_cents))),
           row('Zahlung erhalten', o.provider_paid_cents != null ? A.eur(o.provider_paid_cents) : 'noch offen'))),
         el('footer', {}, el('p', {}, 'Dieser Auftragsbogen ist ein Leistungsnachweis und keine Rechnung. Die Rechnung erstellst du in deinem Buchhaltungsprogramm.'),
           el('div', { class: 'bogen-sign' }, el('span', {}, 'Abnahme / Unterschrift'), el('span', {}, 'Datum')))));
