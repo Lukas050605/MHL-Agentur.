@@ -180,12 +180,12 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     if (!mailer) return;
     Promise.resolve().then(() => mailer.send({ to, subject, text })).catch((e) => console.error('E-Mail konnte nicht gesendet werden:', e.code || e.message));
   };
-  const MAIL_KINDS = new Set(['neues_angebot']); // diese Meldungen gehen zusätzlich per E-Mail raus
+  const MAIL_KINDS = new Set(['neues_angebot', 'termin', 'fertig_gemeldet', 'neue_anfrage', 'direkte_anfrage', 'angebot_angenommen']); // diese Meldungen gehen zusätzlich per E-Mail raus
   const notify = (userId, kind, title, body = '', link = '', fanOut = true) => {
     if (!userId) return;
     if (mailer && MAIL_KINDS.has(kind)) {
       const u = db.prepare('SELECT email, name FROM users WHERE id = ? AND locked = 0').get(userId);
-      if (u) sendMail(u.email, title + ' – MHL Agentur', `Hallo ${u.name},\n\n${body}\n\nHier kannst du es ansehen und vergleichen:\n${mailer.baseUrl}/${link}\n\nViele Grüße\nMHL Agentur`);
+      if (u) sendMail(u.email, title + ' – MHL Agentur', `Hallo ${u.name},\n\n${body}\n\nHier kannst du es ansehen:\n${mailer.baseUrl}/${link}\n\nViele Grüße\nMHL Agentur`);
     }
     const ins = db.prepare('INSERT INTO notifications (user_id, kind, title, body, link) VALUES (?,?,?,?,?)');
     ins.run(userId, kind, title.slice(0, 160), String(body).slice(0, 400), link);

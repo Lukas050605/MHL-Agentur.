@@ -16,6 +16,7 @@
     "demo": "DATA_DIR=${DATA_DIR:-./demo-data} npm run demo-data && DATA_DIR=${DATA_DIR:-./demo-data} npm start",
     "demo:reset": "rm -rf ./demo-data",
     "e2e": "node test/e2e/flow.js",
+    "start:live": "node --disable-warning=ExperimentalWarning scripts/ensure-admin.js && npm start",
     "start:demo": "npm run demo-data && npm start",
     "build:demo": "node demo/build.mjs"
   },

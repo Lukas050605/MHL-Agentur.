@@ -47,7 +47,7 @@ Rund 10.800 deutsche Postleitzahlen mit Koordinaten liegen in `src/plz-data.js` 
 
 ## E-Mails einschalten
 
-Mails gehen raus bei einem neuen Angebot und bei „Passwort vergessen“. Dafür setzt du auf dem Server diese Umgebungsvariablen (nie ins Repository schreiben):
+Mails gehen raus bei neuer oder direkter Anfrage (Betrieb), neuem Angebot, Termin und Fertigmeldung (Kunde), Beauftragung (Betrieb) und „Passwort vergessen“. Dafür setzt du auf dem Server diese Umgebungsvariablen (nie ins Repository schreiben):
 
 | Variable | Beispiel |
 |---|---|
