@@ -1,13 +1,9 @@
-# Echter Betrieb der Plattform auf Render (Frankfurt), mit dauerhaftem Speicher.
-# Kosten: kleinster bezahlter Server plus 1 GB Speicher. Die Vorschau ohne Server läuft bei Netlify.
 services:
   - type: web
     name: mhl-agentur
     runtime: node
-    plan: 0.5c-512mb
     region: frankfurt
-    branch: main
-    autoDeployTrigger: checksPass
+    plan: starter
     buildCommand: npm ci --omit=dev
     startCommand: npm run start:live
     healthCheckPath: /api/meta
@@ -33,7 +29,6 @@ services:
       - key: SMTP_USER
         value: mhl.agentur@gmail.com
       - key: MAIL_FROM
-        value: MHL Agentur <mhl.agentur@gmail.com>
-      # App-Passwort von Google, wird bei Render abgefragt und nie ins Repository geschrieben
+        value: "MHL Agentur <mhl.agentur@gmail.com>"
       - key: SMTP_PASS
         sync: false
