@@ -1,8 +1,16 @@
-# Netlify: Browser-DEMO der Plattform (statisch, ohne Server).
-# Netlify übernimmt diese Einstellungen automatisch – nichts eintragen.
+# Öffentlich (Branch main): statische „Startet bald“-Seite aus startseite/
 [build]
-  command = "npm ci && npm run build:demo"
-  publish = "demo-dist"
+  command = "echo Startseite"
+  publish = "startseite"
 
 [build.environment]
   NODE_VERSION = "22"
+
+# Vorschau (Pull Request und andere Branches): Testversion der Plattform, nur für das Netlify-Team sichtbar
+[context.deploy-preview]
+  command = "npm ci && npm run build:demo"
+  publish = "demo-dist"
+
+[context.branch-deploy]
+  command = "npm ci && npm run build:demo"
+  publish = "demo-dist"
