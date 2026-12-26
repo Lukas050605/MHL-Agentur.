@@ -47,6 +47,28 @@
     return box;
   };
 
+  // ---------- Passwort ändern und Konto löschen (für alle Rollen) ----------
+  A.accountCards = () => {
+    const m1 = el('div'), m2 = el('div');
+    const pw = el('form', { class: 'card pad-lg stack', novalidate: true }, el('h2', {}, 'Passwort ändern'),
+      A.field('Aktuelles Passwort', el('input', { type: 'password', name: 'current_password', autocomplete: 'current-password' })),
+      A.field('Neues Passwort', el('input', { type: 'password', name: 'password', autocomplete: 'new-password' }), 'Mindestens 10 Zeichen. Andere Geräte werden abgemeldet.'), m1,
+      el('div', {}, el('button', { class: 'btn primary sm', type: 'submit' }, 'Passwort ändern')));
+    pw.addEventListener('submit', async (ev) => { ev.preventDefault(); try { await A.post('/api/auth/password', A.formData(pw)); pw.reset(); m1.replaceChildren(A.alert('ok', 'Dein Passwort ist geändert.')); } catch (e) { m1.replaceChildren(A.alert('err', e.message)); } });
+    if (A.me.role === 'admin') return [pw];
+    const del = el('form', { class: 'stack', novalidate: true },
+      el('p', {}, 'Dein Zugang, deine Kontaktdaten und offene Anfragen oder Angebote werden gelöscht. Abgeschlossene Aufträge bleiben als Beleg erhalten', A.me.role === 'betrieb' && (A.me.team_role || 'inhaber') === 'inhaber' ? ', mit Name und Anschrift deines Betriebs.' : ', ohne deinen Namen und deine Kontaktdaten.', ' Das lässt sich nicht rückgängig machen.'),
+      A.field('Passwort zur Bestätigung', el('input', { type: 'password', name: 'current_password', autocomplete: 'current-password' })),
+      A.checkbox('confirm', 'Ja, mein Konto endgültig löschen', false), m2,
+      el('div', {}, el('button', { class: 'btn danger sm', type: 'submit' }, 'Konto löschen')));
+    del.addEventListener('submit', async (ev) => { ev.preventDefault(); try { await A.post('/api/auth/delete-account', A.formData(del)); await A.loadMe(); A.toast('Dein Konto ist gelöscht'); A.go('#/wege'); } catch (e) { m2.replaceChildren(A.alert('err', e.message)); } });
+    return [pw, el('details', { class: 'card stack acc-del' }, el('summary', {}, 'Konto löschen'), del)];
+  };
+  A.route('/konto-sicherheit', () => {
+    if (!A.me) { const e = new Error('Bitte anmelden'); e.status = 401; throw e; }
+    return A.page(el('div', { class: 'narrow stack' }, el('h1', {}, 'Passwort & Konto'), el('p', { class: 'muted' }, 'Angemeldet als ' + A.me.email), A.accountCards()));
+  });
+
   // ---------- Kundenprofil mit Fahrzeugen ----------
   A.route('/mein-profil', async () => {
     if (!A.me) { const e = new Error('Bitte anmelden'); e.status = 401; throw e; }
@@ -57,7 +79,7 @@
       el('p', { class: 'small muted' }, `E-Mail: ${profile.email}. Diese Daten sind nicht öffentlich und gehen nur an Betriebe, die du beauftragst.`), m,
       el('div', {}, el('button', { class: 'btn primary sm', type: 'submit' }, 'Speichern')));
     pform.addEventListener('submit', async (ev) => { ev.preventDefault(); try { await A.api('PUT', '/api/my/profile', A.formData(pform)); await A.loadMe(); A.toast('Gespeichert'); } catch (e) { m.replaceChildren(A.alert('err', e.message)); } });
-    if (A.me.role !== 'kunde') return A.page(el('div', { class: 'narrow stack' }, el('h1', {}, 'Mein Profil'), pform));
+    if (A.me.role !== 'kunde') return A.page(el('div', { class: 'narrow stack' }, el('h1', {}, 'Mein Profil'), pform, A.accountCards()));
 
     const vehForm = (v) => {
       const f = el('form', { class: 'stack', novalidate: true },
@@ -92,7 +114,7 @@
               edit);
           }) : el('div', { class: 'card empty' }, el('p', { class: 'muted' }, 'Noch kein Fahrzeug gespeichert.')),
           el('div', { class: 'card stack' }, el('h3', {}, 'Fahrzeug hinzufügen'), vehForm(null))),
-        el('aside', {}, pform))));
+        el('aside', { class: 'stack' }, pform, A.accountCards()))));
   });
 
   // ---------- Dashboard / Kalender für Betriebe ----------

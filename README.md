@@ -41,16 +41,23 @@ npm test                                   # 13 API-Tests: Rechte, Provision, St
 BASE=http://localhost:3000 SHOTS=/tmp node test/e2e/flow.js   # Browser-Durchlauf am Handy (Playwright nötig)
 ```
 
-## Postleitzahlen importieren (für Umkreis und Entfernung)
+## Postleitzahlen (für Umkreis und Entfernung)
 
-Ohne Geodaten zeigt die Plattform **keine** Entfernungen an und filtert nur nach PLZ-Anfang. Kilometerangaben werden nie erfunden. Echte Daten importierst du so:
+Rund 10.800 deutsche Postleitzahlen mit Koordinaten liegen in `src/plz-data.js` und werden beim ersten Start automatisch geladen. Quelle: GeoNames, Lizenz CC BY 4.0 (Quellenangabe steht im Impressum). Neuere Daten importierst du bei Bedarf mit `npm run import-plz -- DE.txt`.
 
-```bash
-curl -O https://download.geonames.org/export/zip/DE.zip && unzip DE.zip DE.txt
-npm run import-plz -- DE.txt
-```
+## E-Mails einschalten
 
-Die GeoNames-Daten stehen unter der Lizenz CC BY 4.0. Die Quellenangabe „GeoNames“ musst du in Impressum oder Datenschutz ergänzen.
+Mails gehen raus bei einem neuen Angebot und bei „Passwort vergessen“. Dafür setzt du auf dem Server diese Umgebungsvariablen (nie ins Repository schreiben):
+
+| Variable | Beispiel |
+|---|---|
+| `SMTP_HOST` | `smtp.dein-anbieter.de` |
+| `SMTP_PORT` | `587` (oder `465`) |
+| `SMTP_USER`, `SMTP_PASS` | Zugang vom Mailanbieter |
+| `MAIL_FROM` | `MHL Agentur <info@deine-domain.de>` |
+| `PUBLIC_URL` | `https://deine-domain.de` |
+
+Fehlt `SMTP_HOST`, `MAIL_FROM` oder `PUBLIC_URL`, bleibt der Versand aus und die Seite sagt das ehrlich.
 
 ## Online stellen
 
@@ -127,10 +134,9 @@ Wichtig:
 
 | Funktion | Was fehlt | Wie aktivieren |
 |---|---|---|
-| E-Mail-Benachrichtigungen (neues Angebot, Nachricht, Termin) und Passwort-Reset | SMTP-Zugang (z. B. Postmark, Brevo, eigener Mailserver) | `nodemailer` einbinden und an den Stellen `audit(...)` versenden; bis dahin sehen Nutzer Neuigkeiten nur beim Öffnen der Seite |
+| E-Mails (neues Angebot, Passwort vergessen) | Server und SMTP-Zugang | siehe „E-Mails einschalten“ |
 | Online-Zahlung | Zahlungsanbieter (z. B. Stripe Connect / Mollie) mit **echten Webhook-Bestätigungen** | Bezahlung läuft aktuell direkt beim Betrieb; es gibt bewusst keinen vorgetäuschten Bezahlknopf |
 | PDF-Rechnungen der Agentur | Rechnungsvorlage mit deinen Firmendaten | Rechnungsnummer wird vergeben, Rechnung vorerst im Buchhaltungsprogramm schreiben |
-| Umkreis/Entfernung | PLZ-Geodaten | `npm run import-plz` (siehe oben) |
 | Virenscan für Uploads | z. B. ClamAV auf dem Server | optional, empfohlen für Nachweis-PDFs |
 
 ## Rechtliches

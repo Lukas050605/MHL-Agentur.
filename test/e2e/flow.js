@@ -113,8 +113,8 @@ const errors = [];
   await k.check('label.check:has-text("durchgeführt") input'); await k.click('button:has-text("Bestätigen")');
   await k.waitForSelector('.chip:has-text("Durchführung und Bezahlung bestätigt")'); await shot(k, '11-auftrag-bestaetigt');
   // Kunde bewertet
-  await k.waitForSelector('text=Wie zufrieden warst du');
-  await k.click('label[for=star5]'); await k.click('label.choice:has-text("Gründlichkeit")'); await k.fill('textarea[name=comment]', 'Hundehaare restlos weg.');
+  await k.waitForSelector('text=Wie zufrieden bist du mit dem Betrieb');
+  await k.click('.rv-form label[title="5 Sterne"]'); await k.click('label.chip-check:has-text("Gründlichkeit")'); await k.fill('textarea[name=comment]', 'Hundehaare restlos weg.');
   await k.click('button:has-text("Bewertung abgeben")'); await k.waitForSelector('h3:has-text("Deine Bewertung")'); await shot(k, '11b-bewertung');
   // Betrieb: Auftritt mit Sternen, Ranking und Profilkarte
   await b.goto(BASE + '/#/auftritt'); await b.reload(); await b.waitForSelector('h1:has-text("Dein Auftritt bei MHL")');

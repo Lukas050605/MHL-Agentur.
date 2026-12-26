@@ -7,37 +7,44 @@
   const clearDraft = () => { try { sessionStorage.removeItem(DRAFT_KEY); } catch { /* egal */ } };
 
   // ---------- Anfrage-Assistent (neu & bearbeiten) ----------
-  // Ablauf: 0 Anmelden → 1 Ort & Leistung → 2 Ausführungsort & Details → 3 Fahrzeug → 4 Beschreibung, Zeitraum, Budget, Fotos → 5 Verdeckte Angaben
+  // Ablauf: 1 Ort & Leistung → 2 Ausführungsort & Details → 3 Fahrzeug → 4 Beschreibung, Zeitraum, Budget, Fotos → 5 Verdeckte Angaben
+  // Ohne Anmeldung ausfüllbar: Das Konto entsteht erst im letzten Schritt beim Absenden.
+  const loadTarget = async (existing, q) => {
+    const id = existing ? existing.target && existing.target.id : /^\d+$/.test(q.get('betrieb') || '') && q.get('betrieb');
+    if (!id) return null;
+    try { return (await A.get('/api/companies/' + id)).company; }
+    catch (e) { if (existing) return null; throw new Error('Dieser Betrieb ist gerade nicht verfügbar. Stell deine Anfrage bitte an alle passenden Betriebe.'); }
+  };
   async function wizard(existing, q) {
     const m = A.meta;
     const areaFromQ = { mobil: 'mobil', halle: 'halle', lack: 'lack' }[q.get('bereich')] || '';
-    // Schritt 0: Anmeldung zuerst
-    if (!A.me) {
-      if (areaFromQ) saveDraft({ area: areaFromQ });
-      const next = encodeURIComponent('#/anfrage/neu' + (areaFromQ ? '?bereich=' + areaFromQ : ''));
-      return A.page(el('div', { class: 'narrow stack' },
-        el('p', { class: 'small muted' }, 'Schritt 1 von 6 · Anmelden'),
-        el('h1', {}, 'Kostenlos Auftrag einstellen'),
-        el('div', { class: 'card pad-lg stack' },
-          el('h2', {}, 'Zuerst anmelden'),
-          el('p', {}, 'Damit du deine Anfrage später verwalten, Angebote vergleichen und mit dem Betrieb schreiben kannst, brauchst du ein kostenloses Kundenkonto. In deinem Profil speicherst du auch deine Fahrzeuge und siehst, wann die letzte Reinigung war.'),
-          el('div', { class: 'row' }, el('a', { class: 'btn primary', href: '#/konto?tab=registrieren&next=' + next }, 'Kostenlos registrieren'), el('a', { class: 'btn ghost', href: '#/konto?tab=anmelden&next=' + next }, 'Ich habe schon ein Konto')),
-          el('p', { class: 'small muted' }, 'Die Vermittlung ist für dich kostenlos.'))));
-    }
-    if (A.me.role !== 'kunde') return A.page(A.alert('warn', 'Anfragen können nur mit einem Kundenkonto eingestellt werden.'));
+    if (A.me && A.me.role !== 'kunde') return A.page(A.alert('warn', 'Anfragen können nur mit einem Kundenkonto eingestellt werden.'));
 
-    const [{ profile, vehicles }] = await Promise.all([A.get('/api/my/profile')]);
+    const [{ profile, vehicles }, target] = await Promise.all([
+      A.me ? A.get('/api/my/profile') : { profile: { name: '', phone: '', email: '' }, vehicles: [] },
+      loadTarget(existing, q)]);
+    const guest = !A.me;
+    // Gezielte Anfrage: nur Bereiche, Orte und Leistungen anbieten, die der Betrieb auch macht
+    const only = target && !(existing && existing.target.open) ? target : null;
+    const pick = (map, ok) => Object.fromEntries(Object.entries(map).filter(([k]) => ok(k)));
+    const care = only && only.services.some((s) => A.serviceArea(s) !== 'lack');
+    const areas = only ? pick(m.areas, (k) => (k === 'lack' ? only.services.includes('lack') : care && (k === 'mobil' ? only.mobile : only.workshop))) : m.areas;
+    const locations = only ? pick(m.locations, (k) => (k === 'mobil' ? only.mobile : k === 'betrieb' ? only.workshop : only.mobile && only.workshop)) : m.locations;
+    const defaultLoc = (area) => { const w = { mobil: 'mobil', halle: 'betrieb', lack: 'beides' }[area]; return locations[w] ? w : Object.keys(locations)[0]; };
     const d = existing || loadDraft() || {};
     if (!existing && areaFromQ) d.area = areaFromQ;
     if (!existing && /^\d{5}$/.test(q.get('plz') || '')) d.plz = q.get('plz');
-    if (!existing && d.area && !d.location_pref) d.location_pref = { mobil: 'mobil', halle: 'betrieb', lack: 'beides' }[d.area];
+    if (d.area && !areas[d.area]) d.area = '';
+    if (Object.keys(areas).length === 1) d.area = Object.keys(areas)[0];
+    if (d.location_pref && !locations[d.location_pref]) d.location_pref = '';
+    if (!existing && d.area && !d.location_pref) d.location_pref = defaultLoc(d.area);
     const budgetEuro = d.budget_cents != null ? String(d.budget_cents / 100).replace('.', ',') : (d.budget || '');
     let step = 1;
-    const STEPS = ['Anmelden', 'Ort & Leistung', 'Ausführung', 'Fahrzeug', 'Beschreibung & Fotos', 'Verdeckte Angaben'];
+    const STEPS = ['Ort & Leistung', 'Ausführung', 'Fahrzeug', 'Beschreibung & Fotos', guest ? 'Kontakt & Konto' : 'Verdeckte Angaben'];
 
     const form = el('form', { class: 'stack', id: 'wizardForm', novalidate: true });
     const sec = (n, ...kids) => el('section', { class: 'card pad-lg stack', 'data-step': n }, ...kids);
-    const services = (area) => A.serviceOptions(area === 'lack' ? 'lack' : 'pflege');
+    const services = (area) => { const o = A.serviceOptions(area === 'lack' ? 'lack' : 'pflege'); return only ? pick(o, (k) => only.services.includes(k)) : o; };
     const serviceBox = el('div');
     const renderServices = () => {
       const area = A.formData(form).area || d.area;
@@ -85,16 +92,29 @@
         ...(existing ? [el('p', { class: 'small muted' }, 'Bereits hochgeladene Fotos verwaltest du in der Anfrage-Ansicht.')] : []));
     };
 
+    // Gast: Konto im letzten Schritt anlegen oder anmelden
+    const newBox = el('div', { class: 'stack' },
+      el('div', { class: 'form-grid' },
+        A.field('Name', A.input('acc_name', '', { autocomplete: 'name' })),
+        A.field('Telefon', A.input('acc_phone', '', { type: 'tel', autocomplete: 'tel' }), 'Bekommt nur der Betrieb, den du beauftragst.')),
+      el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'acc_terms' }), el('span', {}, 'Ich habe die ', el('a', { href: '#/rechtliches/vermittlungsbedingungen', target: '_blank' }, 'Vermittlungsbedingungen'), ' und die ', el('a', { href: '#/rechtliches/datenschutz', target: '_blank' }, 'Datenschutzinformationen'), ' gelesen.')));
+    const accountBox = guest ? el('div', { class: 'stack' },
+      A.radios('acc_mode', { neu: 'Neu bei MHL', login: 'Ich habe schon ein Konto' }, 'neu', 'Damit du Angebote bekommst', { neu: 'Kostenloses Konto beim Absenden', login: 'Mit E-Mail und Passwort anmelden' }),
+      el('div', { class: 'form-grid' },
+        A.field('E-Mail', A.input('acc_email', '', { type: 'email', autocomplete: 'email' })),
+        A.field('Passwort', A.input('acc_password', '', { type: 'password', autocomplete: 'current-password' }), 'Neues Konto: mindestens 10 Zeichen')),
+      newBox) : null;
+
     form.append(
       sec(1, el('h2', {}, 'Wo wohnst du und was brauchst du?'),
         el('div', { class: 'form-grid' },
           A.field('Postleitzahl', A.input('plz', d.plz, { inputmode: 'numeric', maxlength: 5, autocomplete: 'postal-code' })),
           A.field('Ort', A.input('city', d.city, { autocomplete: 'address-level2' }))),
         el('p', { class: 'small muted' }, 'Betriebe sehen nur den ungefähren Standort (PLZ-Bereich und Ort).'),
-        A.radios('area', m.areas, d.area, 'Bereich', { mobil: 'Der Dienstleister kommt zu dir', halle: 'Du bringst dein Fahrzeug zum Betrieb', lack: 'Kratzer, Abplatzer, Parkschaden …' }),
+        A.radios('area', areas, d.area, 'Bereich', { mobil: 'Der Dienstleister kommt zu dir', halle: 'Du bringst dein Fahrzeug zum Betrieb', lack: 'Kratzer, Abplatzer, Parkschaden …' }),
         serviceBox),
       sec(2, el('h2', {}, 'Wo soll gearbeitet werden?'),
-        A.radios('location_pref', m.locations, d.location_pref, 'Ausführungsort', { mobil: 'Bei mir oder an einem vereinbarten Ort', betrieb: 'Ich bringe das Fahrzeug hin', beides: 'Betriebe dürfen vorschlagen' }),
+        A.radios('location_pref', locations, d.location_pref, 'Ausführungsort', { mobil: 'Bei mir oder an einem vereinbarten Ort', betrieb: 'Ich bringe das Fahrzeug hin', beides: 'Betriebe dürfen vorschlagen' }),
         paintBox, mobileBox),
       sec(3, el('h2', {}, 'Dein Fahrzeug'), vehChoice, newVeh,
         A.radios('customer_type', { privat: 'Privatfahrzeug', flotte: 'Firmenflotte' }, d.customer_type || 'privat', 'Privat oder Firma?'),
@@ -109,14 +129,15 @@
       sec(5, el('h2', {}, 'Verdeckte Angaben'),
         A.alert('info', el('b', {}, 'Nicht öffentlich. '), 'Diese Angaben sieht nur der Betrieb, den du verbindlich beauftragst – und erst nach der Beauftragung. Alle anderen sehen nur PLZ-Bereich, Ort, Leistung, Fahrzeug und Budget.'),
         A.field('Straße und Hausnummer', A.input('address_private', d.address_private, { autocomplete: 'street-address' }), 'Bei Arbeiten im Betrieb deine Rechnungs- bzw. Kontaktanschrift.'),
-        el('div', { class: 'form-grid' },
+        target && !existing ? A.checkbox('target_open', `Auch andere passende Betriebe dürfen mir ein Angebot machen (sonst sieht nur ${target.name} die Anfrage)`, false) : null,
+        guest ? accountBox : el('div', { class: 'form-grid' },
           A.field('Name', A.input('profile_name', profile.name, { autocomplete: 'name' })),
           A.field('Telefon', A.input('profile_phone', profile.phone, { type: 'tel', autocomplete: 'tel' }), 'Empfohlen, damit der Betrieb Termine abstimmen kann.')),
-        el('p', { class: 'small muted' }, `E-Mail: ${profile.email} (aus deinem Konto)`)),
+        guest ? null : el('p', { class: 'small muted' }, `E-Mail: ${profile.email} (aus deinem Konto)`)),
     );
 
     const msg = el('div');
-    const progress = el('div', { class: 'progress six', role: 'progressbar', 'aria-valuemin': 1, 'aria-valuemax': 6 });
+    const progress = el('div', { class: 'progress', role: 'progressbar', 'aria-valuemin': 1, 'aria-valuemax': 5 });
     const stepLabel = el('p', { class: 'small muted' });
     const back = el('button', { type: 'button', class: 'btn ghost' }, 'Zurück');
     const next = el('button', { type: 'button', class: 'btn primary' }, 'Weiter');
@@ -129,11 +150,12 @@
       fleetBox.hidden = f.customer_type !== 'flotte';
       newVeh.hidden = vehicles.length > 0 && f.vehicle_id !== '';
       for (const s of form.querySelectorAll('[data-step]')) s.hidden = Number(s.dataset.step) !== step;
-      progress.replaceChildren(...STEPS.map((_, i) => el('span', { class: i <= step ? 'on' : '' })));
-      progress.setAttribute('aria-valuenow', step + 1);
-      stepLabel.textContent = `Schritt ${step + 1} von 6 · ${STEPS[step]}`;
+      progress.replaceChildren(...STEPS.map((_, i) => el('span', { class: i < step ? 'on' : '' })));
+      progress.setAttribute('aria-valuenow', step);
+      stepLabel.textContent = `Schritt ${step} von 5 · ${STEPS[step - 1]}`;
+      if (guest) newBox.hidden = f.acc_mode === 'login';
       back.hidden = step === 1; next.hidden = step === 5; submit.hidden = step !== 5;
-      if (!existing) { const x = { ...f }; delete x.address_private; delete x.profile_name; delete x.profile_phone; saveDraft(x); }
+      if (!existing) { const x = { ...f }; delete x.address_private; delete x.profile_name; delete x.profile_phone; for (const k of Object.keys(x)) if (k.startsWith('acc_')) delete x[k]; saveDraft(x); }
     };
     const checkStep = () => {
       const f = A.formData(form);
@@ -155,7 +177,7 @@
     form.addEventListener('change', (e) => {
       if (e.target.name === 'area') {
         renderServices();
-        const lp = { mobil: 'mobil', halle: 'betrieb', lack: 'beides' }[e.target.value];
+        const lp = defaultLoc(e.target.value);
         const r = form.querySelector(`input[name=location_pref][value=${lp}]`); if (r) r.checked = true;
       }
       if (e.target.name === 'services') renderPhotos();
@@ -169,12 +191,26 @@
       ev.preventDefault();
       const f = A.formData(form);
       if (!f.address_private || f.address_private.trim().length < 4) { msg.replaceChildren(A.alert('err', 'Bitte Straße und Hausnummer angeben. Sie bleiben verdeckt.')); return; }
+      if (guest && !A.me) {
+        const need = [['acc_email', 'Bitte deine E-Mail angeben'], ['acc_password', 'Bitte ein Passwort angeben'], ...(f.acc_mode === 'login' ? [] : [['acc_name', 'Bitte deinen Namen angeben'], ['acc_phone', 'Bitte deine Telefonnummer angeben'], ['acc_terms', 'Bitte bestätige die Vermittlungsbedingungen und die Datenschutzinformationen']])].find(([k]) => !f[k]);
+        if (need) { msg.replaceChildren(A.alert('err', need[1])); return; }
+      }
       submit.disabled = true; msg.replaceChildren(A.loading());
       try {
-        if (f.profile_name !== profile.name || f.profile_phone !== profile.phone) await A.api('PUT', '/api/my/profile', { name: f.profile_name, phone: f.profile_phone });
+        if (guest && !A.me) {
+          if (f.acc_mode === 'login') {
+            await A.post('/api/auth/login', { email: f.acc_email, password: f.acc_password });
+            const { user } = await A.get('/api/me');
+            if (user && !user.role_chosen) await A.post('/api/auth/choose-role', { role: 'kunde' });
+            else if (user && user.role !== 'kunde') { await A.post('/api/auth/logout'); throw new Error('Das ist kein Kundenkonto. Bitte nimm ein anderes Konto oder leg mit einer anderen E-Mail ein neues an.'); }
+          } else await A.post('/api/auth/register', { role: 'kunde', name: f.acc_name, phone: f.acc_phone, email: f.acc_email, password: f.acc_password, accept_terms: f.acc_terms, ref: A.refCode() });
+          await A.loadMe(); // ab hier angemeldet: Ein zweiter Versuch legt kein weiteres Konto an
+        }
+        for (const k of Object.keys(f)) if (k.startsWith('acc_')) delete f[k];
+        if (!guest && (f.profile_name !== profile.name || f.profile_phone !== profile.phone)) await A.api('PUT', '/api/my/profile', { name: f.profile_name, phone: f.profile_phone });
         let id;
         if (existing) { await A.api('PUT', '/api/requests/' + existing.id, f); id = existing.id; }
-        else id = (await A.post('/api/requests', f)).id;
+        else id = (await A.post('/api/requests', { ...f, target_company_id: target ? target.id : undefined })).id;
         const problems = [];
         for (const label of ['allgemein', 'detail', 'uebersicht']) {
           const inp = form.querySelector(`input[name=photo_${label}]`);
@@ -185,19 +221,20 @@
         }
         clearDraft(); await A.loadMe();
         A.go('#/anfrage/' + id + (problems.length ? '?fotofehler=' + encodeURIComponent(problems.join(' · ')) : ''));
-        A.toast(existing ? 'Anfrage gespeichert' : 'Deine Anfrage ist online');
+        A.toast(existing ? 'Anfrage gespeichert' : target ? `Deine Anfrage ist bei ${target.name}` : 'Deine Anfrage ist online');
       } catch (e) { msg.replaceChildren(A.alert('err', e.message)); submit.disabled = false; }
     });
 
     renderServices(); renderPhotos(); sync();
-    return A.page(el('div', { class: 'narrow stack' }, el('h1', {}, existing ? 'Anfrage bearbeiten' : 'Kostenlos Auftrag einstellen'), stepLabel, progress, form,
+    return A.page(el('div', { class: 'narrow stack' }, el('h1', {}, existing ? 'Anfrage bearbeiten' : target ? 'Anfrage an ' + target.name : 'Kostenlos Auftrag einstellen'),
+      target && !existing ? A.alert('info', 'Deine Anfrage geht direkt an ', el('b', {}, target.name), '. ', el('a', { href: '#/anfrage/neu' }, 'Lieber an alle passenden Betriebe')) : null,
+      stepLabel, progress, form,
       msg, el('div', { class: 'row between' }, back, next, submit)));
   }
 
   // ---------- Start nach der Anmeldung: Profi in der Nähe finden ----------
   A.route('/start', async (_, q) => {
-    if (!A.me) { A.go('#/konto'); return el('div'); }
-    if (A.me.role !== 'kunde') { A.go(A.homeFor()); return el('div'); }
+    if (A.me && A.me.role !== 'kunde') { A.go(A.homeFor()); return el('div'); }
     const m = A.meta;
     const bereich = { mobil: 'mobil', halle: 'halle', lack: 'lack' }[q.get('bereich')] || 'mobil';
     const rq = parseInt(q.get('radius'), 10);
@@ -236,13 +273,13 @@
       const newReq = '#/anfrage/neu?' + new URLSearchParams({ bereich, plz });
       const card = (c, i) => A.profileCard(c, { distance_km: c.distance_km, best: i === 0, actions: [
         el('a', { class: 'btn ghost sm', href: '#/firma/' + c.id }, 'Portfolio ansehen'),
-        el('a', { class: 'btn primary sm', href: newReq }, 'Anfrage stellen')] });
+        el('a', { class: 'btn primary sm', href: newReq + '&betrieb=' + c.id }, 'Anfrage stellen')] });
       results = el('section', { class: 'stack' },
         el('h2', {}, r.total === 1 ? '1 passender Betrieb' : r.total + ' passende Betriebe'),
         el('p', { class: 'small muted' }, `${m.areas[bereich]} · ${r.notices.length ? 'PLZ-Region ' + plz.slice(0, 2) : 'bis ' + radius + ' km um ' + plz + (r.origin.city ? ' ' + r.origin.city : '')}`),
         ...r.notices.map((n) => A.alert('info', n)),
         r.companies.length
-          ? r.companies.map(card)
+          ? [...r.companies.map(card), el('p', {}, 'Lieber mehrere Angebote vergleichen? ', el('a', { href: newReq }, 'Anfrage an alle passenden Betriebe senden'))]
           : el('div', { class: 'card stack' },
             el('p', {}, 'In deiner Nähe haben wir noch keinen passenden Betrieb. Stell trotzdem eine Anfrage, dann sehen sie alle Betriebe in deiner Region.'),
             el('div', { class: 'row' },
@@ -261,7 +298,7 @@
     const r = await A.get('/api/requests/' + encodeURIComponent(id));
     if (!r.editable) return A.page(A.alert('warn', 'Diese Anfrage kann nicht mehr bearbeitet werden, weil der Auftrag bereits vergeben oder die Anfrage geschlossen ist.'));
     const x = r.request;
-    return wizard({ ...x, id: x.id, plz: x.plz, address_private: x.address_private, vehicle_id: x.vehicle_id }, q);
+    return wizard({ ...x, id: x.id, target: x.target, plz: x.plz, address_private: x.address_private, vehicle_id: x.vehicle_id }, q);
   });
 
   // ---------- Meine Anfragen ----------
@@ -299,6 +336,8 @@
     if (A.me.role === 'betrieb') { A.go('#/job/' + id); return el('div'); }
     const r = data.request;
     const open = data.offers.filter((o) => o.status === 'offen');
+    const onlyOne = data.editable && r.target && !r.target.open;
+    const openForAll = async () => { try { await A.post(`/api/requests/${r.id}/open`); A.toast('Jetzt können auch andere Betriebe anbieten'); A.render(); } catch (e) { A.toast(e.message); } };
     const photoMsg = el('div');
     const photoInput = el('input', { type: 'file', accept: 'image/jpeg,image/png', multiple: true });
     const upload = async () => {
@@ -356,8 +395,10 @@
         el('div', { class: 'main stack' },
           el('h2', {}, data.offers.length ? `Angebote (${open.length} offen)` : 'Angebote'),
           data.order_id ? A.alert('ok', 'Du hast einen Betrieb beauftragt. ', el('a', { href: '#/auftrag/' + data.order_id }, 'Zum Auftrag')) : null,
+          onlyOne ? el('div', { class: 'card stack' }, el('p', {}, 'Diese Anfrage sieht nur ', el('b', {}, r.target.name), '.'), el('div', {}, el('button', { class: 'btn ghost sm', onclick: openForAll }, 'Für alle passenden Betriebe öffnen'))) : null,
           open.length > 1 ? A.alert('info', 'Sortiert nach Endpreis. Vergleiche auch Leistungsumfang, Termin und Betrieb – der günstigste Preis ist nicht immer das passende Angebot.') : null,
-          data.offers.length ? data.offers.map(offerCard) : el('div', { class: 'card empty' }, el('h3', {}, 'Noch keine Angebote'), el('p', { class: 'muted' }, 'Passende Betriebe sehen deine Anfrage jetzt in der Auftragsübersicht. Neue Angebote erscheinen hier. (Eine Benachrichtigung per E-Mail ist noch nicht aktiv – bitte schau gelegentlich vorbei.)'))),
+          data.offers.length ? data.offers.map(offerCard) : el('div', { class: 'card empty' }, el('h3', {}, 'Noch keine Angebote'), el('p', { class: 'muted' }, (onlyOne ? `${r.target.name} hat deine Anfrage bekommen. Das Angebot erscheint hier.` : 'Passende Betriebe sehen deine Anfrage jetzt in der Auftragsübersicht. Neue Angebote erscheinen hier.')
+            + (A.meta.mailEnabled ? ' Wir schicken dir eine E-Mail, sobald eins da ist.' : ' Bitte schau gelegentlich vorbei, E-Mails verschicken wir noch nicht.')))),
         el('aside', { class: 'card stack' },
           el('h3', {}, 'Deine Anfrage'), A.requestFacts(r), A.requestDetails(r),
           r.address_private ? el('p', { class: 'small muted' }, 'Genaue Anschrift (nur für den beauftragten Betrieb): ', r.address_private) : null,

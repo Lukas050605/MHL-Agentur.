@@ -35,7 +35,7 @@
     if (A.me) { A.go(homeFor()); return el('div'); }
     document.body.classList.add('fullscreen');
     const leave = () => document.body.classList.remove('fullscreen');
-    const card = (n, rolle, img, alt, title, text, cta) => el('a', { class: 'weg-card d' + n, href: '#/konto?tab=registrieren&rolle=' + rolle, onclick: leave },
+    const card = (n, rolle, img, alt, title, text, cta) => el('a', { class: 'weg-card d' + n, href: rolle === 'kunde' ? '#/start' : '#/konto?tab=registrieren&rolle=' + rolle, onclick: leave },
       el('span', { class: 'weg-img' }, el('img', { src: img, alt, width: 738, height: 355, decoding: 'async' })),
       el('span', { class: 'weg-body' },
         el('span', { class: 'weg-title' }, title),
@@ -72,7 +72,7 @@
         A.field('E-Mail', A.input('email', '', { type: 'email', autocomplete: 'email', required: true })),
         A.field('Passwort', A.input('password', '', { type: 'password', autocomplete: 'current-password', required: true })),
         msg, el('button', { class: 'btn primary', type: 'submit' }, 'Anmelden'),
-        el('p', { class: 'small muted' }, 'Passwort vergessen? Die automatische Zurücksetzung per E-Mail ist noch nicht aktiv. Bitte wende dich an die Agentur.'));
+        el('p', { class: 'small' }, el('a', { href: '#/passwort-vergessen' }, 'Passwort vergessen?')));
       form.addEventListener('submit', async (ev) => {
         ev.preventDefault();
         try { await A.post('/api/auth/login', A.formData(form)); await A.loadMe(); A.go(A.me.role_chosen && next ? next : homeFor()); }
@@ -163,6 +163,36 @@
       refBox,
       el('p', { class: 'muted' }, 'MHL-Agentur. – kostenlos für Kunden, keine Provision für Betriebe.'),
       el('div', { class: 'card pad-lg stack' }, tabs, form)));
+  });
+  // ---------- Passwort vergessen: Link anfordern, dann neues Passwort setzen ----------
+  A.route('/passwort-vergessen', () => {
+    const msg = el('div');
+    const form = el('form', { class: 'card pad-lg stack', novalidate: true },
+      A.field('E-Mail', A.input('email', '', { type: 'email', autocomplete: 'email' })), msg,
+      el('button', { class: 'btn primary', type: 'submit' }, 'Link anfordern'));
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      try {
+        const r = await A.post('/api/auth/forgot', A.formData(form));
+        msg.replaceChildren(A.alert('ok', A.meta.mailEnabled ? 'Wenn es ein Konto mit dieser E-Mail gibt, bekommst du gleich einen Link. Er gilt 60 Minuten. Schau auch im Spam-Ordner nach.' : 'Testversion: Hier werden keine E-Mails verschickt. ',
+          r.demo_link ? el('a', { href: r.demo_link }, 'Neues Passwort festlegen') : A.meta.mailEnabled ? null : 'Wenn es ein Konto mit dieser E-Mail gibt, erscheint hier der Link.'));
+      } catch (e) { msg.replaceChildren(A.alert('err', e.message)); }
+    });
+    return A.page(el('div', { class: 'narrow stack' }, el('h1', {}, 'Passwort vergessen'),
+      A.meta.resetEnabled ? [el('p', { class: 'muted' }, 'Gib deine E-Mail ein. Du bekommst einen Link, mit dem du ein neues Passwort festlegst.'), form] : A.alert('info', 'Das Zurücksetzen per E-Mail ist noch nicht aktiv. Bitte wende dich an die Agentur.'),
+      el('p', {}, el('a', { href: '#/konto?tab=anmelden' }, 'Zurück zur Anmeldung'))));
+  });
+  A.route('/passwort-neu', (_, q) => {
+    const msg = el('div');
+    const form = el('form', { class: 'card pad-lg stack', novalidate: true },
+      A.field('Neues Passwort', A.input('password', '', { type: 'password', autocomplete: 'new-password' }), 'Mindestens 10 Zeichen'), msg,
+      el('button', { class: 'btn primary', type: 'submit' }, 'Passwort speichern'));
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      try { await A.post('/api/auth/reset', { token: q.get('token') || '', password: A.formData(form).password }); await A.loadMe(); A.toast('Passwort geändert. Melde dich jetzt damit an.'); A.go('#/konto?tab=anmelden'); }
+      catch (e) { msg.replaceChildren(A.alert('err', e.message)); }
+    });
+    return A.page(el('div', { class: 'narrow stack' }, el('h1', {}, 'Neues Passwort'), form, el('p', {}, el('a', { href: '#/passwort-vergessen' }, 'Neuen Link anfordern'))));
   });
   A.route('/anmelden', (_, q) => { A.go('#/konto?tab=anmelden' + (q.get('next') ? '&next=' + encodeURIComponent(q.get('next')) : '')); return el('div'); });
   A.route('/registrieren', (_, q) => { A.go('#/konto?tab=registrieren' + (q.get('next') ? '&next=' + encodeURIComponent(q.get('next')) : '')); return el('div'); });
@@ -327,6 +357,7 @@
       own ? A.alert('info', 'So sehen Kunden dein Portfolio. ', el('a', { href: '#/auftritt?seite=portfolio' }, 'Portfolio bearbeiten')) : null,
       el('h1', { class: 'sr' }, c.name),
       A.profileCard(c),
+      (!A.me || A.me.role === 'kunde') && c.services.length ? el('div', {}, el('a', { class: 'btn primary', href: '#/anfrage/neu?betrieb=' + c.id }, 'Diesen Betrieb anfragen')) : null,
       c.description ? el('div', { class: 'card' }, el('h2', {}, 'Über ' + c.name), el('p', { class: 'pre' }, c.description)) : null,
       el('div', { class: 'card stack' }, el('h2', {}, 'Leistungen & Einsatzgebiet'), A.serviceDetailList(c),
         el('p', { class: 'small muted' }, [c.mobile ? `Mobil im Umkreis von ${c.mobile_radius_km || '?'} km um ${c.city} (PLZ ${c.plz_area})` : null, c.workshop ? 'Arbeiten in der eigenen Halle/Werkstatt' : null].filter(Boolean).join(' · '))),
@@ -359,17 +390,20 @@
       el('p', {}, 'Inhaber/in bzw. vertretungsberechtigte Person: ', M('vollständiger Name')), el('p', {}, 'Rechtsform: ', M('z. B. Einzelunternehmen, GmbH')),
       el('p', {}, 'Anschrift: ', M('ladungsfähige Anschrift')), el('p', {}, 'E-Mail: ', M('E-Mail-Adresse'), ' · Telefon: ', M('Telefonnummer')),
       el('p', {}, 'Umsatzsteuer-ID gemäß § 27a UStG: ', M('USt-IdNr., falls vorhanden')), el('p', {}, 'Handelsregister: ', M('Registergericht und Nummer, falls eingetragen')),
+      el('h2', {}, 'Datenquellen'), el('p', {}, 'Postleitzahlen und Koordinaten: ', el('a', { href: 'https://www.geonames.org/', target: '_blank', rel: 'noopener' }, 'GeoNames'), ', Lizenz ', el('a', { href: 'https://creativecommons.org/licenses/by/4.0/', target: '_blank', rel: 'noopener' }, 'CC BY 4.0'), ', je Postleitzahl gemittelt.'),
       el('h2', {}, 'Verbraucherstreitbeilegung'), el('p', {}, 'Wir sind nicht bereit und nicht verpflichtet, an Streitbeilegungsverfahren vor einer Verbraucherschlichtungsstelle teilzunehmen. ', M('prüfen, ob diese Aussage zutrifft'))],
     datenschutz: () => [el('h1', {}, 'Datenschutzinformationen'), draft(),
       el('h2', {}, '1. Verantwortlicher'), el('p', {}, M('Name und Anschrift des Verantwortlichen, Kontakt')),
       el('h2', {}, '2. Welche Daten wir verarbeiten'),
       el('p', {}, 'Konto: Name, E-Mail, Passwort (nur als Hash gespeichert), optional Telefon. Anfragen: Fahrzeug, Leistung, PLZ/Ort, optionale genaue Anschrift, Beschreibung, optionale Fotos. Betriebe: Firmendaten, Kontaktdaten, Leistungen, Nachweise. Aufträge: Angebote, Status, Bestätigungen, Provisionsdaten.'),
+      el('p', {}, 'E-Mails: Bei einem neuen Angebot und beim Zurücksetzen des Passworts schicken wir eine Nachricht an die hinterlegte Adresse. ', M('E-Mail-Dienstleister und Auftragsverarbeitungsvertrag')),
       el('h2', {}, '3. Zwecke und Rechtsgrundlagen'),
       el('p', {}, 'Vermittlung und Durchführung des Nutzungsvertrags (Art. 6 Abs. 1 lit. b DSGVO); gesetzliche Aufbewahrungspflichten für Abrechnungsdaten (Art. 6 Abs. 1 lit. c DSGVO); Missbrauchsabwehr und Sicherheit (Art. 6 Abs. 1 lit. f DSGVO).'),
       el('h2', {}, '4. Weitergabe'),
       el('p', {}, 'In der öffentlichen Auftragsübersicht erscheinen keine Namen, E-Mail-Adressen, Telefonnummern oder genauen Anschriften, sondern nur ein ungefährer Standort (PLZ-Bereich und Ort). Kontaktdaten erhalten ausschließlich die Beteiligten eines verbindlich vergebenen Auftrags, und zwar nur zu dessen Durchführung. Fotos sind nur für angemeldete Betriebe sichtbar; Metadaten wie GPS-Koordinaten werden beim Hochladen entfernt.'),
       el('h2', {}, '5. Hosting und Auftragsverarbeiter'), el('p', {}, M('Hosting-Anbieter, Serverstandort, Auftragsverarbeitungsvertrag')),
       el('h2', {}, '6. Speicherdauer'), el('p', {}, M('Löschfristen festlegen, z. B. Anfragen ohne Auftrag nach X Monaten; Abrechnungsdaten 8 bzw. 10 Jahre gemäß HGB/AO')),
+      el('p', {}, 'Dein Konto kannst du selbst löschen. Dabei entfernen wir deinen Namen, deine Kontaktdaten, Anschriften, Fahrzeuge und offene Anfragen. Abgeschlossene Aufträge bleiben ohne diese Kundendaten erhalten, samt Fotos, Nachrichten und Bewertungen.'),
       el('h2', {}, '7. Cookies'), el('p', {}, 'Wir verwenden ausschließlich ein technisch notwendiges Sitzungs-Cookie für die Anmeldung. Keine Analyse- oder Werbe-Cookies, keine externen Schriftarten.'),
       el('h2', {}, '8. Deine Rechte'), el('p', {}, 'Auskunft, Berichtigung, Löschung, Einschränkung, Datenübertragbarkeit, Widerspruch sowie Beschwerde bei einer Aufsichtsbehörde. ', M('zuständige Aufsichtsbehörde'))],
     vermittlungsbedingungen: () => [el('h1', {}, 'Vermittlungsbedingungen'), draft(),

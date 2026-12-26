@@ -135,7 +135,7 @@ window.DEMO = {
     if (dbBytes) globalThis.__DEMO_DB_BYTES = dbBytes;
     globalThis.__DEMO_FILES = new Map((files || []).map(([k, v]) => [k, Buffer.from(v)]));
     const { createApp } = require('../src/server.js');
-    app = createApp({ dataDir: '/data', authLimit: 1000 });
+    app = createApp({ dataDir: '/data', authLimit: 1000, seedGeo: true, showResetLink: true });
   } catch (e) {
     console.error(e);
     status.textContent = 'Die Demo konnte nicht starten: ' + (e.message || e) + ' – bitte Seite neu laden oder einen aktuellen Browser verwenden.';

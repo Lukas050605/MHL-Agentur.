@@ -17,7 +17,7 @@ const ACCOUNTS = {
 };
 
 (async () => {
-  const app = createApp({ dataDir, authLimit: 1000 });
+  const app = createApp({ dataDir, authLimit: 1000, seedGeo: true });
   const db = app.locals.db;
   if (db.prepare('SELECT COUNT(*) AS n FROM users').get().n > 0) { console.log('Datenbank enthält schon Konten – keine Demo-Daten angelegt.'); printAccounts(); process.exit(0); }
   const server = await new Promise((r) => { const s = app.listen(0, () => r(s)); });

@@ -173,17 +173,17 @@ window.App = (() => {
     const iconLink = (href, text, ic) => { const a = link(href, text); const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('width', '18'); s.setAttribute('height', '18'); s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', '2'); s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = NAV_ICONS[ic]; a.prepend(s); a.classList.add('has-icon'); return a; }; // eigene Konstanten
     const items = [];
     const role = A.me && A.me.role;
-    if (!role) items.push(link('#/so-funktionierts', 'So funktioniert’s'), link('#/b2b', 'Für Firmen'), link('#/abos', 'Abos'), link('#/auftraege', 'Aufträge finden'), link('#/konto?tab=anmelden', 'Anmelden'), link('#/konto', 'Registrieren'));
+    if (!role) items.push(link('#/start', 'Profi finden'), link('#/so-funktionierts', 'So funktioniert’s'), link('#/b2b', 'Für Firmen'), link('#/abos', 'Abos'), link('#/auftraege', 'Aufträge finden'), link('#/konto?tab=anmelden', 'Anmelden'), link('#/konto', 'Registrieren'));
     if (A.me && !A.me.role_chosen) items.length = 0;
     if (role === 'kunde') items.push(link('#/start', 'Profi finden'), link('#/b2b', 'Für Firmen'), link('#/anfrage/neu', 'Neue Anfrage'), link('#/meine-anfragen', 'Meine Anfragen'), link('#/meine-auftraege', 'Meine Aufträge'), link('#/mein-profil', 'Mein Profil'));
     const teamRole = (A.me && A.me.team_role) || 'inhaber';
     if (role === 'betrieb' && teamRole === 'mitarbeiter') {
-      items.push(iconLink('#/meine-auftraege', 'Meine Autos', 'doc'), iconLink('#/kalender', 'Kalender', 'home'),
+      items.push(iconLink('#/meine-auftraege', 'Meine Autos', 'doc'), iconLink('#/kalender', 'Kalender', 'home'), link('#/konto-sicherheit', 'Passwort & Konto'),
         el('button', { class: 'link', onclick: async () => { await A.post('/api/auth/logout'); await A.loadMe(); A.go('#/'); } }, 'Abmelden'));
     } else if (role === 'betrieb') {
       // „Arbeit“: Angebote, Aufträge und Team auf einen Klick
       const work = [['#/gemerkt', 'Gemerkt'], ['#/meine-angebote', 'Meine Angebote'], ['#/meine-auftraege', 'Meine Aufträge'], ['#/mitarbeiter', 'Mitarbeiter']];
-      const more = [['#/office', 'Office-Übersicht'], ...(teamRole === 'inhaber' ? [['#/team', 'Team & Zugänge']] : []), ...(['buero', 'teamleiter'].includes(teamRole) ? [] : [['#/abos', 'Abos']]), ...(['buero', 'teamleiter'].includes(teamRole) ? [] : [['#/leistungen', 'Meine Leistungen'], ['#/profil', 'Stammdaten']])];
+      const more = [['#/office', 'Office-Übersicht'], ...(teamRole === 'inhaber' ? [['#/team', 'Team & Zugänge']] : []), ...(['buero', 'teamleiter'].includes(teamRole) ? [] : [['#/abos', 'Abos']]), ...(['buero', 'teamleiter'].includes(teamRole) ? [] : [['#/leistungen', 'Meine Leistungen'], ['#/profil', 'Stammdaten']]), ['#/konto-sicherheit', 'Passwort & Konto']];
       const inMore = more.some(([h]) => ('#' + path).startsWith(h));
       const inWork = work.some(([h]) => ('#' + path).startsWith(h));
       items.push(iconLink('#/kalender', 'Übersicht', 'home'), iconLink('#/auftraege', 'Aufträge', 'doc'),
@@ -194,8 +194,8 @@ window.App = (() => {
           el('div', { class: 'nav-more-menu' }, more.map(([h, t]) => link(h, t)),
             el('button', { class: 'link', onclick: async () => { await A.post('/api/auth/logout'); await A.loadMe(); A.go('#/'); } }, 'Abmelden'))));
     }
-    if (role === 'partner') items.push(link('#/partnerbereich', 'Partnerbereich'), link('#/valu', 'Valu-Abo'), link('#/partner', 'So funktioniert’s'));
-    if (role === 'admin') items.push(link('#/verwaltung', 'Verwaltung'), link('#/auftraege', 'Auftragsübersicht'));
+    if (role === 'partner') items.push(link('#/partnerbereich', 'Partnerbereich'), link('#/valu', 'Valu-Abo'), link('#/partner', 'So funktioniert’s'), link('#/konto-sicherheit', 'Passwort & Konto'));
+    if (role === 'admin') items.push(link('#/verwaltung', 'Verwaltung'), link('#/auftraege', 'Auftragsübersicht'), link('#/konto-sicherheit', 'Passwort & Konto'));
     if (role && role !== 'betrieb') items.push(el('button', { class: 'link', onclick: async () => { await A.post('/api/auth/logout'); await A.loadMe(); A.go('#/'); } }, 'Abmelden'));
     nav.replaceChildren(...items);
     document.body.classList.toggle('logged-in', !!role);

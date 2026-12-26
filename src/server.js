@@ -56,9 +56,11 @@ function haversineKm(a, b) {
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 
-function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
+// mailer: { baseUrl, send({ to, subject, text }) } oder null. showResetLink: nur für die Browser-Testversion, dort gibt es keine Mails.
+function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = null, seedGeo = false, showResetLink = false } = {}) {
   dataDir = dataDir || path.join(__dirname, '..', 'data');
   const db = openDb(dataDir);
+  if (seedGeo) require('./geo-seed')(db);
   const uploadDir = path.join(dataDir, 'uploads');
   const app = express();
   app.disable('x-powered-by');
@@ -173,8 +175,18 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
   };
 
   // ================= Benachrichtigungen =================
+  // E-Mail im Hintergrund: Ein Fehler beim Versand darf nie die eigentliche Aktion verhindern
+  const sendMail = (to, subject, text) => {
+    if (!mailer) return;
+    Promise.resolve().then(() => mailer.send({ to, subject, text })).catch((e) => console.error('E-Mail konnte nicht gesendet werden:', e.code || e.message));
+  };
+  const MAIL_KINDS = new Set(['neues_angebot']); // diese Meldungen gehen zusätzlich per E-Mail raus
   const notify = (userId, kind, title, body = '', link = '', fanOut = true) => {
     if (!userId) return;
+    if (mailer && MAIL_KINDS.has(kind)) {
+      const u = db.prepare('SELECT email, name FROM users WHERE id = ? AND locked = 0').get(userId);
+      if (u) sendMail(u.email, title + ' – MHL Agentur', `Hallo ${u.name},\n\n${body}\n\nHier kannst du es ansehen und vergleichen:\n${mailer.baseUrl}/${link}\n\nViele Grüße\nMHL Agentur`);
+    }
     const ins = db.prepare('INSERT INTO notifications (user_id, kind, title, body, link) VALUES (?,?,?,?,?)');
     ins.run(userId, kind, title.slice(0, 160), String(body).slice(0, 400), link);
     // Meldungen an den Inhaber eines Betriebs bekommen auch Verwalter und Büro (Abo-Meldungen nur der Inhaber)
@@ -206,12 +218,15 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
   }));
 
   // Neue Anfrage: passende Dienstleister per Glocke informieren (Leistung passt, mobil/Halle passt, im Umkreis falls Geodaten da sind)
+  // Gezielte Anfragen sieht nur der gewählte Betrieb, bis der Kunde sie für alle öffnet
+  const visibleTo = (r, companyId) => !r.target_company_id || !!r.target_open || r.target_company_id === companyId;
   const notifyMatchingProviders = (r) => {
     if (!r) return;
     let wanted = []; try { wanted = JSON.parse(r.services || '[]'); } catch { /* alt */ }
     if (!wanted.length && r.service) wanted = [r.service];
     const title = reqTitle(r);
     for (const c of db.prepare('SELECT id, user_id, services, mobile, workshop, mobile_radius_km, lat, lng FROM companies').all()) {
+      if (c.id === r.target_company_id) continue; // hat schon eine eigene Meldung bekommen
       let svc = []; try { svc = JSON.parse(c.services || '[]'); } catch { /* egal */ }
       if (!wanted.some((x) => svc.includes(x))) continue;
       const okLoc = r.location_pref === 'beides' || (r.location_pref === 'mobil' ? c.mobile : c.workshop);
@@ -295,6 +310,108 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     return { ok: true };
   }));
 
+  // ---------- Passwort vergessen / ändern, Konto löschen ----------
+  const hashToken = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
+  const RESET_MINUTES = 60;
+  app.post('/api/auth/forgot', h((req) => {
+    throttle('forgot:' + req.ip);
+    const email = emailOf((req.body || {}).email);
+    if (!mailer && !showResetLink) throw new HttpError(503, 'Das Zurücksetzen per E-Mail ist noch nicht aktiv. Bitte wende dich an die Agentur.');
+    throttle('forgot:' + email);
+    const u = db.prepare('SELECT id, name, email FROM users WHERE email = ? AND locked = 0').get(email);
+    let link = null;
+    if (u) {
+      const token = crypto.randomBytes(32).toString('base64url');
+      db.prepare('DELETE FROM password_resets WHERE user_id = ? OR expires_at < ?').run(u.id, Date.now());
+      db.prepare('INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES (?,?,?)').run(hashToken(token), u.id, Date.now() + RESET_MINUTES * 60000);
+      link = '#/passwort-neu?token=' + token;
+      if (mailer) sendMail(u.email, 'Neues Passwort für MHL Agentur', `Hallo ${u.name},\n\nüber diesen Link kannst du ein neues Passwort festlegen. Er gilt ${RESET_MINUTES} Minuten und nur einmal:\n${mailer.baseUrl}/${link}\n\nDu hast das nicht angefordert? Dann ignoriere diese E-Mail, dein Passwort bleibt gleich.\n\nViele Grüße\nMHL Agentur`);
+    }
+    // Immer dieselbe Antwort, damit niemand herausfinden kann, wer ein Konto hat
+    return { ok: true, ...(showResetLink && link ? { demo_link: link } : {}) };
+  }));
+  app.post('/api/auth/reset', h((req, res) => {
+    throttle('reset:' + req.ip);
+    const b = req.body || {};
+    const row = db.prepare('SELECT r.user_id, r.expires_at FROM password_resets r JOIN users u ON u.id = r.user_id WHERE r.token_hash = ? AND u.locked = 0').get(hashToken(b.token || ''));
+    if (!row || row.expires_at < Date.now()) throw bad('Dieser Link ist abgelaufen oder wurde schon benutzt. Bitte fordere einen neuen an.');
+    const password = str(b.password, 'Passwort', { min: 10, max: 200 });
+    db.tx(() => {
+      db.prepare('UPDATE users SET pw_hash = ? WHERE id = ?').run(auth.hashPassword(password), row.user_id);
+      db.prepare('DELETE FROM password_resets WHERE user_id = ?').run(row.user_id);
+      db.prepare('DELETE FROM sessions WHERE user_id = ?').run(row.user_id); // überall abmelden
+    });
+    audit(row.user_id, 'password_reset', 'user', row.user_id);
+    res.set('Set-Cookie', auth.cookieHeader('', secureCookies));
+    return { ok: true };
+  }));
+  const checkOwnPassword = (req) => {
+    throttle('pw:' + req.user.id);
+    if (!auth.verifyPassword(String((req.body || {}).current_password || ''), db.prepare('SELECT pw_hash FROM users WHERE id = ?').get(req.user.id).pw_hash)) throw forbidden('Das aktuelle Passwort ist falsch');
+  };
+  app.post('/api/auth/password', need(), h((req, res) => {
+    const password = str((req.body || {}).password, 'Neues Passwort', { min: 10, max: 200 });
+    checkOwnPassword(req);
+    db.tx(() => {
+      db.prepare('UPDATE users SET pw_hash = ? WHERE id = ?').run(auth.hashPassword(password), req.user.id);
+      db.prepare('DELETE FROM password_resets WHERE user_id = ?').run(req.user.id);
+      db.prepare('DELETE FROM sessions WHERE user_id = ?').run(req.user.id); // andere Geräte abmelden
+    });
+    audit(req.user.id, 'password_change', 'user', req.user.id);
+    res.set('Set-Cookie', auth.cookieHeader(auth.createSession(db, req.user.id), secureCookies));
+    return { ok: true };
+  }));
+
+  // Konto löschen: Zugang und persönliche Daten weg. Erledigte Aufträge bleiben ohne Kundendaten als Beleg erhalten.
+  app.post('/api/auth/delete-account', need(), h((req, res) => {
+    const u = req.user;
+    if (u.role === 'admin') throw forbidden('Verwaltungskonten können hier nicht gelöscht werden');
+    if (!truthy((req.body || {}).confirm)) throw bad('Bitte bestätige, dass du dein Konto endgültig löschen willst');
+    checkOwnPassword(req);
+    const c = db.prepare('SELECT * FROM companies WHERE user_id = ?').get(u.id); // nur der Inhaber, nicht Team-Zugänge
+    const running = db.prepare("SELECT COUNT(*) AS n FROM orders WHERE (customer_id = ? OR company_id = ?) AND status IN ('vergeben','in_bearbeitung','fertig_gemeldet','klaerung')").get(u.id, c ? c.id : 0).n;
+    if (running) throw new HttpError(409, `Du hast noch ${running === 1 ? 'einen laufenden Auftrag' : running + ' laufende Aufträge'}. Schließe erst alles ab oder storniere es, dann kannst du dein Konto löschen.`);
+    if (db.prepare("SELECT 1 FROM subscriptions WHERE user_id = ? AND status = 'aktiv'").get(u.id)) throw new HttpError(409, 'Dein MHL-Abo läuft noch. Bitte lass es zuerst von der Agentur beenden.');
+    if (c && db.prepare('SELECT 1 FROM company_members WHERE company_id = ?').get(c.id)) throw new HttpError(409, 'Entferne zuerst alle Team-Zugänge unter „Team & Zugänge“.');
+    const gone = [];
+    db.tx(() => {
+      // Kunde: offene Anfragen zurückziehen, Angaben und Fotos löschen
+      for (const r of db.prepare('SELECT * FROM requests WHERE customer_id = ?').all(u.id)) {
+        if (r.status === 'offen') {
+          for (const o of db.prepare("SELECT DISTINCT company_id FROM offers WHERE request_id = ? AND status = 'offen'").all(r.id)) notify(companyUserId(o.company_id), 'anfrage_zurueckgezogen', 'Anfrage zurückgezogen', `Der Kunde hat „${reqTitle(r)}“ zurückgezogen. Dein Angebot ist damit erledigt.`, '#/meine-angebote');
+          db.prepare("UPDATE offers SET status = 'abgelehnt' WHERE request_id = ? AND status = 'offen'").run(r.id);
+          db.prepare("UPDATE requests SET status = 'zurueckgezogen' WHERE id = ?").run(r.id);
+        }
+        db.prepare("UPDATE requests SET address_private = '' WHERE id = ?").run(r.id);
+        if (!orderOfRequest(r.id)) {
+          db.prepare("UPDATE requests SET description = '', plz = '', city = '', lat = NULL, lng = NULL WHERE id = ?").run(r.id);
+          gone.push(...db.prepare('SELECT id FROM files WHERE request_id = ?').all(r.id));
+        }
+      }
+      db.prepare('DELETE FROM vehicles WHERE user_id = ?').run(u.id);
+      if (c) {
+        const kept = !!db.prepare('SELECT 1 FROM orders WHERE company_id = ?').get(c.id);
+        for (const o of db.prepare("SELECT o.id, r.id AS rid, r.customer_id FROM offers o JOIN requests r ON r.id = o.request_id WHERE o.company_id = ? AND o.status = 'offen'").all(c.id)) {
+          db.prepare("UPDATE offers SET status = 'zurueckgezogen' WHERE id = ?").run(o.id);
+          notify(o.customer_id, 'angebot_zurueckgezogen', 'Angebot zurückgezogen', `${c.name} ist nicht mehr bei MHL. Das Angebot gilt nicht mehr.`, '#/anfrage/' + o.rid);
+        }
+        for (const r of db.prepare("SELECT id, customer_id FROM requests WHERE target_company_id = ? AND target_open = 0 AND status = 'offen'").all(c.id)) notify(r.customer_id, 'betrieb_weg', 'Betrieb nicht mehr verfügbar', `${c.name} ist nicht mehr bei MHL. Öffne deine Anfrage für andere Betriebe.`, '#/anfrage/' + r.id);
+        gone.push(...db.prepare('SELECT id FROM files WHERE company_id = ?').all(c.id));
+        for (const t of ['verifications', 'employees', 'calendar_entries', 'bookmarks', 'job_skips', 'team_invites']) db.prepare(`DELETE FROM ${t} WHERE company_id = ?`).run(c.id);
+        // Name und Anschrift bleiben nur, wenn es Aufträge gibt (Beleg für Kunden und Abrechnung)
+        if (!kept) db.prepare("UPDATE companies SET name = '', street = '', plz = '', city = '' WHERE id = ?").run(c.id);
+        db.prepare("UPDATE companies SET contact_person = '', email = '', phone = '', description = '', services = '[]', service_details = '{}', videos = '[]', workshop_address = '', self_insurance = '', self_trade = '', office_email = '', mobile = 0, workshop = 0, lat = NULL, lng = NULL WHERE id = ?").run(c.id);
+      }
+      for (const f of gone) db.prepare('DELETE FROM files WHERE id = ?').run(f.id);
+      for (const t of ['sessions', 'notifications', 'password_resets', 'company_members', 'abo_requests']) db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).run(u.id);
+      db.prepare("UPDATE users SET email = ?, pw_hash = 'geloescht', name = 'Gelöschtes Konto', phone = '', company_name = '', ref_code = NULL, locked = 1 WHERE id = ?").run(`geloescht-${u.id}@geloescht.invalid`, u.id);
+    });
+    for (const f of gone) { const p = filePath(uploadDir, f.id); if (p) fs.rmSync(p, { force: true }); }
+    audit(null, 'delete_account', 'user', u.id);
+    res.set('Set-Cookie', auth.cookieHeader('', secureCookies));
+    return { ok: true };
+  }));
+
   // Auswahl nach der Registrierung – genau einmal möglich, nie „admin“
   app.post('/api/auth/choose-role', need(), h((req) => {
     if (req.user.role_chosen) throw new HttpError(409, 'Die Auswahl wurde bereits getroffen. Änderungen nur über die Agentur.');
@@ -319,7 +436,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     requestStatus: C.REQUEST_STATUS, commissionStatus: C.COMMISSION_STATUS,
     providerTypes: C.PROVIDER_TYPES, strengths: C.STRENGTHS,
     commissionBp: commissionOn() ? Number(db.setting('commission_bp')) : 0, agencyVatBp: Number(db.setting('agency_vat_bp')), commissionEnabled: commissionOn(),
-    geoAvailable: geoAvailable(),
+    geoAvailable: geoAvailable(), mailEnabled: !!mailer, resetEnabled: !!mailer || showResetLink,
     demo: process.env.DEMO_MODE === '1',
   })));
 
@@ -383,17 +500,41 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
   }
   const REQ_COLS = ['area', 'service', 'services', 'location_pref', 'customer_type', 'vehicle_make', 'vehicle_model', 'vehicle_type', 'plz', 'city', 'address_private', 'lat', 'lng', 'timeframe', 'recurrence', 'fleet_count', 'description', 'budget_cents', 'damage_part', 'damage_type', 'damage_size', 'mobile_parking', 'mobile_power', 'mobile_water', 'vehicle_id'];
 
+  // Passt die Anfrage zum gewählten Betrieb? Sonst könnte er gar kein Angebot abgeben.
+  const checkTarget = (id, r) => {
+    const c = db.prepare('SELECT c.* FROM companies c JOIN users u ON u.id = c.user_id WHERE c.id = ? AND u.locked = 0').get(Number(id));
+    if (!c || !profileComplete(c)) throw bad('Dieser Betrieb ist gerade nicht verfügbar. Schick deine Anfrage bitte an alle passenden Betriebe.');
+    const offered = JSON.parse(c.services);
+    if (!JSON.parse(r.services).some((x) => offered.includes(x))) throw bad(`${c.name} bietet diese Leistung nicht an`);
+    if (r.location_pref === 'mobil' && !c.mobile) throw bad(`${c.name} arbeitet nur in der eigenen Halle`);
+    if (r.location_pref === 'betrieb' && !c.workshop) throw bad(`${c.name} arbeitet nur mobil`);
+    return c;
+  };
   app.post('/api/requests', need('kunde'), h((req) => {
     const r = readRequest(req.body || {}, req.user.id);
+    const target = (req.body || {}).target_company_id ? checkTarget(req.body.target_company_id, r) : null;
+    const targetOpen = target && truthy(req.body.target_open) ? 1 : 0;
     if (!r.vehicle_id && truthy((req.body || {}).save_vehicle)) {
       r.vehicle_id = Number(db.prepare('INSERT INTO vehicles (user_id, make, model, vehicle_type) VALUES (?,?,?,?)').run(req.user.id, r.vehicle_make, r.vehicle_model, r.vehicle_type).lastInsertRowid);
     }
-    const res = db.prepare(`INSERT INTO requests (customer_id, ${REQ_COLS.join(',')}) VALUES (?, ${REQ_COLS.map(() => '?').join(',')})`)
-      .run(req.user.id, ...REQ_COLS.map((k) => r[k]));
+    const res = db.prepare(`INSERT INTO requests (customer_id, target_company_id, target_open, ${REQ_COLS.join(',')}) VALUES (?, ?, ?, ${REQ_COLS.map(() => '?').join(',')})`)
+      .run(req.user.id, target ? target.id : null, targetOpen, ...REQ_COLS.map((k) => r[k]));
     const id = Number(res.lastInsertRowid);
     audit(req.user.id, 'create', 'request', id);
-    notifyMatchingProviders(getRequest(id));
+    const saved = getRequest(id);
+    if (target) notify(target.user_id, 'direkte_anfrage', 'Direkte Anfrage an dich', `${reqTitle(saved)} · ${saved.vehicle_make} ${saved.vehicle_model} · ${saved.plz.slice(0, 3)}xx ${saved.city}. Der Kunde hat gezielt dich ausgewählt.`, '#/job/' + id);
+    if (!target || targetOpen) notifyMatchingProviders(saved);
     return { id };
+  }));
+  // Gezielte Anfrage nachträglich für alle passenden Betriebe öffnen
+  app.post('/api/requests/:id/open', need('kunde'), h((req) => {
+    const r = ownRequest(req);
+    if (r.status !== 'offen') throw new HttpError(409, 'Diese Anfrage ist nicht mehr offen');
+    if (!r.target_company_id || r.target_open) return { ok: true };
+    db.prepare('UPDATE requests SET target_open = 1 WHERE id = ?').run(r.id);
+    audit(req.user.id, 'open_target', 'request', r.id);
+    notifyMatchingProviders(getRequest(r.id));
+    return { ok: true };
   }));
 
   const servicesOf = (r) => { try { const l = JSON.parse(r.services || '[]'); if (Array.isArray(l) && l.length) return l; } catch { /* alt */ } return r.service ? [r.service] : []; };
@@ -411,6 +552,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     const old = ownRequest(req);
     if (old.status !== 'offen' || orderOfRequest(old.id)) throw new HttpError(409, 'Die Anfrage kann nicht mehr bearbeitet werden, weil der Auftrag bereits vergeben ist');
     const r = readRequest(req.body || {}, req.user.id);
+    if (old.target_company_id && !old.target_open) checkTarget(old.target_company_id, r);
     db.prepare(`UPDATE requests SET ${REQ_COLS.map((k) => k + ' = ?').join(', ')}, updated_at = datetime('now') WHERE id = ?`).run(...REQ_COLS.map((k) => r[k]), old.id);
     audit(req.user.id, 'update', 'request', old.id);
     for (const of of db.prepare("SELECT DISTINCT company_id FROM offers WHERE request_id = ? AND status = 'offen'").all(old.id)) {
@@ -526,7 +668,9 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
 
   // Umkreissuche für Kunden: passende Betriebe rund um die PLZ des Kunden.
   // Entfernungen nur mit echten PLZ-Geodaten; ohne Geodaten Abgleich über die PLZ-Region (erste 2 Ziffern).
-  app.get('/api/umkreis', need('kunde'), h((req) => {
+  // Auch ohne Konto nutzbar: Gezeigt wird nur, was im öffentlichen Profil steht.
+  app.get('/api/umkreis', h((req) => {
+    if (req.user && req.user.role !== 'kunde') throw forbidden();
     const q = req.query || {};
     const area = oneOf(String(q.bereich || ''), C.AREAS, 'Bereich');
     const plz = plzOf(String(q.plz || ''));
@@ -575,16 +719,17 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     if (u.role === 'admin' || r.customer_id === u.id) {
       const offers = db.prepare('SELECT o.*, c.id AS cid FROM offers o JOIN companies c ON c.id = o.company_id WHERE o.request_id = ? ORDER BY o.gross_cents').all(r.id)
         .map((o) => ({ ...customerOffer(o, r), company: publicCompany(companyById(o.company_id)) }));
-      return { request: { ...publicRequest(r, null, true), plz: r.plz, address_private: r.address_private, vehicle_make: r.vehicle_make, vehicle_model: r.vehicle_model, vehicle_id: r.vehicle_id }, offers, order_id: order?.id ?? null, editable: r.status === 'offen' && !order };
+      return { request: { ...publicRequest(r, null, true), plz: r.plz, address_private: r.address_private, vehicle_make: r.vehicle_make, vehicle_model: r.vehicle_model, vehicle_id: r.vehicle_id,
+        target: r.target_company_id ? { id: r.target_company_id, name: companyName(r.target_company_id), open: !!r.target_open } : null }, offers, order_id: order?.id ?? null, editable: r.status === 'offen' && !order };
     }
     if (u.role === 'betrieb') {
       const c = requireCompany(req);
       const mine = db.prepare('SELECT * FROM offers WHERE request_id = ? AND company_id = ? ORDER BY id DESC').all(r.id, c.id);
       const isMyOrder = order && order.company_id === c.id;
-      if (r.hidden || (!['offen'].includes(r.status) && !mine.length && !isMyOrder)) throw notFound('Diese Anfrage ist nicht mehr verfügbar');
+      if (r.hidden || (!visibleTo(r, c.id) && !mine.length) || (!['offen'].includes(r.status) && !mine.length && !isMyOrder)) throw notFound('Diese Anfrage ist nicht mehr verfügbar');
       const origin = c.lat != null ? { lat: c.lat, lng: c.lng } : null;
       const bm = !!db.prepare('SELECT 1 FROM bookmarks WHERE company_id = ? AND request_id = ?').get(c.id, r.id);
-      return { request: publicRequest(r, origin, true), my_offers: mine.map((o) => customerOffer(o, r, true)), bookmarked: bm, order_id: isMyOrder ? order.id : null };
+      return { request: { ...publicRequest(r, origin, true), direct: r.target_company_id === c.id }, my_offers: mine.map((o) => customerOffer(o, r, true)), bookmarked: bm, order_id: isMyOrder ? order.id : null };
     }
     throw notFound();
   }));
@@ -617,6 +762,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
 
     let company = null;
     if (req.user && req.user.role === 'betrieb') company = companyOf(req.user.id);
+    where.push('(r.target_company_id IS NULL OR r.target_open = 1 OR r.target_company_id = ?)'); args.push(company ? company.id : 0);
     if (q.matching === '1' && company) {
       const svc = JSON.parse(company.services);
       // passend, wenn der Betrieb mindestens eine der gewünschten Leistungen anbietet
@@ -636,7 +782,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     } else if (company && company.lat != null) origin = { lat: company.lat, lng: company.lng };
     if (!geoAvailable()) notices.push('Entfernungen werden nicht angezeigt, weil noch keine Postleitzahl-Geodaten importiert sind.');
 
-    let rows = db.prepare(`SELECT r.* FROM requests r WHERE ${where.join(' AND ')}`).all(...args).map((r) => publicRequest(r, origin));
+    let rows = db.prepare(`SELECT r.* FROM requests r WHERE ${where.join(' AND ')}`).all(...args).map((r) => ({ ...publicRequest(r, origin), direct: !!company && r.target_company_id === company.id }));
     const radius = q.radius ? intIn(q.radius, 'Umkreis', 1, 500) : null;
     if (radius && origin) rows = rows.filter((r) => r.distance_km !== null && r.distance_km <= radius);
     const sort = q.sort || 'new';
@@ -644,7 +790,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
       if (!origin) notices.push('Sortierung nach Entfernung nicht möglich: kein Standort mit Geodaten angegeben.');
       rows.sort((a, b) => (a.distance_km ?? Infinity) - (b.distance_km ?? Infinity) || b.id - a.id);
     } else if (sort === 'budget') rows.sort((a, b) => (b.budget_cents ?? -1) - (a.budget_cents ?? -1) || b.id - a.id);
-    else rows.sort((a, b) => b.id - a.id);
+    else rows.sort((a, b) => Number(b.direct) - Number(a.direct) || b.id - a.id); // direkte Anfragen zuerst
     let deck = null;
     if (company) {
       const bm = new Set(db.prepare('SELECT request_id FROM bookmarks WHERE company_id = ?').all(company.id).map((x) => x.request_id));
@@ -662,7 +808,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
 
   app.post('/api/jobs/:id/bookmark', need('betrieb'), h((req) => {
     const c = requireCompany(req);
-    const r = getRequest(req.params.id); if (!r || r.hidden) throw notFound();
+    const r = getRequest(req.params.id); if (!r || r.hidden || !visibleTo(r, c.id)) throw notFound();
     db.prepare('INSERT OR IGNORE INTO bookmarks (company_id, request_id) VALUES (?, ?)').run(c.id, r.id);
     return { ok: true };
   }));
@@ -673,7 +819,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
   }));
   app.post('/api/jobs/:id/skip', need('betrieb'), h((req) => {
     const c = requireCompany(req);
-    const r = getRequest(req.params.id); if (!r || r.hidden) throw notFound();
+    const r = getRequest(req.params.id); if (!r || r.hidden || !visibleTo(r, c.id)) throw notFound();
     db.prepare('INSERT OR IGNORE INTO job_skips (company_id, request_id) VALUES (?, ?)').run(c.id, r.id);
     return { ok: true };
   }));
@@ -690,7 +836,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     const c = requireCompany(req);
     const rows = db.prepare('SELECT r.* FROM bookmarks b JOIN requests r ON r.id = b.request_id WHERE b.company_id = ? AND r.hidden = 0 ORDER BY r.id DESC').all(c.id);
     const origin = c.lat != null ? { lat: c.lat, lng: c.lng } : null;
-    return { jobs: rows.map((r) => ({ ...publicRequest(r, origin), bookmarked: true })) };
+    return { jobs: rows.map((r) => ({ ...publicRequest(r, origin), direct: r.target_company_id === c.id, bookmarked: true })) };
   }));
 
   // ================= Meine Leistungen (Dienstleister gestaltet seinen Bereich selbst) =================
@@ -825,7 +971,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     if (f.purpose === 'request_photo' && user.role === 'betrieb') {
       const r = getRequest(f.request_id); const c = companyOf(user.id);
       if (!r || !c || r.hidden) return false;
-      if (r.status === 'offen') return true;
+      if (r.status === 'offen' && visibleTo(r, c.id)) return true;
       return !!db.prepare('SELECT 1 FROM offers WHERE request_id = ? AND company_id = ?').get(r.id, c.id);
     }
     return false;
@@ -1060,7 +1206,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
     const c = requireCompany(req);
     if (!profileComplete(c)) throw bad('Bitte vervollständige zuerst dein Unternehmensprofil');
     const r = getRequest(req.params.id);
-    if (!r || r.hidden || r.status !== 'offen') throw new HttpError(409, 'Für diese Anfrage können keine Angebote mehr abgegeben werden');
+    if (!r || r.hidden || r.status !== 'offen' || !visibleTo(r, c.id)) throw new HttpError(409, 'Für diese Anfrage können keine Angebote mehr abgegeben werden');
     const b = req.body || {};
     const location = oneOf(b.location, { mobil: 1, betrieb: 1 }, 'Ausführungsort');
     if (r.location_pref !== 'beides' && r.location_pref !== location) throw bad(`Der Kunde wünscht: ${C.LOCATIONS[r.location_pref]}`);
@@ -2152,7 +2298,8 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10 } = {}) {
 
 if (require.main === module) {
   const port = Number(process.env.PORT || 3000);
-  const app = createApp({ dataDir: process.env.DATA_DIR, secureCookies: process.env.SECURE_COOKIES === '1' });
+  const { mailerFromEnv } = require('./mailer');
+  const app = createApp({ dataDir: process.env.DATA_DIR, secureCookies: process.env.SECURE_COOKIES === '1', seedGeo: true, mailer: mailerFromEnv() });
   app.listen(port, () => console.log(`MHL Agentur läuft auf http://localhost:${port}`));
 }
 

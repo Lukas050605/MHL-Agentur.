@@ -3,7 +3,7 @@
   const A = window.App, el = A.el;
 
   const jobCard = (j, onBookmark) => el('article', { class: 'card stack' },
-    el('div', { class: 'chips' }, A.locChip(j.location_pref), A.statusChip(j.status), j.service === 'lack' ? el('span', { class: 'chip warn' }, 'Lackschaden') : null, j.photo_count ? el('span', { class: 'chip' }, `${j.photo_count} Foto${j.photo_count === 1 ? '' : 's'}`) : null),
+    el('div', { class: 'chips' }, j.direct ? el('span', { class: 'chip blue' }, 'Direkt an dich') : null, A.locChip(j.location_pref), A.statusChip(j.status), j.service === 'lack' ? el('span', { class: 'chip warn' }, 'Lackschaden') : null, j.photo_count ? el('span', { class: 'chip' }, `${j.photo_count} Foto${j.photo_count === 1 ? '' : 's'}`) : null),
     el('h3', {}, A.serviceText(j)),
     A.requestFacts(j),
     el('p', {}, j.description),
@@ -34,7 +34,7 @@
     const card = (j) => el('article', { class: 'scard', 'data-id': String(j.id) },
       el('span', { class: 'stamp like', 'aria-hidden': 'true' }, 'MERKEN'),
       el('span', { class: 'stamp nope', 'aria-hidden': 'true' }, 'WEG'),
-      el('div', { class: 'chips' }, A.locChip(j.location_pref), j.service === 'lack' ? el('span', { class: 'chip warn' }, 'Lackschaden') : null,
+      el('div', { class: 'chips' }, j.direct ? el('span', { class: 'chip blue' }, 'Direkt an dich') : null, A.locChip(j.location_pref), j.service === 'lack' ? el('span', { class: 'chip warn' }, 'Lackschaden') : null,
         j.photo_count ? el('span', { class: 'chip' }, `${j.photo_count} Foto${j.photo_count === 1 ? '' : 's'}`) : null,
         j.customer_type === 'flotte' ? el('span', { class: 'chip purple' }, 'Firmenflotte') : null),
       el('h2', {}, A.serviceText(j)),
@@ -429,7 +429,7 @@
 
     return A.page(el('div', { class: 'stack' },
       el('a', { href: '#/auftraege', class: 'small' }, '← Zur Übersicht'),
-      el('div', { class: 'chips' }, A.locChip(r.location_pref), A.statusChip(r.status)),
+      el('div', { class: 'chips' }, r.direct ? el('span', { class: 'chip blue' }, 'Direkt an dich') : null, A.locChip(r.location_pref), A.statusChip(r.status)),
       el('h1', {}, A.serviceText(r)),
       // Anfrage oben, „Angebot abgeben“ darunter in voller Breite
       el('div', { class: 'stack job-detail' },

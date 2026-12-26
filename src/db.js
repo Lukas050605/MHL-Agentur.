@@ -449,6 +449,16 @@ function openDb(dataDir) {
   addCol('orders', 'rework_note', "TEXT NOT NULL DEFAULT ''");
   addCol('companies', 'office_export', 'INTEGER NOT NULL DEFAULT 1');
   addCol('companies', 'office_email', "TEXT NOT NULL DEFAULT ''");
+  // Gezielte Anfrage an einen Betrieb. target_open = 1: auch andere Betriebe dürfen anbieten.
+  // Bewusst ohne Fremdschlüssel: Verschwindet der Betrieb, darf die Anfrage nicht von allein für alle sichtbar werden.
+  addCol('requests', 'target_company_id', 'INTEGER');
+  addCol('requests', 'target_open', 'INTEGER NOT NULL DEFAULT 0');
+  // Passwort vergessen: nur der Hash des Links wird gespeichert, 60 Minuten gültig, einmal nutzbar
+  db.exec(`CREATE TABLE IF NOT EXISTS password_resets (
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL
+  )`);
 
   db.tx = (fn) => {
     db.exec('BEGIN IMMEDIATE');
