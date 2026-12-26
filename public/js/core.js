@@ -31,7 +31,7 @@ window.App = (() => {
   A.icon = (name) => {
     const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     s.setAttribute('width', '30'); s.setAttribute('height', '30'); s.setAttribute('viewBox', '0 0 24 24');
-    s.setAttribute('fill', 'none'); s.setAttribute('stroke', '#157A41'); s.setAttribute('stroke-width', '2');
+    s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', '2');
     s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round'); s.setAttribute('aria-hidden', 'true');
     s.innerHTML = ICONS[name]; // eigene Konstante, keine Fremddaten
     return s;
