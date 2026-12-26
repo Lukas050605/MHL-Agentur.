@@ -1857,3 +1857,12 @@ html[data-theme=dark] .eyebrow-line, html[data-theme=dark] .au-eyebrow { color: 
 @media (max-width: 760px) { .st-plus { display: grid; grid-template-columns: auto auto; justify-content: center; justify-items: start; gap: 8px 16px; font-size: 14px; margin-top: 12px; } .st-plus svg { width: 20px; height: 20px; padding: 3px; } .st-card img { height: 148px; } }
 .st-head p { text-wrap: balance; } .st-plus li { text-align: left; }
 @media (min-width: 761px) { .num-list { grid-template-columns: 1fr 1fr; } }
+
+/* Preise: Provision jetzt, Abos bald */
+.pv-card { display: grid; grid-template-columns: 1fr 1.3fr; gap: 24px 48px; background: #14110C; color: #fff; border: 2px solid var(--acc); border-radius: 22px; padding: 32px; }
+.pv-card h2 { color: #fff; margin: 12px 0 4px; } .pv-now { display: inline-block; background: var(--acc); color: var(--acc-fg); font-weight: 800; font-size: 14px; padding: 5px 12px; border-radius: 99px; }
+.pv-big b { display: block; font-size: clamp(56px, 8vw, 92px); line-height: 1; letter-spacing: -.05em; color: var(--acc-hi); } .pv-big { margin: 8px 0 20px; }
+.pv-card .ab-feats, .pv-card .ab-feats li { color: #fff; } .pv-card .ab-feats svg { color: var(--acc-hi); } .pv-ex { margin: 18px 0 0; padding-top: 16px; border-top: 1px solid #3A3126; color: #E6E0D5; }
+@media (max-width: 760px) { .pv-card { grid-template-columns: 1fr; padding: 22px; } }
+.ab-next { margin: 28px 0 14px; } .ab-card.is-soon .ab-badge { background: #4A4238; color: #fff; } .ab-card.is-soon .ab-feats { opacity: .75; }
+.pw-mini.is-soon, .pw-card.is-soon { opacity: .7; }

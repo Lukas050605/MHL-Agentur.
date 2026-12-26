@@ -1,5 +1,5 @@
 'use strict';
-// Drei Abo-Modelle für Dienstleister (Basis, Exklusiv, B2B). Keine Provision.
+// Preise für Dienstleister: Start auf Provisionsbasis, drei Abos (Basis, Exklusiv, B2B) folgen.
 // Namen, Preise, Leistungen und Laufzeit pflegt die Verwaltung unter „Abos & Partner“.
 (() => {
   const A = window.App, el = A.el;
@@ -8,15 +8,27 @@
   const BADGE = { abo2: 'Mit Gebietsschutz', abo3: 'Für Teams & Firmen' };
   A.priceLabel = (p) => (p.price_cents != null ? [el('b', { class: 'ab-price' }, A.eur(p.price_cents).replace(/,00\s/, ' ')), el('span', { class: 'ab-per' }, ' / Monat zzgl. USt.')] : [el('b', { class: 'ab-price soon' }, 'Preis folgt')]);
 
+  // Kurzer Kostensatz für Formulare und Hinweise
+  A.costLine = () => (A.meta.commissionEnabled ? `Keine Grundgebühr. ${A.pct(A.meta.commissionBp)} Provision, nur wenn ein Auftrag erledigt und bezahlt ist.` : 'Keine Provision, festes Monats-Abo.');
+  // Modell zum Start: Provision
+  A.provisionCard = (action) => {
+    const bp = A.meta.commissionBp, share = Math.round(10000 * bp / 10000);
+    return el('section', { class: 'pv-card' },
+      el('div', {}, el('span', { class: 'pv-now' }, 'Jetzt verfügbar'), el('h2', {}, 'Provisionsbasis'),
+        el('p', { class: 'pv-big' }, el('b', {}, A.pct(bp)), el('span', {}, 'vom Netto-Auftragswert, nur bei Erfolg')), action || null),
+      el('div', {}, el('ul', { class: 'ab-feats' }, ['Keine Grundgebühr und keine Laufzeit', 'Alle Anfragen sehen und Angebote abgeben', 'Erst fällig, wenn beide Seiten Arbeit und Zahlung bestätigt haben', 'Stornierte Aufträge kosten nichts'].map((f) => el('li', {}, ico(CHECK), f))),
+        el('p', { class: 'pv-ex' }, el('b', {}, 'Beispiel: '), `Auftrag über ${A.eur(10000)} netto. MHL bekommt ${A.eur(share)}, dir bleiben ${A.eur(10000 - share)}.`, A.meta.agencyVatBp ? ` Auf die Provision kommen ${A.pct(A.meta.agencyVatBp)} USt.` : '')));
+  };
+
   // Karten für die drei Abos; action(p) liefert den Knopf je Abo
-  A.aboCards = (plans, action) => el('div', { class: 'ab-grid' }, plans.map((p, i) => el('article', { class: 'ab-card d' + i + (p.key === 'abo2' ? ' featured' : '') },
-    BADGE[p.key] ? el('span', { class: 'ab-badge' }, BADGE[p.key]) : null,
+  A.aboCards = (plans, action) => el('div', { class: 'ab-grid' }, plans.map((p, i) => el('article', { class: 'ab-card d' + i + (p.active ? (p.key === 'abo2' ? ' featured' : '') : ' is-soon') },
+    p.active ? (BADGE[p.key] ? el('span', { class: 'ab-badge' }, BADGE[p.key]) : null) : el('span', { class: 'ab-badge' }, 'Bald verfügbar'),
     el('h3', {}, p.name),
     el('p', { class: 'ab-tag' }, p.tagline || ''),
-    el('p', { class: 'ab-price-row' }, ...A.priceLabel(p)),
-    el('p', { class: 'small muted ab-term' }, p.min_term_months ? `Mindestlaufzeit ${p.min_term_months} Monate` : 'Laufzeit wird noch festgelegt'),
+    !p.active ? null : el('p', { class: 'ab-price-row' }, ...A.priceLabel(p)),
+    !p.active ? null : el('p', { class: 'small muted ab-term' }, p.min_term_months ? `Mindestlaufzeit ${p.min_term_months} Monate` : 'Laufzeit wird noch festgelegt'),
     el('ul', { class: 'ab-feats' }, p.features.map((f) => el('li', {}, ico(CHECK), f))),
-    action ? action(p) : null)));
+    p.active && action ? action(p) : null)));
 
   A.route('/abos', async () => {
     const { plans } = await A.get('/api/abos');
@@ -32,17 +44,18 @@
       if (role) return null;
       return el('a', { class: 'btn ab-btn', href: '#/konto?tab=registrieren&rolle=betrieb' }, 'Als Dienstleister starten');
     };
+    const prov = A.meta.commissionEnabled;
+    const start = role === 'betrieb' ? el('a', { class: 'btn primary', href: '#/auftraege' }, 'Aufträge finden') : role ? null : el('a', { class: 'btn primary', href: '#/konto?tab=registrieren&rolle=betrieb' }, 'Kostenlos starten');
     return el('div', { class: 'ab' },
       el('section', { class: 'ab-top' }, el('div', { class: 'wrap' },
         el('p', { class: 'b2b-kicker' }, 'Für Aufbereiter, Lackierer & Smart Repair'),
-        el('h1', {}, el('span', { class: 'b2b-l1' }, 'Drei Abos. Keine Provision.'), el('span', { class: 'b2b-l2' }, 'Du behältst deinen ganzen Auftragswert.')),
-        el('p', { class: 'b2b-lead' }, 'Du zahlst MHL einen festen Monatsbetrag – egal wie viele Aufträge du über die Plattform bekommst. Für Kunden bleibt die Vermittlung kostenlos.'))),
+        prov ? el('h1', {}, el('span', { class: 'b2b-l1' }, 'Starte kostenlos.'), el('span', { class: 'b2b-l2' }, 'Zahl nur bei Erfolg.')) : el('h1', {}, el('span', { class: 'b2b-l1' }, 'Drei Abos. Keine Provision.'), el('span', { class: 'b2b-l2' }, 'Du behältst deinen ganzen Auftragswert.')),
+        el('p', { class: 'b2b-lead' }, prov ? 'MHL verdient erst, wenn du verdienst. Für Kunden bleibt die Vermittlung kostenlos.' : 'Du zahlst MHL einen festen Monatsbetrag. Für Kunden bleibt die Vermittlung kostenlos.'))),
       el('section', { class: 'wrap ab-body stack' },
+        prov ? A.provisionCard(start) : null,
+        prov ? el('h2', { class: 'ab-next' }, plans.some((p) => p.active) ? 'Oder als Abo' : 'Bald auch als Abo') : null,
         A.aboCards(plans, action),
         el('div', { class: 'ab-notes' },
-          el('p', {}, el('b', {}, 'Gründerphase: '), 'Die ersten Betriebe je Bereich starten kostenlos oder vergünstigt. Frag uns einfach.'),
-          el('p', {}, el('b', {}, 'Fair: '), 'Ein Abo ändert nichts an deinen Sternen oder deinem Platz im Ranking. Die entstehen nur aus echten Kundenbewertungen.'),
-          el('p', {}, el('b', {}, 'Partnerprogramm: '), 'Verkauf das CAR CARE VALU Pflege-Abo und bekomm bis zu 100 % Rabatt auf dein MHL-Abo. ', el('a', { href: '#/partner' }, 'So funktioniert’s')),
-          el('p', {}, el('b', {}, 'In Planung: '), 'Kleine eigene Website innerhalb von MHL und Videodrehs für deine Kanäle – als Zusatz zu den Abos.'))));
+          el('p', {}, el('b', {}, 'Fair: '), 'Kein Modell ändert etwas an deinen Sternen oder deinem Platz im Ranking. Die entstehen nur aus echten Kundenbewertungen.'))));
   });
 })();

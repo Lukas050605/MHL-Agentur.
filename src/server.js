@@ -1111,7 +1111,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     return { ok: true, partner: !!ref };
   }));
   app.get('/api/partner/info', h(() => ({ tiers: tiers(), plans: plans().map(publicPlan), commission_bp: Number(db.setting('commission_bp')), agency_vat_bp: Number(db.setting('agency_vat_bp')) })));
-  app.get('/api/abos', h(() => ({ plans: plans().map(publicPlan), commission_enabled: commissionOn() })));
+  app.get('/api/abos', h(() => ({ plans: plans().map(publicPlan), commission_enabled: commissionOn(), commission_bp: Number(db.setting('commission_bp')), agency_vat_bp: Number(db.setting('agency_vat_bp')) })));
   app.get('/api/my/abo', need('betrieb'), h((req) => {
     const sub = activeSub(req.user.id);
     const open = db.prepare("SELECT r.plan_key, r.created_at, p.name FROM abo_requests r JOIN abo_plans p ON p.key = r.plan_key WHERE r.user_id = ? AND r.status = 'offen' ORDER BY r.id DESC").get(req.user.id) || null;
@@ -1119,6 +1119,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
   }));
   app.post('/api/my/abo-request', need('betrieb'), h((req) => {
     const key = oneOf(String((req.body || {}).plan_key || ''), { abo1: 1, abo2: 1, abo3: 1 }, 'Abo');
+    if (!db.prepare('SELECT active FROM abo_plans WHERE key = ?').get(key).active) throw new HttpError(409, 'Dieses Abo gibt es noch nicht. Du nutzt MHL auf Provisionsbasis.');
     if (activeSub(req.user.id)?.plan_key === key) throw new HttpError(409, 'Dieses Abo hast du schon');
     db.tx(() => {
       db.prepare("UPDATE abo_requests SET status = 'erledigt' WHERE user_id = ? AND status = 'offen'").run(req.user.id);

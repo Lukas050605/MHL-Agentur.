@@ -406,7 +406,7 @@
             ...(withCommission ? [
               el('div', {}, el('span', {}, 'Provisionssatz'), el('b', {}, A.pct(k.commissionBp))),
               el('div', {}, el('span', {}, 'Provision der Agentur (netto)'), el('b', {}, A.eur(k.commissionCents))),
-              el('div', {}, el('span', {}, k.agencyVatBp ? `zzgl. ${A.pct(k.agencyVatBp)} USt. auf die Provision` : 'USt. auf die Provision'), el('b', {}, A.eur(k.commissionVatCents)))]
+              k.agencyVatBp ? el('div', {}, el('span', {}, `zzgl. ${A.pct(k.agencyVatBp)} USt. auf die Provision`), el('b', {}, A.eur(k.commissionVatCents))) : null]
               : [el('div', {}, el('span', {}, 'Provision'), el('b', {}, 'keine'))]),
             el('div', { class: 'sum' }, el('span', {}, 'Dir verbleiben netto'), el('span', {}, A.eur(k.providerKeepsNetCents))),
             el('p', { class: 'small muted' }, withCommission ? 'Fällig nur, wenn der Auftrag über die Plattform vergeben, ausgeführt und bezahlt wird. Der Satz wird mit deinem Angebot gespeichert.' : 'Statt Provision zahlst du ein festes MHL-Abo.'));

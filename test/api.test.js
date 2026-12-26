@@ -18,8 +18,9 @@ before(async () => {
   await new Promise((r) => { server = app.listen(0, r); });
   base = `http://127.0.0.1:${server.address().port}`;
   db.prepare("INSERT INTO users (email, pw_hash, name, role) VALUES ('admin@test.de', ?, 'Admin', 'admin')").run(hashPassword('admin-passwort-123'));
-  // Die bisherigen Tests prüfen die Provisionslogik; Standard ist „Provision aus“ (Abo-Modell)
-  db.prepare("UPDATE settings SET value = '1' WHERE key = 'commission_enabled'").run();
+  // Standard: Provision an, ohne USt. (Kleinunternehmer). Die Rechentests nutzen 19 %.
+  assert.equal(db.setting('commission_enabled'), '1'); assert.equal(db.setting('agency_vat_bp'), '0');
+  db.prepare("UPDATE settings SET value = '1900' WHERE key = 'agency_vat_bp'").run();
 });
 after(() => { server.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
 
@@ -646,6 +647,8 @@ test('Abo-Modell: Provision aus, drei Abos, Abo-Anfrage durch Dienstleister', as
     // Abo anfragen → Verwaltung sieht Anfrage → Starten erledigt sie
     assert.equal((await kunde.post('/api/my/abo-request', { plan_key: 'abo2' })).status, 403);
     assert.equal((await b.post('/api/my/abo-request', { plan_key: 'abo9' })).status, 400);
+    assert.equal((await b.post('/api/my/abo-request', { plan_key: 'abo2' })).status, 409); // noch nicht buchbar
+    db.prepare('UPDATE abo_plans SET active = 1 WHERE key = ?').run('abo2');
     assert.equal((await b.post('/api/my/abo-request', { plan_key: 'abo2' })).status, 200);
     assert.equal((await b.get('/api/my/abo')).body.request.name, 'Exklusiv');
     const adm = await admin();

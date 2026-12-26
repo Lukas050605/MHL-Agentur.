@@ -65,7 +65,7 @@
     portfolio: ['Mein Portfolio', '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/>'],
     bewertungen: ['Bewertungen & Ranking', '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>'],
     profilkarte: ['Meine Profilkarte', '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2.2"/><path d="M5.5 16c.8-1.6 2-2.4 3.5-2.4s2.7.8 3.5 2.4"/><path d="M14 10h4M14 13h4"/>'],
-    abo: ['Mein Abo', '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/>'],
+    abo: ['Mein Modell', '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/>'],
     partner: ['Partnerprogramm', '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.5-5.5 6.5-5.5s5.5 2 6.5 5.5"/><path d="M19 8v6M16 11h6"/>'],
     website: ['Website & Inhalte', '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>'],
   };
@@ -130,14 +130,14 @@
           el('p', { class: 'au-rank' }, d.ranking.position ? `Platz ${d.ranking.position} von ${d.ranking.total} (${m.providerTypes[d.ranking.type]})` : 'Noch kein Rang vorhanden'),
           el('a', { class: 'btn au-ghost', href: '#/auftritt?seite=bewertungen' }, 'Bewertungen ansehen'))),
       el('section', { class: 'more-list' }, el('h2', {}, 'Mehr'), A.moreLinks().map(([h, t]) => el('a', { href: h }, t, el('span', { 'aria-hidden': 'true' }, '→'))), el('button', { class: 'link', type: 'button', onclick: A.logout }, 'Abmelden')),
-      el('details', { class: 'more-box' }, el('summary', {}, 'Abo, Partnerprogramm und mehr'), el('div', { class: 'stack' },
+      el('details', { class: 'more-box' }, el('summary', {}, 'Kosten, Partnerprogramm und mehr'), el('div', { class: 'stack' },
       el('a', { class: 'au-strip', href: '#/auftritt?seite=abo' },
         el('span', { class: 'au-strip-icons' }, ic('web', 26)),
-        el('span', { class: 'au-strip-text' }, el('b', {}, 'Mein Abo ', el('span', { class: 'chip' }, 'Basis · Exklusiv · B2B')), el('span', {}, 'Keine Provision – ein fester Monatsbetrag')),
-        el('span', { class: 'au-strip-more' }, 'Abos ansehen ', ic('arrow', 18))),
+        el('span', { class: 'au-strip-text' }, el('b', {}, 'Mein Modell'), el('span', {}, A.costLine())),
+        el('span', { class: 'au-strip-more' }, 'Ansehen ', ic('arrow', 18))),
       el('a', { class: 'au-strip pp-strip', href: '#/auftritt?seite=partner' },
         el('span', { class: 'au-strip-icons' }, ic('star', 26)),
-        el('span', { class: 'au-strip-text' }, el('b', {}, 'Partnerprogramm ', el('span', { class: 'chip green' }, 'Rabatt sichern')), el('span', {}, 'Verkauf das CAR CARE VALU Pflege-Abo und spare bei deinem MHL-Abo')),
+        el('span', { class: 'au-strip-text' }, el('b', {}, 'Partnerprogramm ', el('span', { class: 'chip' }, 'Startet mit den Abos')), el('span', {}, 'CAR CARE VALU Pflege-Abo empfehlen und beim MHL-Abo sparen')),
         el('span', { class: 'au-strip-more' }, 'Werbe-Link holen ', ic('arrow', 18))),
       el('a', { class: 'au-strip', href: '#/auftritt?seite=website' },
         el('span', { class: 'au-strip-icons' }, ic('web', 26), ic('video', 26)),
@@ -247,12 +247,13 @@
       if (d.request && d.request.plan_key === p.key) return el('span', { class: 'btn ab-btn current' }, 'Angefragt – wir melden uns');
       return el('button', { class: 'btn ab-btn', type: 'button', onclick: async () => { try { await A.post('/api/my/abo-request', { plan_key: p.key }); A.toast(`${p.name} angefragt. Wir melden uns zur Freischaltung.`); A.render(); } catch (e) { A.toast(e.message); } } }, s ? 'Zu ' + p.name + ' wechseln' : p.name + ' anfragen');
     };
+    if (A.meta.commissionEnabled && !s && !d.plans.some((p) => p.active)) return [A.provisionCard(), el('h2', { class: 'ab-next' }, 'Bald auch als Abo'), A.aboCards(d.plans)];
     return [
       el('section', { class: 'card stack' }, el('h2', {}, 'Dein Abo'),
         s ? el('p', {}, el('b', {}, s.plan), s.paid ? ' · aktiv' : ' · freigeschaltet, erste Zahlung noch offen', el('span', { class: 'muted' }, ` · seit ${A.date(s.since)}`))
           : d.request ? el('p', {}, 'Angefragt: ', el('b', {}, d.request.name), '. Wir melden uns zur Freischaltung.')
-            : el('p', {}, 'Du hast noch kein Abo. In der Gründerphase starten die ersten Betriebe je Bereich kostenlos oder vergünstigt – frag einfach an.'),
-        el('p', { class: 'small muted' }, 'Keine Provision: Du zahlst nur dein Abo und behältst deinen ganzen Auftragswert. Über das ', el('a', { href: '#/auftritt?seite=partner' }, 'Partnerprogramm'), ' bekommst du Rabatt darauf.')),
+            : el('p', {}, 'Du hast kein Abo. ' + A.costLine()),
+        el('p', { class: 'small muted' }, 'Über das ', el('a', { href: '#/auftritt?seite=partner' }, 'Partnerprogramm'), ' bekommst du Rabatt auf ein Abo.')),
       A.aboCards(d.plans, action)];
   }
 

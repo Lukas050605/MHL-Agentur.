@@ -162,7 +162,7 @@
       const m = el('div');
       const on = el('input', { type: 'checkbox', checked: s.commission_enabled });
       return el('div', { class: 'card pad-lg stack narrow' }, el('h3', {}, 'Provision für künftige Angebote'),
-        el('label', { class: 'check' }, on, el('span', {}, el('b', {}, 'Provision einschalten'), ' – derzeit aus: Betriebe zahlen stattdessen ein Abo.')),
+        el('label', { class: 'check' }, on, el('span', {}, el('b', {}, 'Provision einschalten'), ' – Betriebe zahlen pro erledigtem Auftrag. Abos erscheinen als „Bald verfügbar“, bis du sie unter „Abos & Partner“ auf buchbar stellst.')),
         A.field('Provisionssatz in %', pct), A.field('Umsatzsteuer auf die Provision', vat),
         A.alert('info', 'Änderungen gelten nur für künftig abgegebene Angebote. Der beim Angebot gezeigte Satz wird gespeichert und gilt für den daraus entstehenden Auftrag.'), m,
         el('button', { class: 'btn primary', onclick: async () => { try { const r = await A.api('PUT', '/api/admin/settings', { commission_percent: pct.value, agency_vat_bp: Number(vat.value), commission_enabled: on.checked }); m.replaceChildren(A.alert('ok', r.note)); A.meta = await A.get('/api/meta'); } catch (e) { m.replaceChildren(A.alert('err', e.message)); } } }, 'Speichern'));

@@ -92,7 +92,9 @@ const errors = [];
   await logout();
   await p.goto(BASE + '/#/partner'); await p.reload(); await p.waitForSelector('h1:has-text("Werde Partner")'); await shot('6-partner');
   await p.click('.pw-start'); await p.click('.pw-card[data-k=valu]'); await p.waitForSelector('.pw-detail');
-  await p.click('.pw-detail a:has-text("Jetzt Vertriebspartner werden")'); await p.waitForSelector('h1:has-text("Vertriebspartner werden")');
+  await p.waitForSelector('.pw-detail:has-text("Bald verfügbar")'); if (await p.locator('.pw-detail a').count()) errors.push('Valu-Modell ist schon buchbar');
+  await p.click('.pw-detail button:has-text("Provisionsbasis ansehen")'); await p.waitForSelector('.pw-detail a:has-text("Kostenlos als Dienstleister anmelden")');
+  await p.goto(BASE + '/#/konto?tab=registrieren&rolle=partner'); await p.waitForSelector('h1:has-text("Vertriebspartner werden")');
   await p.fill('#f_name', 'Vera Partner'); await p.fill('#f_company_name', 'VP Vertrieb'); await p.fill('#f_email', 'vera@test.de'); await p.fill('#f_phone', '0170 4444444'); await p.fill('#f_password', 'testpasswort1');
   await p.click('button:has-text("Als Vertriebspartner registrieren")'); await p.waitForSelector('text=Vertriebspartner brauchen ein angemeldetes Gewerbe');
   await p.check('input[name=trade_confirmed]'); await p.check('input[name=accept_terms]'); await p.click('button:has-text("Als Vertriebspartner registrieren")');
@@ -107,7 +109,7 @@ const errors = [];
   await p.click('button:has-text("Abo unverbindlich anfragen")'); await p.waitForSelector('text=Bitte stimme der Weitergabe');
   await p.check('input[name=consent]'); await p.click('button:has-text("Abo unverbindlich anfragen")'); await p.waitForSelector('text=Danke, deine Anfrage ist da');
   // Abo-Seite für Betriebe
-  await p.goto(BASE + '/#/abos'); await p.waitForSelector('.ab-card h3:has-text("Exklusiv")'); await shot('9-abos');
+  await p.goto(BASE + '/#/abos'); await p.waitForSelector('.ab-card h3:has-text("Exklusiv")'); if (await p.locator('.ab-card.is-soon').count() !== 3 || await p.locator('.ab-card .ab-btn').count()) errors.push('Abos sind nicht als „Bald verfügbar“ markiert'); await p.waitForSelector('.pv-card:has-text("15 %")'); await shot('9-abos');
   await p.goto(BASE + '/#/konto?tab=anmelden'); await p.reload(); await p.fill('#f_email', 'vera@test.de'); await p.fill('#f_password', 'testpasswort1'); await p.click('form button[type=submit]');
   await p.waitForSelector('.pp-refs li:has-text("Clara K.")'); await shot('10-partner-valu-kunde');
 

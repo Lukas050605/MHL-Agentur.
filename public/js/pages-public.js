@@ -127,7 +127,7 @@
         A.field('E-Mail', A.input('email', '', { type: 'email', autocomplete: 'email' })),
         A.field('Passwort', A.input('password', '', { type: 'password', autocomplete: 'new-password' }), 'Mindestens 10 Zeichen'),
         el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'accept_terms' }), el('span', {}, 'Ich habe die ', el('a', { href: '#/rechtliches/vermittlungsbedingungen', target: '_blank' }, 'Vermittlungsbedingungen'), ' und die ', el('a', { href: '#/rechtliches/datenschutz', target: '_blank' }, 'Datenschutzinformationen'), ' gelesen.')),
-        el('p', { class: 'small muted' }, 'Keine Provision. In der Gründerphase kostenlos oder vergünstigt. ', el('a', { href: '#/abos', target: '_blank' }, 'Abos ansehen')),
+        el('p', { class: 'small muted' }, A.costLine() + ' ', el('a', { href: '#/abos', target: '_blank' }, 'Preise ansehen')),
         el('div', { class: 'row' }, el('button', { class: 'btn ghost', type: 'button', onclick: () => { step1.hidden = false; step2.hidden = true; msg.replaceChildren(); } }, 'Zurück'), el('button', { class: 'btn primary', type: 'submit' }, 'Los geht’s')));
       form = el('form', { class: 'stack', novalidate: true }, step1, step2, msg, el('p', { class: 'small' }, el('a', { href: '#/auftraege' }, 'Erst mal offene Aufträge ansehen')));
       const sync = () => { radius.hidden = !A.formData(form).mobile; };
@@ -170,7 +170,7 @@
     return A.page(el('div', { class: 'narrow stack' },
       el('h1', {}, tab === 'anmelden' ? 'Willkommen zurück' : rolle === 'betrieb' ? 'Aufträge aus deiner Region' : rolle === 'partner' ? 'Vertriebspartner werden' : 'Konto anlegen'),
       refBox,
-      el('p', { class: 'muted' }, 'MHL-Agentur. – kostenlos für Kunden, keine Provision für Betriebe.'),
+      el('p', { class: 'muted' }, 'Kostenlos für Kunden. Betriebe zahlen keine Grundgebühr.'),
       el('div', { class: 'card pad-lg stack' }, tabs, form)));
   });
   // ---------- Passwort vergessen: Link anfordern, dann neues Passwort setzen ----------
@@ -277,7 +277,7 @@
           feat(4, 'team', 'blue', 'Mitarbeiter', 'Team anlegen, Autos zuteilen, Kunden bewerten die Arbeit deiner Leute.', '#/mitarbeiter', 'Team öffnen'),
           feat(5, 'list', 'green', 'Meine Leistungen', 'Eigene Kategorien, Beschreibung, „ab“-Preis und Reihenfolge, so wie du arbeitest.', '#/leistungen', 'Gestalten'),
           feat(6, 'star', 'orange', 'Dein Auftritt', 'Portfolio, Vorher-Nachher, Bewertungen und Profilkarte. Damit dich Kunden wählen.', '#/auftritt', 'Auftritt'),
-          feat(7, 'gift', 'purple', 'Partnerprogramm', 'Valu-Abos verkaufen und dein MHL-Abo bis auf 0 € drücken, oder anderes Modell wählen.', '#/partner', 'Modelle ansehen'))),
+          feat(7, 'gift', 'purple', 'Was kostet MHL?', A.costLine(), '#/abos', 'Preise ansehen'))),
       el('section', { class: 'wrap ph-body' },
         el('p', { class: 'au-eyebrow' }, 'So läuft’s für dich'),
         el('ol', { class: 'ph-steps' },
@@ -327,22 +327,22 @@
         el('div', { class: 'main stack' },
           el('h2', {}, 'Transparente Provision'),
           el('p', {}, el('b', {}, 'Für Kunden: '), 'Die Vermittlung ist kostenlos. Es gibt keine Vermittlungsgebühr. Du zahlst nur den vereinbarten Angebotspreis an den Betrieb.'),
-          el('p', {}, el('b', {}, 'Für Betriebe: '), `Profil, Ansehen von Anfragen und Angebote sind kostenlos, ohne Monatsgebühr. Nur für einen über die Plattform vermittelten, ausgeführten und bezahlten Auftrag berechnen wir ${A.pct(bp)} Provision auf den Netto-Auftragswert.`),
+          el('p', {}, el('b', {}, 'Für Betriebe: '), `Profil und Angebote sind kostenlos, ohne Monatsgebühr. Nur wenn ein vermittelter Auftrag erledigt und bezahlt ist, bekommt MHL ${A.pct(bp)} vom Netto-Auftragswert.`),
           el('p', { class: 'muted' }, 'Keine Provision auf abgelehnte oder stornierte Aufträge.')),
         el('aside', { class: 'calc', 'aria-label': 'Rechenbeispiel' },
-          el('p', { class: 'eyebrow' }, 'Rechenbeispiel (15 %)'),
+          el('p', { class: 'eyebrow' }, `Rechenbeispiel (${A.pct(bp)})`),
           el('div', {}, el('span', {}, 'Kundenpreis inkl. 19 % USt.'), el('b', {}, '119,00 €')),
           el('div', {}, el('span', {}, 'Netto-Auftragswert'), el('b', {}, '100,00 €')),
-          el('div', {}, el('span', {}, 'Provision 15 %'), el('b', {}, '15,00 €')),
-          el('div', { class: 'muted' }, el('span', {}, 'ggf. zzgl. 19 % USt. auf die Provision'), el('span', {}, '2,85 €')),
-          el('div', { class: 'sum' }, el('span', {}, 'Beim Betrieb verbleiben netto'), el('span', {}, '85,00 €')))))) : el('section', { class: 'block' }, el('div', { class: 'wrap stack' },
+          el('div', {}, el('span', {}, 'Provision ' + A.pct(bp)), el('b', {}, A.eur(bp))),
+          A.meta.agencyVatBp ? el('div', { class: 'muted' }, el('span', {}, `zzgl. ${A.pct(A.meta.agencyVatBp)} USt. auf die Provision`), el('span', {}, A.eur(Math.round(bp * A.meta.agencyVatBp / 10000)))) : null,
+          el('div', { class: 'sum' }, el('span', {}, 'Beim Betrieb verbleiben netto'), el('span', {}, A.eur(10000 - bp))))))) : el('section', { class: 'block' }, el('div', { class: 'wrap stack' },
         el('h2', {}, 'Fair für beide Seiten'),
         el('p', {}, el('b', {}, 'Für Kunden: '), 'Die Vermittlung ist kostenlos. Du zahlst nur den vereinbarten Angebotspreis an den Betrieb.'),
         el('p', {}, el('b', {}, 'Für Betriebe: '), 'Keine Provision. Ein festes Monats-Abo – Basis, Exklusiv mit Gebietsschutz oder B2B für Firmenaufträge. Dein ganzer Auftragswert bleibt bei dir.'),
         el('div', {}, el('a', { class: 'btn primary', href: '#/abos' }, 'Abos für Betriebe ansehen')))),
       el('section', { class: 'band' }, el('div', { class: 'wrap block row between' },
         el('div', { class: 'narrow' }, el('h2', {}, 'Du bist Aufbereiter oder Lackierer?'),
-          el('p', {}, 'Unternehmensprofil anlegen, mobil, stationär oder beides angeben und passende Anfragen ansehen. Keine Provision, festes Abo.')),
+          el('p', {}, 'Unternehmensprofil anlegen, mobil, stationär oder beides angeben und passende Anfragen ansehen. ' + A.costLine())),
         el('a', { class: 'btn dark', href: A.me ? '#/auftraege' : '#/konto' }, A.me ? 'Aufträge finden' : 'Kostenlos registrieren'))));
   });
 

@@ -194,7 +194,7 @@ window.App = (() => {
   A.moreLinks = () => {
     const t = A.me.team_role || 'inhaber', office = ['buero', 'teamleiter'].includes(t);
     return [['#/kalender', 'Kalender'], ['#/meine-angebote', 'Meine Angebote'], ['#/gemerkt', 'Gemerkte Anfragen'], ...(office ? [] : [['#/leistungen', 'Leistungen & Preise'], ['#/profil', 'Stammdaten']]),
-      ['#/mitarbeiter', 'Mitarbeiter'], ['#/office', 'Büro-Übersicht'], ...(t === 'inhaber' ? [['#/team', 'Team-Zugänge']] : []), ...(office ? [] : [['#/abos', 'Abos']]), ['#/konto-sicherheit', 'Passwort & Konto']];
+      ['#/mitarbeiter', 'Mitarbeiter'], ['#/office', 'Büro-Übersicht'], ...(t === 'inhaber' ? [['#/team', 'Team-Zugänge']] : []), ...(office ? [] : [['#/abos', 'Preise']]), ['#/konto-sicherheit', 'Passwort & Konto']];
   };
   A.renderNav = (path) => {
     const nav = document.getElementById('nav');

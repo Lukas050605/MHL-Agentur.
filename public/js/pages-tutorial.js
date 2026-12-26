@@ -38,6 +38,7 @@
       ['Profilbild oder Logo', 'Tippe auf deiner Profil-Seite auf den Kreis. Mit Bild wirkst du gleich greifbarer.', '#/auftritt', 'Mein Profil'],
       ['Arbeitsbilder hochladen', 'Zeig Vorher und Nachher. Zwei, drei gute Bilder reichen für den Anfang.', '#/auftritt?seite=portfolio', 'Bilder hochladen'],
       ['Leistungen und Preise', 'Trag bei deinen Leistungen einen „ab“-Preis und einen kurzen Satz ein.', '#/leistungen', 'Leistungen & Preise'],
+      ['Was kostet dich MHL?', 'Anmelden und Angebote abgeben ist kostenlos. MHL bekommt eine Provision, aber erst, wenn ein Auftrag erledigt und bezahlt ist. Wie viel es ist, siehst du vor jedem Angebot.', '#/abos', 'Preise ansehen'],
     ] },
     heute: { rolle: 'betrieb', icon: '🏠', titel: 'Heute', kurz: 'Deine Startseite', steps: [
       ['Das steht an', 'Ganz oben steht, was du als Nächstes tun musst: Termin eintragen, Arbeit beginnen, fertig melden oder Zahlung bestätigen. Antippen führt direkt hin.', '#/heute', 'Heute öffnen'],
@@ -64,7 +65,7 @@
     auftritt: { rolle: 'betrieb', icon: '⭐', titel: 'Profil & Bewertungen', kurz: 'So überzeugst du Kunden', steps: [
       ['Profilvorschau', 'Der Knopf zeigt dir genau das, was Kunden sehen.', '#/auftritt', 'Mein Profil'],
       ['Portfolio pflegen', 'Bilder, Vorher-nachher, Videolinks und ein paar Sätze über dich.', '#/auftritt?seite=portfolio', 'Portfolio'],
-      ['Bewertungen', 'Sterne gibt es nur nach bestätigten Aufträgen. Ein Abo ändert nichts an deinen Sternen oder deinem Platz.', '#/auftritt?seite=bewertungen', 'Bewertungen'],
+      ['Bewertungen', 'Sterne gibt es nur nach bestätigten Aufträgen. Kaufen kann man sie nicht.', '#/auftritt?seite=bewertungen', 'Bewertungen'],
     ] },
     team: { rolle: 'betrieb', icon: '👥', titel: 'Mitarbeiter & Zugänge', kurz: 'Autos zuteilen, Rechte vergeben', steps: [
       ['Mitarbeiter anlegen', 'Lege deine Leute mit Foto und Farbe an und teile ihnen Autos zu.', '#/mitarbeiter', 'Mitarbeiter'],

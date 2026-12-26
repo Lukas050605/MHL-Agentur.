@@ -250,7 +250,7 @@ function openDb(dataDir) {
   db.exec(SCHEMA);
   const ins = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
   ins.run('commission_bp', '1500');      // Startwert 15 %
-  ins.run('agency_vat_bp', '1900');      // USt auf Agenturprovision; 0 falls Agentur Kleinunternehmer
+  ins.run('agency_vat_bp', '0');         // USt auf Agenturprovision; 0 = Kleinunternehmer (§ 19 UStG), sonst 1900
   ins.run('invoice_counter', '0');
 
   // einfache Migrationen für bestehende Datenbanken
@@ -344,8 +344,9 @@ function openDb(dataDir) {
     status TEXT NOT NULL DEFAULT 'neu' CHECK (status IN ('neu','aktiv','abgelehnt','beendet')),
     paid_at TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`);
-  // Provision vorerst aus: Betriebe zahlen stattdessen ein Abo (in der Verwaltung wieder einschaltbar)
-  ins.run('commission_enabled', '0');
+  // Start mit Provision; Abos kommen später (Verwaltung: „buchbar“ je Abo). Bestehende Datenbanken einmalig umstellen.
+  ins.run('commission_enabled', '1');
+  if (ins.run('modell_start', 'provision').changes) db.exec("UPDATE settings SET value = '1' WHERE key = 'commission_enabled'; UPDATE settings SET value = '0' WHERE key = 'agency_vat_bp'");
   db.exec(`CREATE TABLE IF NOT EXISTS subscriptions (
     id INTEGER PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
