@@ -392,14 +392,14 @@
   const M = (t) => el('span', { class: 'missing' }, `[FEHLT: ${t}]`);
   const draft = () => el('div', { class: 'draft' }, el('b', {}, 'Entwurf – rechtlich prüfen lassen. '), 'Dieser Text ist eine Vorlage und keine Rechtsberatung. Fehlende Angaben sind markiert. Vor dem Livegang durch eine Rechtsanwältin oder einen Rechtsanwalt prüfen lassen.');
   const legal = {
-    impressum: () => [el('h1', {}, 'Impressum'), draft(),
+    impressum: () => [el('h1', {}, 'Impressum'),
       el('h2', {}, 'Angaben gemäß § 5 DDG'),
-      el('p', {}, 'MHL Agentur – Aufbereitung mobil, in der Halle & Lackschäden'),
-      el('p', {}, 'Inhaber/in bzw. vertretungsberechtigte Person: ', M('vollständiger Name')), el('p', {}, 'Rechtsform: ', M('z. B. Einzelunternehmen, GmbH')),
-      el('p', {}, 'Anschrift: ', M('ladungsfähige Anschrift')), el('p', {}, 'E-Mail: ', M('E-Mail-Adresse'), ' · Telefon: ', M('Telefonnummer')),
-      el('p', {}, 'Umsatzsteuer-ID gemäß § 27a UStG: ', M('USt-IdNr., falls vorhanden')), el('p', {}, 'Handelsregister: ', M('Registergericht und Nummer, falls eingetragen')),
-      el('h2', {}, 'Datenquellen'), el('p', {}, 'Postleitzahlen und Koordinaten: ', el('a', { href: 'https://www.geonames.org/', target: '_blank', rel: 'noopener' }, 'GeoNames'), ', Lizenz ', el('a', { href: 'https://creativecommons.org/licenses/by/4.0/', target: '_blank', rel: 'noopener' }, 'CC BY 4.0'), ', je Postleitzahl gemittelt.'),
-      el('h2', {}, 'Verbraucherstreitbeilegung'), el('p', {}, 'Wir sind nicht bereit und nicht verpflichtet, an Streitbeilegungsverfahren vor einer Verbraucherschlichtungsstelle teilzunehmen. ', M('prüfen, ob diese Aussage zutrifft'))],
+      el('p', {}, el('b', {}, 'MHL Agentur'), el('br'), 'Vermittlung von Aufträgen für mobile Fahrzeugaufbereitung, Fahrzeugaufbereitung in der Halle und Lackreparaturen'),
+      el('p', {}, 'Lukas Scheuermann', el('br'), 'Himbacher Str. 10', el('br'), '63694 Limeshain', el('br'), 'Deutschland'),
+      el('h2', {}, 'Kontakt'),
+      el('p', {}, 'E-Mail: ', el('a', { href: 'mailto:mhl.agentur@gmail.com' }, 'mhl.agentur@gmail.com'), el('br'), 'Telefon: ', el('a', { href: 'tel:+4915126718415' }, '+49 151 26718415')),
+      el('h2', {}, 'Datenquellen'),
+      el('p', {}, 'Postleitzahlen und Koordinaten stammen von ', el('a', { href: 'https://www.geonames.org/', target: '_blank', rel: 'noopener' }, 'GeoNames'), ' (', el('a', { href: 'https://creativecommons.org/licenses/by/4.0/', target: '_blank', rel: 'noopener' }, 'CC BY 4.0'), '). Die Koordinaten wurden je Postleitzahl gemittelt und gerundet.')],
     datenschutz: () => [el('h1', {}, 'Datenschutzinformationen'), draft(),
       el('h2', {}, '1. Verantwortlicher'), el('p', {}, M('Name und Anschrift des Verantwortlichen, Kontakt')),
       el('h2', {}, '2. Welche Daten wir verarbeiten'),
