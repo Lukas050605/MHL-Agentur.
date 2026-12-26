@@ -49,7 +49,7 @@ Die Demo-Daten sind nur zum Testen gedacht und gehören nicht auf die echte Webs
 
 ## Echter Betrieb (Render, Frankfurt)
 
-Die Einstellungen stehen in `render.yaml`: bezahlter Server mit dauerhaftem Speicher, echte Konten, keine Demo-Daten. Beim Anlegen fragt Render nach `SMTP_PASS` (App-Passwort vom Google-Konto). Der Verwaltungszugang wird beim ersten Start angelegt, das Passwort steht bei Render unter **Environment → ADMIN_PASSWORD**.
+Die Einstellungen stehen in `render.yaml`: bezahlter Server mit dauerhaftem Speicher, echte Konten, keine Demo-Daten. E-Mails sind aus, bis bei Render unter **Environment** die Variable `SMTP_PASS` (App-Passwort vom Google-Konto) ergänzt ist. Der Verwaltungszugang wird beim ersten Start angelegt, das Passwort steht bei Render unter **Environment → ADMIN_PASSWORD**.
 
 ## B) Automatische Tests auf GitHub
 

@@ -30,5 +30,3 @@ services:
         value: mhl.agentur@gmail.com
       - key: MAIL_FROM
         value: "MHL Agentur <mhl.agentur@gmail.com>"
-      - key: SMTP_PASS
-        sync: false
