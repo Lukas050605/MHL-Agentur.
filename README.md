@@ -139,3 +139,7 @@ Wichtig:
 ## Rechtliches
 
 Die Seiten Impressum, Datenschutz, Vermittlungsbedingungen und Verbraucherinformationen sind als **Entwurf** angelegt. Fehlende Angaben sind gelb mit `[FEHLT: …]` markiert. Die Texte sind keine Rechtsberatung und müssen vor dem Livegang anwaltlich geprüft werden. Eine vollständige Rechtskonformität wird nicht behauptet.
+
+## Vorschau der Plattform
+
+`main` zeigt auf mhl-agentur.netlify.app die öffentliche Startseite (`startseite/`). Die Testversion der Plattform läuft als geschützte Netlify-Vorschau über den offenen Pull Request vom Branch `plattform`.
