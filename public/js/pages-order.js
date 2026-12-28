@@ -31,7 +31,7 @@
     };
     const cancelDialog = () => {
       const ci = d.online_pay && d.online_pay.cancel;
-      const rule = !ci ? null : role === 'betrieb' ? `Der Kunde bekommt seine Anzahlung von ${A.eur(d.online_pay.deposit_cents)} komplett zurück. Die Vermittlung trägt dein Betrieb, sie geht von deinem Stripe-Guthaben ab. Ab 2 Absagen in 90 Tagen wird dein Betrieb pausiert.`
+      const rule = !ci ? null : role === 'betrieb' ? `Der Kunde bekommt seine Anzahlung von ${A.eur(d.online_pay.deposit_cents)} komplett zurück. Die Vermittlung trägt dein Betrieb, sie geht von deinem Stripe-Guthaben ab. Ab 2 Absagen in 90 Tagen prüft MHL deinen Betrieb.`
         : ci.free ? `Der Betrieb hat 48 Stunden nicht reagiert. Du bekommst deine ganze Anzahlung von ${A.eur(ci.refund_cents)} zurück.`
           : `Du bekommst ${A.eur(ci.refund_cents)} zurück. MHL behält ${A.eur(ci.keep_cents)} für die Vermittlung. Gesetzliche Rechte bleiben unberührt. Liegt es am Betrieb, nutze stattdessen „Problem melden“.`;
       const ta = el('textarea', {}); const m = el('div');
@@ -169,6 +169,7 @@
     const noShow = () => { const ta = el('textarea', {}), m = el('div');
       const dl = A.dialog('Betrieb ist nicht erschienen', [el('p', {}, 'MHL fragt beim Betrieb nach und entscheidet. War er wirklich nicht da, bekommst du deine ganze Anzahlung zurück.'), A.field('Was ist passiert? (Datum und Uhrzeit)', ta), m,
         el('div', { class: 'row' }, el('button', { class: 'btn primary', onclick: async () => { try { await A.post(`/api/orders/${o.id}/nicht-erschienen`, { reason: ta.value }); dl.close(); A.render(); } catch (e) { m.replaceChildren(A.alert('err', e.message)); } } }, 'Melden'), el('button', { class: 'btn ghost', onclick: () => dl.close() }, 'Abbrechen'))]); };
+    if (role === 'kunde' && o.status !== 'storniert') secondary.push(el('a', { class: 'btn ghost sm', href: '#/widerruf?auftrag=' + o.id }, 'Vertrag widerrufen'));
     if (role === 'kunde' && sec && ['vergeben', 'in_bearbeitung'].includes(o.status)) secondary.push(el('button', { class: 'btn ghost sm', onclick: noShow }, 'Betrieb ist nicht erschienen'));
     if (role !== 'admin' && !isMa && ['vergeben', 'in_bearbeitung'].includes(o.status)) secondary.push(el('button', { class: 'btn ghost sm danger-text', onclick: cancelDialog }, 'Auftrag stornieren'));
     if (role !== 'admin' && !['storniert', 'abgeschlossen', 'klaerung'].includes(o.status)) secondary.push(el('button', { class: 'link small', onclick: disputeDialog }, 'Problem melden'));

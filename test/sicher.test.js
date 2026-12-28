@@ -170,11 +170,13 @@ test('Storno: Kunde verliert nur die Vermittlung, nach 48 Stunden Stille ist es 
   assert.equal(db.prepare('SELECT SUM(amount_cents) s FROM payments WHERE commission_id = ?').get(c.kom().id).s, 1500);
 });
 
-test('Betrieb sagt zweimal ab: Kunde bekommt alles, Betrieb wird pausiert, Verwaltung gibt wieder frei', async () => {
+test('Betrieb sagt zweimal ab: Kunde bekommt alles, Verwaltung wird gewarnt und pausiert selbst', async () => {
   const co = await betrieb(); refunds.length = 0;
   for (let i = 0; i < 2; i++) { const a = await auftrag(co); await ok(a.b('POST', `/api/orders/${a.id}/cancel`, { reason: 'keine Zeit' })); }
   await wait(); assert.deepEqual(refunds.map((x) => [x.amount, x.refund_application_fee]), [[2320, false], [2320, false]]);
   const k = await reg('kunde'), rid = await mkRequest(k);
+  assert.ok(db.prepare("SELECT 1 FROM notifications WHERE title = 'Betrieb prüfen'").get()); assert.equal(db.prepare('SELECT paused_reason p FROM companies WHERE id = ?').get(co.cid).p, '');
+  await ok(admin('POST', `/api/admin/companies/${co.cid}/freigabe`, { action: 'pausieren', reason: 'Zwei Absagen' }));
   await no(co.b('POST', `/api/requests/${rid}/offers`, angebot), 409, /pausiert/);
   await ok(admin('POST', `/api/admin/companies/${co.cid}/freigabe`, { action: 'fortsetzen' })); await mkOffer(co.b, rid);
 });
@@ -295,4 +297,26 @@ test('Gemerkt: verschwindet nach dem Angebot, kommt nach dem Zurückziehen wiede
   await ok(b('POST', `/api/jobs/${rid}/bookmark`)); assert.equal(await n(), 1);
   const oid = await mkOffer(b, rid); assert.equal(await n(), 0);
   await ok(b('POST', `/api/offers/${oid}/withdraw`)); assert.equal(await n(), 1);
+});
+
+test('Betriebsangaben nur im Bestellfenster und nur für den richtigen Kunden', async () => {
+  const { b } = await betrieb(), k = await reg('kunde'), oid = await mkOffer(b, await mkRequest(k));
+  assert.equal((await ok(k('GET', `/api/offers/${oid}/anbieter`))).phone, '06187 1111');
+  await no((await reg('kunde'))('GET', `/api/offers/${oid}/anbieter`), 404); await no(client()('GET', `/api/offers/${oid}/anbieter`), 401);
+});
+
+test('Widerruf: hält Auftrag und Abbuchung an, geht ohne Anmeldung, fremde E-Mail hält nichts an', async () => {
+  charges.length = 0; const a = await auftrag(); await fertig(a); faellig(a);
+  const mail = db.prepare('SELECT email FROM users WHERE id = ?').get(a.o().customer_id).email, w = { name: 'Erika Test', order_ref: 'Auftrag #' + a.id, part: 'beide' };
+  await ok(client()('POST', '/api/widerruf', { ...w, email: 'fremd@test.de' })); assert.equal(a.o().status, 'fertig_gemeldet');
+  assert.ok((await ok(client()('POST', '/api/widerruf', { ...w, email: mail }))).received); assert.equal(a.o().status, 'klaerung');
+  await app.locals.tick(); assert.equal(charges.length, 0);
+  const l = (await ok(admin('GET', '/api/admin/widerrufe'))).withdrawals; assert.equal(l[0].order_id, a.id); assert.equal(l[1].order_id, null);
+  await ok(admin('POST', `/api/admin/widerrufe/${l[0].id}/erledigt`, { note: 'erstattet' })); await no(a.k('GET', '/api/admin/widerrufe'), 403);
+  await no(client()('POST', '/api/widerruf', { ...w, email: 'x' }), 400);
+});
+
+test('Kunde bekommt eine Bestätigung mit allen Vertragsdaten', async () => {
+  const a = await auftrag(), n = db.prepare("SELECT body FROM notifications WHERE kind = 'auftrag_bestaetigt' AND link = ?").get('#/auftrag/' + a.id);
+  assert.match(n.body, /Gesamtpreis: 116,00/);
 });

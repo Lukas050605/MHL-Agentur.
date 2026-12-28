@@ -296,6 +296,18 @@ function openDb(dataDir) {
   addCol('orders', 'auto_started_at', 'TEXT');
   addCol('orders', 'reminded', 'INTEGER NOT NULL DEFAULT 0');
   addCol('files', 'order_id', 'INTEGER');
+  // Widerrufe von Verbrauchern (§ 356a BGB): Erklärung mit Eingangszeit
+  db.exec(`CREATE TABLE IF NOT EXISTS withdrawals (
+    id INTEGER PRIMARY KEY,
+    order_id INTEGER,
+    order_ref TEXT NOT NULL,
+    name TEXT NOT NULL,
+    email TEXT NOT NULL,
+    part TEXT NOT NULL,
+    done_at TEXT,
+    note TEXT NOT NULL DEFAULT '',
+    received_at TEXT NOT NULL
+  )`);
   db.exec(`CREATE TABLE IF NOT EXISTS deposits (
     id INTEGER PRIMARY KEY,
     offer_id INTEGER NOT NULL,

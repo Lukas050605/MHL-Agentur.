@@ -121,7 +121,7 @@
         el('div', { class: 'row' },
           c.waiting && c.complete ? el('button', { class: 'btn primary sm', onclick: async () => { try { await A.post(`/api/admin/companies/${c.id}/freigabe`, { action: 'freigeben' }); A.toast('Freigeschaltet'); A.render(); } catch (e) { A.toast(e.message); } } }, 'Freischalten') : null,
           c.paused_reason ? el('button', { class: 'btn primary sm', onclick: async () => { try { await A.post(`/api/admin/companies/${c.id}/freigabe`, { action: 'fortsetzen' }); A.render(); } catch (e) { A.toast(e.message); } } }, 'Wieder freigeben')
-            : el('button', { class: 'btn ghost sm', onclick: () => prompt2('Betrieb pausieren', [['reason', 'Grund (nur für dich sichtbar)', '']], (v) => A.post(`/api/admin/companies/${c.id}/freigabe`, { action: 'pausieren', ...v })) }, 'Pausieren'),
+            : el('button', { class: 'btn ghost sm', onclick: () => prompt2('Betrieb pausieren', [['reason', 'Grund (bekommt der Betrieb per E-Mail)', '']], (v) => A.post(`/api/admin/companies/${c.id}/freigabe`, { action: 'pausieren', ...v })) }, 'Pausieren'),
           el('button', { class: 'btn ghost sm', onclick: () => prompt2('Prüfung dokumentieren', [['kind', 'Art (gewerbe, versicherung, sonstiges)', 'gewerbe'], ['file_id', 'Datei-ID des geprüften Nachweises (optional)', c.files[0] ? c.files[0].id : ''], ['valid_until', 'Gültig bis (JJJJ-MM-TT, optional)', ''], ['note', 'Prüfvermerk: was wurde wie geprüft?', '', { textarea: true }]], (v) => A.post(`/api/admin/companies/${c.id}/verify`, v)) }, 'Nachweis als geprüft dokumentieren'),
           el('button', { class: 'btn danger sm', onclick: async () => { if (confirm(c.locked ? 'Betrieb entsperren?' : 'Betrieb sperren? Er wird sofort abgemeldet.')) { await A.post(`/api/admin/companies/${c.id}/lock`, { locked: !c.locked }); A.render(); } } }, c.locked ? 'Entsperren' : 'Sperren')))));
     },
@@ -133,8 +133,11 @@
         el('td', {}, r.status === 'offen' ? el('button', { class: 'link', onclick: () => prompt2('Meldung erledigen', [['note', 'Vermerk', ''], ['hide_target', 'Inhalt ausblenden? (ja/nein)', 'nein']], (v) => A.post(`/api/admin/reports/${r.id}/resolve`, { note: v.note, hide_target: v.hide_target.trim().toLowerCase() === 'ja' })) }, 'Erledigen') : null))));
     },
     async auftraege() {
-      const { orders } = await A.get('/api/admin/orders');
-      return table(['#', 'Leistung', 'Betrieb', 'Kunde', 'Preis', 'Status', 'Bestätigungen', 'Aktionen'], orders.map((o) => el('tr', {},
+      const [{ orders }, { withdrawals }] = await Promise.all([A.get('/api/admin/orders'), A.get('/api/admin/widerrufe')]);
+      const wd = withdrawals.length ? el('section', { class: 'stack' }, el('h3', {}, 'Widerrufe'), table(['Eingang', 'Auftrag', 'Name', 'Umfang', 'Stand'], withdrawals.map((w) => el('tr', {},
+        el('td', {}, A.date(w.received_at)), el('td', {}, w.order_id ? el('a', { href: '#/auftrag/' + w.order_id }, '#' + w.order_id) : `„${w.order_ref}“, bitte zuordnen`), el('td', {}, w.name, el('br'), el('a', { class: 'small', href: 'mailto:' + w.email }, w.email)), el('td', {}, w.part),
+        el('td', {}, w.done_at ? 'Erledigt: ' + w.note : el('button', { class: 'link', onclick: () => prompt2('Widerruf erledigt', [['note', 'Was wurde gemacht?', '']], (v) => A.post(`/api/admin/widerrufe/${w.id}/erledigt`, v)) }, 'Als erledigt eintragen')))))) : null;
+      return el('div', { class: 'stack' }, wd, el('h3', {}, 'Aufträge'), table(['#', 'Leistung', 'Betrieb', 'Kunde', 'Preis', 'Status', 'Bestätigungen', 'Aktionen'], orders.map((o) => el('tr', {},
         el('td', {}, el('a', { href: '#/auftrag/' + o.id }, o.id)), el('td', {}, A.serviceText(o)), el('td', {}, o.company_name), el('td', {}, o.customer_email),
         el('td', {}, A.eur(o.gross_cents), o.refund_cents ? el('div', { class: 'small' }, 'Erstattet: ' + A.eur(o.refund_cents)) : null),
         el('td', {}, A.statusChip(o.status), o.dispute_reason ? el('div', { class: 'small muted' }, o.dispute_reason) : null),
@@ -148,7 +151,7 @@
           : el('div', { class: 'stack' },
           ['klaerung', 'fertig_gemeldet', 'vergeben', 'in_bearbeitung'].includes(o.status) ? el('button', { class: 'link', onclick: () => prompt2('Als durchgeführt & bezahlt bestätigen', [['paid_amount', 'Tatsächlich gezahlter Gesamtpreis (€)', (o.gross_cents / 100).toFixed(2).replace('.', ',')], ['note', 'Klärungsvermerk (Beleg, Rücksprache …)', '', { textarea: true }]], (v) => A.post(`/api/admin/orders/${o.id}/resolve`, { action: 'bestaetigen', ...v })) }, 'Klären: bestätigen') : null,
           ['klaerung', 'fertig_gemeldet', 'vergeben', 'in_bearbeitung'].includes(o.status) ? el('button', { class: 'link', onclick: () => prompt2('Auftrag stornieren', [['note', 'Begründung', '', { textarea: true }]], (v) => A.post(`/api/admin/orders/${o.id}/resolve`, { action: 'stornieren', ...v })) }, 'Klären: stornieren') : null,
-          o.status !== 'storniert' ? el('button', { class: 'link', onclick: () => prompt2('Rückerstattung erfassen', [['amount', 'Erstatteter Betrag an den Kunden (brutto, €)', ''], ['note', 'Vermerk', '']], (v) => A.post(`/api/admin/orders/${o.id}/refund`, v)) }, 'Rückerstattung') : null)))));
+          o.status !== 'storniert' ? el('button', { class: 'link', onclick: () => prompt2('Rückerstattung erfassen', [['amount', 'Erstatteter Betrag an den Kunden (brutto, €)', ''], ['note', 'Vermerk', '']], (v) => A.post(`/api/admin/orders/${o.id}/refund`, v)) }, 'Rückerstattung') : null))))));
     },
     async provisionen() {
       const { commissions } = await A.get('/api/admin/commissions');

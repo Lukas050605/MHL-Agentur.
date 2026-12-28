@@ -194,7 +194,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     if (!mailer) return;
     Promise.resolve().then(() => mailer.send({ to, subject, text })).catch((e) => console.error('E-Mail konnte nicht gesendet werden:', e.code || e.message));
   };
-  const MAIL_KINDS = new Set(['neues_angebot', 'termin', 'fertig_gemeldet', 'neue_anfrage', 'direkte_anfrage', 'angebot_angenommen', 'online_bezahlt', 'storniert', 'rest_offen', 'betrieb_still', 'klaerung', 'verwaltung', 'freigabe', 'pause']); // diese Meldungen gehen zusätzlich per E-Mail raus
+  const MAIL_KINDS = new Set(['neues_angebot', 'termin', 'fertig_gemeldet', 'neue_anfrage', 'direkte_anfrage', 'angebot_angenommen', 'online_bezahlt', 'storniert', 'rest_offen', 'betrieb_still', 'klaerung', 'verwaltung', 'freigabe', 'pause', 'auftrag_bestaetigt', 'widerruf']); // diese Meldungen gehen zusätzlich per E-Mail raus
   const notify = (userId, kind, title, body = '', link = '', fanOut = true) => {
     if (!userId) return;
     if (mailer && MAIL_KINDS.has(kind)) {
@@ -1379,11 +1379,59 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     return orderId;
   }
 
+  // Bestätigung mit allen Vertragsdaten, geht auch per E-Mail an den Kunden
+  function orderMail(id) {
+    const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(id), f = db.prepare('SELECT * FROM offers WHERE id = ?').get(o.offer_id), c = companyById(o.company_id), r = getRequest(o.request_id);
+    notify(o.customer_id, 'auftrag_bestaetigt', `Auftrag #${o.id} ist bestätigt`, [
+      `Du hast ${c.name} beauftragt: ${orderLabel(o)}.`, '',
+      `Gesamtpreis: ${formatCents(o.gross_cents)}`, `Festpreis des Betriebs: ${formatCents(fixedOf(o))}`, ...(o.gross_cents > fixedOf(o) ? [`Vermittlung MHL: ${formatCents(o.gross_cents - fixedOf(o))}`] : []),
+      ...(o.deposit_cents ? [`Angezahlt: ${formatCents(o.deposit_cents)}`, `Rest nach der Arbeit: ${formatCents(o.gross_cents - o.deposit_cents)}`] : []), '',
+      `Leistung: ${f.scope}`, `Ort: ${f.location === 'mobil' ? 'mobil bei dir' : 'beim Betrieb'}`, `Termin: ${f.appointment}`, `Dauer: ${f.duration}`, ...(f.location === 'mobil' ? [`Anfahrt: ${f.travel_included ? 'im Preis enthalten' : f.travel_note}`] : []), `Fahrzeug: ${r.vehicle_make} ${r.vehicle_model}`, '',
+      'Dein Vertragspartner für die Arbeit:', c.name, c.contact_person, c.street, `${c.plz} ${c.city}`, `Telefon ${c.phone}`, c.email, '',
+      'Widerrufen kannst du in deinem Auftrag oder unten auf jeder Seite über „Vertrag widerrufen“.'].join('\n'), '#/auftrag/' + o.id);
+  }
+  // Letztes Bestellfenster: vollständige Angaben zum Betrieb. Nur für den Kunden mit einem offenen Angebot, nicht in Suche oder Angebotsliste.
+  app.get('/api/offers/:id/anbieter', need('kunde'), h((req) => {
+    const { o } = openOffer(Number(req.params.id), req.user.id), c = companyById(o.company_id);
+    audit(req.user.id, 'anbieter_angaben', 'offer', o.id);
+    return { name: c.name, contact_person: c.contact_person, street: c.street, plz: c.plz, city: c.city, phone: c.phone, email: c.email };
+  }));
+
+  // Vertrag widerrufen: ohne Anmeldung möglich, Eingangsbestätigung sofort per E-Mail
+  const PARTS = { beide: 'Fahrzeugarbeiten und Vermittlung', arbeit: 'nur Fahrzeugarbeiten', vermittlung: 'nur Vermittlung' };
+  app.post('/api/widerruf', h((req) => {
+    throttle('widerruf:' + req.ip);
+    const b = req.body || {};
+    const name = str(b.name, 'Name', { min: 2, max: 120 }), email = emailOf(b.email), part = oneOf(b.part || 'beide', PARTS, 'Vertragsteil');
+    const ref = str(b.order_ref, 'Auftragsnummer', { max: 60 });
+    const nr = Number((ref.match(/\d+/) || [])[0]);
+    const found = nr ? db.prepare('SELECT o.*, u.email AS customer_email FROM orders o JOIN users u ON u.id = o.customer_id WHERE o.id = ?').get(nr) : null;
+    // Zuordnen nur, wenn der Kunde angemeldet ist oder die E-Mail zum Auftrag passt. Sonst prüft die Verwaltung.
+    const o = found && ((req.user && req.user.id === found.customer_id) || found.customer_email.toLowerCase() === email.toLowerCase()) ? found : null;
+    const now = new Date(), when = now.toLocaleString('de-DE', { timeZone: 'Europe/Berlin', dateStyle: 'long', timeStyle: 'medium' }) + ' Uhr';
+    const id = Number(db.tx(() => {
+      const x = db.prepare('INSERT INTO withdrawals (order_id, order_ref, name, email, part, received_at) VALUES (?,?,?,?,?,?)').run(o ? o.id : null, ref, name, email, part, now.toISOString()).lastInsertRowid;
+      if (o) {
+        if (['vergeben', 'in_bearbeitung', 'fertig_gemeldet'].includes(o.status)) setOrderStatus(o, 'klaerung', { dispute_reason: `Kunde hat am ${when} widerrufen (${PARTS[part]})` }); // hält auch die Abbuchung an
+        sysMsg(o.id, `Der Kunde hat am ${when} den Widerruf erklärt (${PARTS[part]}).`);
+      }
+      return x;
+    }));
+    if (o) pay.closeCheckout(o.id);
+    const text = `Name: ${name}\nAuftrag: ${ref}\nWiderrufen: ${PARTS[part]}\nE-Mail: ${email}\nEingegangen am: ${when}`;
+    sendMail(email, 'Dein Widerruf ist eingegangen – MHL Agentur', `Hallo ${name},\n\nwir haben deinen Widerruf erhalten.\n\n${text}\n\nMHL prüft den Vorgang und meldet sich bei dir.\n\nViele Grüße\nMHL Agentur`);
+    tellAdmins('Widerruf eingegangen', `${text}\n${o ? 'Der Auftrag ist angehalten. Bitte zeitnah entscheiden, eine Rückzahlung muss in der Regel innerhalb von 14 Tagen raus.' : 'Der Widerruf passt zu keinem Auftrag mit dieser E-Mail. Bitte selbst zuordnen.'}`, '#/verwaltung?tab=auftraege');
+    if (o) notify(companyUserId(o.company_id), 'widerruf', 'Kunde hat widerrufen', `Zu „${orderLabel(o)}“ ist ein Widerruf eingegangen (${PARTS[part]}). Bitte fang nicht mit der Arbeit an oder unterbrich sie. MHL meldet sich.`, '#/auftrag/' + o.id);
+    audit(req.user ? req.user.id : null, 'widerruf', 'order', o ? o.id : null, `#${id} ${part}`);
+    return { id, received: when, mail: !!mailer };
+  }));
+
   // Kunde nimmt Angebot ohne Anzahlung an (Abo-Betriebe). Alle anderen gehen über /anzahlung in zahlung.js.
   app.post('/api/offers/:id/accept', need('kunde'), h((req) => {
     const { o, data } = checkAccept(Number(req.params.id), req.user.id, req.body || {});
     if (pay.needsDeposit(companyById(o.company_id))) throw new HttpError(409, 'Dieser Auftrag startet mit einer Anzahlung. Bitte lade die Seite neu.');
     const id = db.tx(() => acceptOffer(o.id, req.user.id, data));
+    orderMail(id);
     audit(req.user.id, 'accept', 'order', id);
     return { order_id: id };
   }));
@@ -1441,7 +1489,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     }
   }
 
-  pay = mountPayments(app, payments, { canMail: !!mailer, safe, hasAbo, checkAccept, acceptOffer, reqTitle, db, need, HttpError, loadOrder, companyById, requireCompany, commissionOf, setOrderStatus, setCommission, markCleaned, notify, audit, sysMsg: (...a) => sysMsg(...a), orderLabel, companyUserId, formatCents, truthy });
+  pay = mountPayments(app, payments, { orderMail, canMail: !!mailer, safe, hasAbo, checkAccept, acceptOffer, reqTitle, db, need, HttpError, loadOrder, companyById, requireCompany, commissionOf, setOrderStatus, setCommission, markCleaned, notify, audit, sysMsg: (...a) => sysMsg(...a), orderLabel, companyUserId, formatCents, truthy });
 
   app.get('/api/orders/:id', need(), h((req) => {
     const { o, role } = loadOrder(req);
@@ -1487,15 +1535,14 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
   const noCash = () => new HttpError(409, 'Dieser Auftrag wird nur online bezahlt. Barzahlung und Überweisung am Portal vorbei sind nicht möglich.');
   const reacted = (o) => db.prepare("UPDATE orders SET provider_reacted_at = COALESCE(provider_reacted_at, datetime('now')) WHERE id = ?").run(o.id);
   const orderPhotos = (id) => db.prepare("SELECT id, kind FROM files WHERE order_id = ? ORDER BY created_at, rowid").all(id).map((f) => ({ id: f.id, kind: f.kind.replace('auftrag_', '') }));
-  // Absagen nach der Freigabe und bestätigtes Nichterscheinen zählen 90 Tage. Ab 2 wird der Betrieb automatisch pausiert.
+  // Absagen nach der Freigabe und bestätigtes Nichterscheinen zählen 90 Tage. Ab 2 prüft die Verwaltung den Betrieb, gesperrt wird nie automatisch.
   const strikesOf = (c) => db.prepare(`SELECT COUNT(*) AS n FROM orders o LEFT JOIN users u ON u.id = o.cancelled_by WHERE o.company_id = ? AND o.deposit_paid_at IS NOT NULL AND o.status = 'storniert' AND (o.noshow = 2 OR u.role = 'betrieb')
     AND datetime(o.cancelled_at) >= datetime('now','-90 days') AND datetime(o.cancelled_at) > datetime(?)`).get(c.id, c.strikes_since || '2000-01-01').n;
   const strikeCheck = (companyId) => {
     const c = companyById(companyId), n = strikesOf(c);
     if (n < 2 || c.paused_reason) return;
-    db.prepare('UPDATE companies SET paused_reason = ? WHERE id = ?').run(`${n} Absagen oder Nichterscheinen in 90 Tagen`, c.id);
-    tellAdmins('Betrieb automatisch pausiert', `${c.name}: ${n} Absagen oder Nichterscheinen in 90 Tagen. Er bekommt keine neuen Aufträge, bis du ihn wieder freigibst.`, '#/verwaltung?tab=betriebe');
-    notify(c.user_id, 'pause', 'Dein Betrieb ist pausiert', 'Du hast mehrere bezahlte Aufträge abgesagt oder bist nicht erschienen. Bitte melde dich bei der MHL Agentur.', '#/heute');
+    tellAdmins('Betrieb prüfen', `${c.name}: ${n} Absagen oder Nichterscheinen in 90 Tagen. Bitte schau dir die Fälle an und hör den Betrieb an, bevor du ihn pausierst.`, '#/verwaltung?tab=betriebe');
+    notify(c.user_id, 'pause', 'Mehrere Absagen in kurzer Zeit', `In den letzten 90 Tagen gab es ${n} Absagen oder versäumte Termine bei bezahlten Aufträgen. MHL prüft das. Bitte schreib an die MHL Agentur, wenn es gute Gründe gab. Bis dahin bleibt dein Betrieb aktiv.`, '#/heute');
   };
 
   // Fotos zum Auftrag (vorher und nachher): Beleg für beide Seiten, danach nicht mehr änderbar
@@ -2175,7 +2222,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
       notify(c.user_id, 'freigabe', 'Du bist freigeschaltet 🎉', 'MHL hat deinen Betrieb geprüft. Du kannst jetzt Angebote abgeben.', '#/auftraege');
     } else if (action === 'pausieren') {
       db.prepare('UPDATE companies SET paused_reason = ? WHERE id = ?').run(str(b.reason, 'Grund', { min: 3, max: 300 }), c.id);
-      notify(c.user_id, 'pause', 'Dein Betrieb ist pausiert', 'Du bekommst gerade keine neuen Aufträge. Bitte melde dich bei der MHL Agentur.', '#/heute');
+      notify(c.user_id, 'pause', 'Dein Betrieb ist pausiert', `Du bekommst gerade keine neuen Aufträge. Laufende Aufträge gehen weiter. Grund: ${String(b.reason).trim()}. Du kannst der Pause jederzeit widersprechen, schreib dazu an die MHL Agentur.`, '#/heute');
     } else {
       db.prepare("UPDATE companies SET paused_reason = '', strikes_since = datetime('now') WHERE id = ?").run(c.id);
       notify(c.user_id, 'freigabe', 'Dein Betrieb ist wieder aktiv', 'Du kannst wieder Angebote abgeben.', '#/heute');
@@ -2211,6 +2258,13 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     return { orders: rows.map((o) => ({ ...o, commission: commissionOf(o.id) })) };
   }));
 
+  admin.get('/widerrufe', h(() => ({ withdrawals: db.prepare('SELECT * FROM withdrawals ORDER BY done_at IS NOT NULL, id DESC LIMIT 200').all().map((w) => ({ ...w, part: PARTS[w.part] })) })));
+  admin.post('/widerrufe/:id/erledigt', h((req) => {
+    const note = str((req.body || {}).note, 'Vermerk', { min: 3, max: 500 });
+    if (!db.prepare("UPDATE withdrawals SET done_at = datetime('now'), note = ? WHERE id = ?").run(note, Number(req.params.id)).changes) throw notFound();
+    audit(req.user.id, 'widerruf_erledigt', 'withdrawal', Number(req.params.id), note);
+    return { ok: true };
+  }));
   // Online bezahlte Aufträge: weiterlaufen lassen, alles erstatten oder ohne Restzahlung abschließen
   const resolveSecured = (req, o, b) => {
     const action = oneOf(b.action, { fortsetzen: 1, erstatten: 1, nicht_erschienen: 1, abschliessen: 1 }, 'Aktion');

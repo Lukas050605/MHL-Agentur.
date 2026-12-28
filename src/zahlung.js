@@ -16,7 +16,7 @@ function mountWebhook(app, express, payments, handlers) {
 }
 
 function mountPayments(app, payments, ctx) {
-  const { canMail, safe, hasAbo, checkAccept, acceptOffer, reqTitle, db, need, HttpError, loadOrder, companyById, requireCompany, commissionOf, setOrderStatus, setCommission, markCleaned, notify, audit, sysMsg, orderLabel, companyUserId, formatCents, truthy } = ctx;
+  const { orderMail, canMail, safe, hasAbo, checkAccept, acceptOffer, reqTitle, db, need, HttpError, loadOrder, companyById, requireCompany, commissionOf, setOrderStatus, setCommission, markCleaned, notify, audit, sysMsg, orderLabel, companyUserId, formatCents, truthy } = ctx;
   const on = () => !!(payments && payments.webhookSecret);
   const ha = (fn) => (req, res, next) => Promise.resolve().then(() => fn(req, res)).then((r) => res.json(r)).catch((e) => {
     if (e instanceof HttpError) return next(e);
@@ -189,6 +189,7 @@ function mountPayments(app, payments, ctx) {
           sysMsg(oid, `Die Anzahlung von ${formatCents(p.amount_cents)} ist da. Die Kontaktdaten sind freigegeben.`);
           return oid;
         });
+        orderMail(orderId);
         audit(p.customer_id, 'accept', 'order', orderId, `Anzahlung ${formatCents(p.amount_cents)} ${payments.mode}`);
         return { order_id: orderId };
       } catch (e) { if (!(e instanceof HttpError)) throw e; problem = e.message; }

@@ -342,10 +342,11 @@
         o.fee_cents ? el('span', {}, el('b', {}, `Vermittlung MHL (${A.pct(o.commission_bp)}): `), A.eur(o.fee_cents)) : null),
       el('div', {}, el('b', {}, 'Leistungsumfang'), el('p', {}, o.scope)),
       o.extras ? el('div', {}, el('b', {}, 'Mögliche Zusatzleistungen (nur nach ausdrücklicher Vereinbarung)'), el('p', {}, o.extras)) : null,
-      o.status === 'offen' && data.editable ? el('div', { class: 'row' }, (open.length === 1 ? (b) => A.markNext(b, 'Nächster Schritt: prüfen und beauftragen') : (b) => b)(el('button', { class: 'btn primary', onclick: () => acceptDialog(o) }, 'Dieses Angebot verbindlich beauftragen')), el('button', { class: 'link small', onclick: () => A.reportDialog('offer', o.id) }, 'Angebot melden')) : null);
+      o.status === 'offen' && data.editable ? el('div', { class: 'row' }, (open.length === 1 ? (b) => A.markNext(b, 'Nächster Schritt: prüfen und beauftragen') : (b) => b)(el('button', { class: 'btn primary', onclick: () => acceptDialog(o) }, 'Weiter zur Bestellung')), el('button', { class: 'link small', onclick: () => A.reportDialog('offer', o.id) }, 'Angebot melden')) : null);
 
     const acceptDialog = (o) => {
-      const msg = el('div');
+      const msg = el('div'), seller = el('div', {}, el('p', { class: 'small muted' }, 'Angaben zum Betrieb werden geladen …'));
+      A.get(`/api/offers/${o.id}/anbieter`).then((c) => seller.replaceChildren(el('p', {}, el('b', {}, 'Dein Vertragspartner für die Arbeit: '), el('br'), c.name, el('br'), c.contact_person, el('br'), `${c.street}, ${c.plz} ${c.city}`, el('br'), `${c.phone} · ${c.email}`))).catch((e) => seller.replaceChildren(A.alert('err', e.message)));
       const team = (o.company && o.company.team) || [];
       const addr = A.input('accept_address', '', { autocomplete: 'street-address' });
       const c1 = el('input', { type: 'checkbox' }), c2 = el('input', { type: 'checkbox' }), c3 = el('input', { type: 'checkbox' }), c4 = el('input', { type: 'checkbox' });
@@ -369,6 +370,7 @@
           el('div', { class: 'sum' }, el('span', {}, 'Gesamtpreis'), el('span', {}, A.eur(o.gross_cents))),
           dep ? el('div', {}, el('span', {}, dep.rest_cents ? 'Jetzt anzahlen' : 'Jetzt bezahlen'), el('b', {}, A.eur(dep.cents))) : null,
           dep && dep.rest_cents ? el('div', {}, el('span', {}, 'Rest erst nach der Arbeit'), el('b', {}, A.eur(dep.rest_cents))) : null),
+        seller,
         dep ? A.depositInfo(o) : null,
         el('p', {}, el('b', {}, 'Leistungsumfang: '), o.scope),
         team.length ? el('fieldset', { class: 'wish' }, el('legend', {}, 'Wunsch-Mitarbeiter', el('span', { class: 'legend-hint' }, ' (optional)')),
@@ -386,7 +388,7 @@
         dep && A.meta.onlinePay && A.meta.onlinePay.test ? A.testHint() : null,
         msg,
         el('div', { class: 'row' },
-          el('button', { class: 'btn primary', onclick: send }, dep ? `Zahlungspflichtig beauftragen · ${A.eur(dep.cents)}` : 'Zahlungspflichtig beauftragen'),
+          el('button', { class: 'btn primary', onclick: send }, 'Zahlungspflichtig bestellen'),
           el('button', { class: 'btn ghost', onclick: () => d.close() }, 'Abbrechen'))]);
       A.guide(d, [[r.address_private ? null : addr.closest('label'), 'Anschrift eintragen', () => !!addr.value.trim()], [c1.closest('label'), 'Lesen und bestätigen', () => c1.checked], [c2.closest('label'), 'Lesen und bestätigen', () => c2.checked], [dep ? c3.closest('label') : null, 'Lesen und bestätigen', () => c3.checked], [auto ? c4.closest('label') : null, 'Lesen und bestätigen', () => c4.checked], [d.querySelector('button.btn.primary'), dep ? 'Weiter zur sicheren Zahlung' : 'Jetzt beauftragen']]);
     };
