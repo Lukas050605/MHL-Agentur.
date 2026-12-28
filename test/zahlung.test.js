@@ -31,7 +31,7 @@ const fake = {
 let server, base, db, dir, admin;
 before(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mhl-pay-'));
-  const app = createApp({ dataDir: dir, authLimit: 1000, payments: { stripe: fake, baseUrl: 'https://mhl.test', mode: 'test', webhookSecret: SECRET } });
+  const app = createApp({ dataDir: dir, authLimit: 1000, securePay: false, payments: { stripe: fake, baseUrl: 'https://mhl.test', mode: 'test', webhookSecret: SECRET } });
   db = app.locals.db;
   db.prepare("INSERT INTO users (email, pw_hash, name, role) VALUES ('admin@test.de', ?, 'Admin', 'admin')").run(hashPassword('admin-passwort-123'));
   await new Promise((r) => { server = app.listen(0, r); }); base = 'http://127.0.0.1:' + server.address().port;

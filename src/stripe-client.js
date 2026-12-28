@@ -1,7 +1,7 @@
 'use strict';
 // Verbindung zu Stripe. Aktiv nur, wenn STRIPE_SECRET_KEY gesetzt ist. Schlüssel nie ins Repository schreiben.
 // Den Webhook legt der Server beim Start selbst an und merkt sich das Prüfgeheimnis in der Datenbank.
-const EVENTS = ['checkout.session.completed', 'checkout.session.async_payment_succeeded', 'checkout.session.async_payment_failed', 'charge.refunded', 'charge.dispute.created', 'account.updated'];
+const EVENTS = ['checkout.session.completed', 'checkout.session.async_payment_succeeded', 'checkout.session.async_payment_failed', 'charge.refunded', 'refund.failed', 'charge.dispute.created', 'account.updated'];
 
 function paymentsFromEnv(env = process.env, makeClient) {
   const key = (env.STRIPE_SECRET_KEY || '').trim();
@@ -20,7 +20,9 @@ async function ensureWebhook(payments, db) {
   let old = null; try { old = JSON.parse(db.setting(name) || 'null'); } catch { /* neu anlegen */ }
   if (old && old.url === url && old.secret) {
     const still = await payments.stripe.webhookEndpoints.retrieve(old.id).catch((e) => { if (e.statusCode === 404) return null; throw e; });
-    if (still && still.status !== 'disabled') { payments.webhookSecret = old.secret; return; }
+    if (still && still.status !== 'disabled') {
+      if (EVENTS.some((e) => !(still.enabled_events || []).includes(e))) await payments.stripe.webhookEndpoints.update(old.id, { enabled_events: EVENTS });
+      payments.webhookSecret = old.secret; return; }
   }
   const w = await payments.stripe.webhookEndpoints.create({ url, connect: true, enabled_events: EVENTS, description: 'MHL Agentur: Zahlungen' });
   db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(name, JSON.stringify({ id: w.id, url, secret: w.secret }));

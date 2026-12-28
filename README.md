@@ -134,10 +134,19 @@ Wichtig:
 2. Bei Render unter **Environment** `STRIPE_SECRET_KEY` eintragen, erst `sk_test_…`, später `sk_live_…`. Nie ins Repository schreiben.
 3. Neu starten. Den Webhook legt der Server selbst an. Im Protokoll steht „Online-Zahlung ist an“.
 
-So läuft es: Der Betrieb verbindet sein eigenes Stripe-Konto unter `#/zahlungen`. Nach der Fertigmeldung zahlt der Kunde bei Stripe direkt an den Betrieb, die Vermittlung geht als `application_fee_amount` automatisch an MHL. Die Stripe-Gebühr trägt der Betrieb. Als Ausgleich lässt MHL ihm bei Online-Zahlung, was über 15 % liegt, höchstens 1 % vom Festpreis. Der Kunde zahlt immer denselben Preis. Der Auftrag wird erst abgeschlossen, wenn Stripe die Zahlung bestätigt hat (signierter Webhook, dazu Nachfrage bei der Rückkehr).
+### Sicherer Ablauf (immer aktiv, wenn der Server normal startet)
+
+1. **Beauftragen = Anzahlung.** Ohne bestätigte Stripe-Zahlung gibt es keinen Auftrag und keine Kontaktdaten. Anzahlung: 20 % vom Gesamtpreis, mindestens Vermittlung + 0,50 €. Die Vermittlung geht als `application_fee_amount` sofort an MHL.
+2. **Rest nach der Arbeit.** Der Betrieb lädt ein Nachher-Foto hoch und meldet fertig, der Kunde zahlt den Rest online. Bar ist gesperrt.
+3. **Absagen:** Betrieb sagt ab → alles zurück, ab 2 in 90 Tagen automatische Pause. Kunde sagt ab → MHL behält die Vermittlung. Betrieb reagiert 48 h nicht → Kunde kann kostenlos absagen.
+4. **Nicht erschienen / Problem:** Die Verwaltung entscheidet unter „Aufträge“. Rückzahlungen laufen automatisch über Stripe und werden bei Fehlern stündlich wiederholt.
+5. **Neue Betriebe** brauchen eine Freigabe unter „Betriebe“ und ein verbundenes Stripe-Konto.
+6. **Abo-Betriebe** (aktiv und bezahlt unter „Abos & Partner“) zahlen keine Vermittlung und dürfen bar abrechnen.
+
+Ohne `STRIPE_SECRET_KEY` sind Beauftragungen gesperrt. Kontaktdaten in Texten erkennt `src/kontakt.js`.
 
 - Test und echt sind getrennt: Nach dem Wechsel auf `sk_live_…` verbindet sich jeder Betrieb neu.
-- Rückerstattungen macht der Betrieb in seinem Stripe-Konto. Die Verwaltung bekommt eine Meldung, die Vermittlung geht in Klärung und wird **nicht** automatisch zurückgezahlt.
+- Erstattet ein Betrieb selbst in seinem Stripe-Konto, gilt: Die Verwaltung bekommt eine Meldung, die Vermittlung geht in Klärung und wird **nicht** automatisch zurückgezahlt.
 - Zieht die Plattform auf eine eigene Domain um, `PUBLIC_URL` anpassen. Der Webhook wird beim Start neu angelegt.
 
 ## Noch nicht aktiv (ehrlich gekennzeichnet)

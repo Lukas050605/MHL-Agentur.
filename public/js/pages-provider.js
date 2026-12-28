@@ -445,7 +445,9 @@
       el('div', { class: 'stack job-detail' },
         el('div', { class: 'card stack' }, A.requestFacts(r), A.requestDetails(r)),
         el('div', { class: 'row' }, el('button', { class: 'btn ghost sm', onclick: () => toggleBookmark({ id: r.id, bookmarked: data.bookmarked }) }, data.bookmarked ? 'Gemerkt ✓' : 'Merken'), el('button', { class: 'link small', onclick: () => A.reportDialog('request', r.id) }, 'Anfrage melden')),
-        el('section', { class: 'card pad-lg stack', id: 'angebot' }, el('h2', {}, 'Angebot abgeben'), offerBox))));
+        el('section', { class: 'card pad-lg stack', id: 'angebot' }, el('h2', {}, 'Angebot abgeben'),
+          A.company && A.company.complete && A.company.blocked ? A.alert('warn', A.company.blocked) : A.company && A.company.complete && A.company.pay_missing ? A.alert('warn', 'Verbinde zuerst dein Stripe-Konto, dann kannst du Angebote abgeben. ', el('a', { href: '#/zahlungen' }, 'Jetzt verbinden')) : null,
+          offerBox))));
   });
 
   A.route('/meine-angebote', async () => {

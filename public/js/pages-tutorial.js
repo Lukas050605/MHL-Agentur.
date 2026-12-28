@@ -19,12 +19,13 @@
     angebote: { rolle: 'kunde', icon: '💶', titel: 'Angebote & Beauftragen', kurz: 'Vergleichen und den Richtigen wählen', steps: [
       ['Angebote ansehen', 'Die Glocke oben meldet neue Angebote. Du siehst Gesamtpreis, Termin, Dauer und was genau gemacht wird. Der Gesamtpreis besteht aus dem Festpreis des Betriebs und der Vermittlung von MHL.', '#/meine-anfragen', 'Meine Anfragen'],
       ['Nicht nur auf den Preis schauen', 'Lies den Leistungsumfang und die Bewertungen. Das günstigste Angebot ist nicht immer das passende.'],
-      ['Verbindlich beauftragen', 'Jetzt gibst du deine Anschrift an. Nur dieser Betrieb bekommt deine Kontaktdaten. Der Vertrag läuft direkt zwischen dir und dem Betrieb.'],
+      ['Verbindlich beauftragen', 'Du gibst deine Anschrift an und zahlst etwa 20 % online an. Erst dann bekommt dieser Betrieb deine Kontaktdaten. Der Vertrag läuft direkt zwischen dir und dem Betrieb.'],
     ] },
     auftrag: { rolle: 'kunde', icon: '🚗', titel: 'Auftrag & Bewertung', kurz: 'Vom Termin bis zu den Sternen', steps: [
       ['Termin und Nachrichten', 'Im Auftrag siehst du den Termin und schreibst direkt mit dem Betrieb. Meldungen kommen über die Glocke.', '#/meine-anfragen', 'Meine Anfragen'],
-      ['Durchführung und Zahlung bestätigen', 'Bietet der Betrieb Online-Zahlung an, bezahlst du direkt im Auftrag und bist fertig. Sonst zahlst du beim Betrieb und bestätigst beides im Auftrag.'],
-      ['Etwas stimmt nicht?', 'Nutze „Problem melden“ im Auftrag. Dann schaut die Agentur mit drauf.'],
+      ['Fotos ansehen und Rest bezahlen', 'Ist die Arbeit fertig, siehst du die Fotos und bezahlst den Rest online im Auftrag. Zahl nichts bar, sonst bist du nicht geschützt.'],
+      ['Absagen', 'Sagst du selbst ab, behält MHL die Vermittlung und du bekommst den Rest der Anzahlung zurück. Sagt der Betrieb ab, bekommst du alles zurück.'],
+      ['Etwas stimmt nicht?', 'Nutze „Problem melden“ oder „Betrieb ist nicht erschienen“ im Auftrag. MHL prüft das und die Restzahlung ist so lange angehalten.'],
       ['Sterne vergeben', 'Nach der Bestätigung bewertest du den Betrieb. Dein Name steht nicht dabei.'],
     ] },
     kundenprofil: { rolle: 'kunde', icon: '👤', titel: 'Dein Profil', kurz: 'Bild, Fahrzeuge und Passwort', steps: [
@@ -38,10 +39,11 @@
       ['Profilbild oder Logo', 'Tippe auf deiner Profil-Seite auf den Kreis. Mit Bild wirkst du gleich greifbarer.', '#/auftritt', 'Mein Profil'],
       ['Arbeitsbilder hochladen', 'Zeig Vorher und Nachher. Zwei, drei gute Bilder reichen für den Anfang.', '#/auftritt?seite=portfolio', 'Bilder hochladen'],
       ['Leistungen und Preise', 'Trag bei deinen Leistungen einen „ab“-Preis und einen kurzen Satz ein.', '#/leistungen', 'Leistungen & Preise'],
-      ['Was kostet dich MHL?', 'Nichts. Du nennst deinen Festpreis und behältst ihn ganz. Die Vermittlung kommt für den Kunden oben drauf. Du kassierst alles zusammen und gibst die Vermittlung nach dem Auftrag an MHL weiter.', '#/abos', 'Preise ansehen'],
+      ['Stripe-Konto verbinden', 'Kunden zahlen online direkt an dich. Ohne verbundenes Konto kannst du keine Angebote abgeben. Danach prüft MHL deinen Betrieb und schaltet dich frei.', '#/zahlungen', 'Konto verbinden'],
+      ['Was kostet dich MHL?', 'Nichts. Du nennst deinen Festpreis und behältst ihn ganz. Die Vermittlung kommt für den Kunden oben drauf. Sie geht automatisch von der Anzahlung des Kunden ab.', '#/abos', 'Preise ansehen'],
     ] },
     heute: { rolle: 'betrieb', icon: '🏠', titel: 'Heute', kurz: 'Deine Startseite', steps: [
-      ['Das steht an', 'Ganz oben steht, was du als Nächstes tun musst: Termin eintragen, Arbeit beginnen, fertig melden oder Zahlung bestätigen. Antippen führt direkt hin.', '#/heute', 'Heute öffnen'],
+      ['Das steht an', 'Ganz oben steht, was du als Nächstes tun musst: Termin eintragen, Arbeit beginnen oder fertig melden. Antippen führt direkt hin.', '#/heute', 'Heute öffnen'],
       ['Neue Anfragen', 'Darunter siehst du, wie viele Anfragen zu dir passen und ob eine direkt an dich ging.'],
       ['Termine und Umsatz', 'Die nächsten drei Termine und was du diese Woche schon erledigt hast.'],
     ] },
@@ -52,11 +54,11 @@
       ['Warten oder zurückziehen', 'Unter „Meine Angebote“ siehst du, was offen ist. Ein offenes Angebot kannst du zurückziehen und neu abgeben.', '#/meine-angebote', 'Meine Angebote'],
     ] },
     abwickeln: { rolle: 'betrieb', icon: '🔧', titel: 'Auftrag abwickeln', kurz: 'Von der Zusage bis zur Zahlung', steps: [
-      ['Termin eintragen', 'Nimmt der Kunde an, bekommst du seine Kontaktdaten. Trag den Termin ein, dann sieht er ihn auch.', '#/meine-auftraege', 'Meine Aufträge'],
+      ['Termin eintragen', 'Hat der Kunde angezahlt, bekommst du seine Kontaktdaten. Melde dich innerhalb von 48 Stunden und trag den Termin ein, sonst kann er kostenlos absagen.', '#/meine-auftraege', 'Meine Aufträge'],
       ['Arbeit beginnen', 'Tippe darauf, sobald du am Auto bist. Der Kunde bekommt eine Meldung.'],
-      ['Fertigstellung melden', 'Danach wirst du gefragt, ob das Geld schon da ist. Falls nicht, bestätigst du die Zahlung später.'],
-      ['Online-Zahlung', 'Mit einem eigenen Stripe-Konto können Kunden gleich online bezahlen. Die Vermittlung wird automatisch abgezogen und die Zahlung trägt sich selbst ein. Stripe nimmt dafür eine eigene Gebühr.', '#/zahlungen', 'Online-Zahlung einrichten'],
-      ['Beide bestätigen', 'Ohne Online-Zahlung gilt: Erst wenn auch der Kunde bestätigt hat, ist der Auftrag abgeschlossen und er kann dich bewerten.'],
+      ['Fertigstellung melden', 'Lade mindestens ein Nachher-Foto hoch und melde fertig. Das Foto ist dein Beleg.'],
+      ['Der Rest kommt online', 'Der Kunde bezahlt den Rest im Auftrag. Das Geld geht auf dein Stripe-Konto und von dort auf dein Bankkonto. Nimm kein Bargeld an. Stripe nimmt eine eigene Gebühr.', '#/zahlungen', 'Meine Zahlungen'],
+      ['Nicht absagen', 'Sagst du einen angezahlten Auftrag ab, bekommt der Kunde alles zurück. Ab 2 Absagen in 90 Tagen wird dein Betrieb pausiert.'],
     ] },
     kalender: { rolle: 'betrieb', icon: '📅', titel: 'Kalender', kurz: 'Termine, Urlaub und Übersicht', steps: [
       ['Aufträge erscheinen von allein', 'Jeder Auftrag mit Termin steht im Kalender. Erledigte sind ausgegraut.', '#/kalender', 'Kalender öffnen'],

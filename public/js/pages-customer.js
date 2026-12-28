@@ -307,6 +307,12 @@
 
   // ---------- Anfrage-Ansicht für Kunden: Angebote vergleichen ----------
   A.route('/anfrage/:id', async ({ id }, q) => {
+    let back = null;
+    if (q && q.get('anzahlung')) {
+      const res = await A.depositReturn(q.get('anzahlung'));
+      if (res.order_id) { A.toast('✅ Anzahlung ist da, Betrieb ist beauftragt'); location.replace('#/auftrag/' + res.order_id); return el('div'); }
+      back = res.note; history.replaceState(null, '', '#/anfrage/' + encodeURIComponent(id));
+    }
     const data = await A.get('/api/requests/' + encodeURIComponent(id));
     if (A.me.role === 'betrieb') { A.go('#/job/' + id); return el('div'); }
     const r = data.request;
@@ -342,14 +348,27 @@
       const msg = el('div');
       const team = (o.company && o.company.team) || [];
       const addr = A.input('accept_address', '', { autocomplete: 'street-address' });
-      const c1 = el('input', { type: 'checkbox' }), c2 = el('input', { type: 'checkbox' });
+      const c1 = el('input', { type: 'checkbox' }), c2 = el('input', { type: 'checkbox' }), c3 = el('input', { type: 'checkbox' });
+      const dep = o.deposit; // sicherer Ablauf: erst Anzahlung, dann Auftrag und Kontaktdaten
+      const send = async (e) => {
+        const b = e.currentTarget; b.disabled = true;
+        const body = { acknowledge_intermediary: c1.checked, accept_terms: c2.checked, accept_cancel_rule: c3.checked, address_private: addr.value || undefined, wish_employee_id: (d.querySelector('input[name=wish]:checked') || {}).value || undefined };
+        try {
+          const res = await A.post(`/api/offers/${o.id}/${dep ? 'anzahlung' : 'accept'}`, body);
+          if (res.url) { window.addEventListener('pageshow', () => { b.disabled = false; }, { once: true }); A.toStripe(res.url); return; }
+          d.close(); A.go('#/auftrag/' + res.order_id);
+        } catch (er) { b.disabled = false; msg.replaceChildren(A.alert('err', er.message)); }
+      };
       const d = A.dialog('Verbindlich beauftragen', [
         el('div', { class: 'calc' },
           el('div', {}, el('span', {}, 'Ausführender Betrieb'), el('b', {}, o.company.name)),
           el('div', {}, el('span', {}, 'Ausführungsort'), el('b', {}, o.location === 'mobil' ? 'Mobil bei dir' : 'Beim Betrieb')),
           el('div', {}, el('span', {}, 'Termin / Zeitfenster'), el('b', {}, o.appointment)),
           ...A.feeRows(o),
-          el('div', { class: 'sum' }, el('span', {}, 'Gesamtpreis'), el('span', {}, A.eur(o.gross_cents)))),
+          el('div', { class: 'sum' }, el('span', {}, 'Gesamtpreis'), el('span', {}, A.eur(o.gross_cents))),
+          dep ? el('div', {}, el('span', {}, dep.rest_cents ? 'Jetzt anzahlen' : 'Jetzt bezahlen'), el('b', {}, A.eur(dep.cents))) : null,
+          dep && dep.rest_cents ? el('div', {}, el('span', {}, 'Rest erst nach der Arbeit'), el('b', {}, A.eur(dep.rest_cents))) : null),
+        dep ? A.depositInfo(o) : null,
         el('p', {}, el('b', {}, 'Leistungsumfang: '), o.scope),
         team.length ? el('fieldset', { class: 'wish' }, el('legend', {}, 'Wunsch-Mitarbeiter', el('span', { class: 'legend-hint' }, ' (optional)')),
           el('p', { class: 'small muted' }, `Hast du bei ${o.company.name} jemanden, der dein Auto machen soll? Der Betrieb sieht deinen Wunsch und teilt ihn direkt zu.`),
@@ -359,15 +378,18 @@
               el('span', {}, el('b', {}, m.name), el('span', { class: 'small muted' }, [m.role_title, m.rating && m.rating.count ? `★ ${String(m.rating.avg).replace('.', ',')} (${m.rating.count})` : null].filter(Boolean).join(' · ') || 'Mitarbeiter')))))) : null,
         r.address_private ? null : A.field('Deine Straße und Hausnummer', addr, 'Bekommt nur dieser Betrieb.'),
         el('label', { class: 'check' }, c1, el('span', {}, `Mir ist bewusst: Mit der Beauftragung schließe ich einen Vertrag direkt mit ${o.company.name}. Die MHL Agentur vermittelt nur und wird nicht Vertragspartner.`)),
-        el('label', { class: 'check' }, c2, el('span', {}, 'Ich habe Preis, Leistungsumfang und Termin geprüft. Ich bezahle den Gesamtpreis' + (o.fee_cents ? ` inklusive ${A.eur(o.fee_cents)} Vermittlung` : '') + ' direkt beim Betrieb. Meine Kontaktdaten werden dafür an diesen Betrieb weitergegeben. ', el('a', { href: '#/rechtliches/verbraucherinformationen', target: '_blank' }, 'Verbraucherinformationen'))),
+        el('label', { class: 'check' }, c2, el('span', {}, 'Ich habe Preis, Leistungsumfang und Termin geprüft. Ich bezahle den Gesamtpreis' + (o.fee_cents ? ` inklusive ${A.eur(o.fee_cents)} Vermittlung` : '') + (dep ? ' online über Stripe an den Betrieb. Nach der Anzahlung werden meine Kontaktdaten an diesen Betrieb weitergegeben. ' : ' direkt beim Betrieb. Meine Kontaktdaten werden dafür an diesen Betrieb weitergegeben. '), el('a', { href: '#/rechtliches/verbraucherinformationen', target: '_blank' }, 'Verbraucherinformationen'))),
+        dep ? el('label', { class: 'check' }, c3, el('span', {}, `Ich kenne die Storno-Regel: Sage ich selbst ab, behält MHL ${A.eur(Math.min(dep.fee_cents, dep.cents))} Vermittlung, den Rest der Anzahlung bekomme ich zurück. Sagt der Betrieb ab oder reagiert er 48 Stunden nicht, kann ich alles zurückbekommen. Gesetzliche Rechte bleiben unberührt.`)) : null,
+        dep && !dep.ready ? A.alert('warn', 'Dieser Betrieb kann gerade keine Zahlungen annehmen. Bitte versuch es später noch einmal.') : null,
+        dep && A.meta.onlinePay && A.meta.onlinePay.test ? A.testHint() : null,
         msg,
         el('div', { class: 'row' },
-          el('button', { class: 'btn primary', onclick: async () => { try { const res = await A.post(`/api/offers/${o.id}/accept`, { acknowledge_intermediary: c1.checked, accept_terms: c2.checked, address_private: addr.value || undefined, wish_employee_id: (d.querySelector('input[name=wish]:checked') || {}).value || undefined }); d.close(); A.go('#/auftrag/' + res.order_id); } catch (e) { msg.replaceChildren(A.alert('err', e.message)); } } }, 'Zahlungspflichtig beauftragen'),
+          el('button', { class: 'btn primary', onclick: send }, dep ? `Zahlungspflichtig beauftragen · ${A.eur(dep.cents)}` : 'Zahlungspflichtig beauftragen'),
           el('button', { class: 'btn ghost', onclick: () => d.close() }, 'Abbrechen'))]);
-      A.guide(d, [[r.address_private ? null : addr.closest('label'), 'Anschrift eintragen', () => !!addr.value.trim()], [c1.closest('label'), 'Lesen und bestätigen', () => c1.checked], [c2.closest('label'), 'Lesen und bestätigen', () => c2.checked], [d.querySelector('button.btn.primary'), 'Jetzt beauftragen']]);
+      A.guide(d, [[r.address_private ? null : addr.closest('label'), 'Anschrift eintragen', () => !!addr.value.trim()], [c1.closest('label'), 'Lesen und bestätigen', () => c1.checked], [c2.closest('label'), 'Lesen und bestätigen', () => c2.checked], [dep ? c3.closest('label') : null, 'Lesen und bestätigen', () => c3.checked], [d.querySelector('button.btn.primary'), dep ? 'Weiter zur sicheren Zahlung' : 'Jetzt beauftragen']]);
     };
 
-    return A.page(el('div', { class: 'stack' },
+    return A.page(el('div', { class: 'stack' }, back,
       q.get('fotofehler') ? A.alert('warn', 'Die Anfrage wurde gespeichert, aber nicht alle Fotos konnten hochgeladen werden: ' + q.get('fotofehler')) : null,
       el('div', { class: 'chips' }, A.statusChip(r.status), A.locChip(r.location_pref)),
       el('h1', {}, A.serviceText(r), ' · ', r.vehicle),

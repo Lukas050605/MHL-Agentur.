@@ -130,7 +130,7 @@
     const step = (o) => {
       if (o.status === 'klaerung') return 'Problem klären';
       if (o.status === 'in_bearbeitung') return 'Fertig melden';
-      if (o.status === 'fertig_gemeldet' && o.provider_paid_cents == null) return 'Zahlung bestätigen';
+      if (o.status === 'fertig_gemeldet' && o.provider_paid_cents == null) return o.secured ? null : 'Zahlung bestätigen';
       if (o.status === 'vergeben' && open.has(o.id)) return 'Termin eintragen';
       const a = appt.get(o.id);
       return o.status === 'vergeben' && a && a.scheduled_start.slice(0, 10) === today ? 'Arbeit beginnen' : null;
@@ -143,6 +143,8 @@
     return A.page(el('div', { class: 'narrow stack heute' },
       el('h1', {}, `${h < 11 ? 'Guten Morgen' : h < 18 ? 'Hallo' : 'Guten Abend'}${A.me.name ? ', ' + A.me.name.split(' ')[0] : ''}!`),
       incomplete ? el('section', { class: 'card stack first' }, el('h2', {}, 'Fast fertig'), el('p', {}, 'Ergänze noch deine Anschrift, dann finden dich Kunden und du kannst Angebote abgeben.'), el('a', { class: 'btn primary', href: '#/profil' }, 'Anschrift ergänzen')) : null,
+      !incomplete && A.company && A.company.blocked ? el('section', { class: 'card stack first' }, el('h2', {}, '⏳ Noch nicht aktiv'), el('p', {}, A.company.blocked)) : null,
+      !incomplete && A.company && A.company.pay_missing ? el('section', { class: 'card stack first' }, el('h2', {}, '💳 Stripe-Konto verbinden'), el('p', {}, 'Kunden zahlen online. Ohne Stripe-Konto kannst du keine Angebote abgeben und wirst nicht gefunden.'), el('a', { class: 'btn primary', href: '#/zahlungen' }, 'Jetzt verbinden')) : null,
       todos.length ? el('section', { class: 'stack' }, el('h2', {}, 'Das steht an'), todos.slice(0, 5).map(([o, s]) => el('a', { class: 'card todo', href: '#/auftrag/' + o.id }, el('span', {}, el('b', {}, s), el('span', { class: 'small muted' }, `${A.serviceText(o)} · ${o.vehicle}`)), el('span', { 'aria-hidden': 'true' }, '→'))),
         todos.length > 5 ? el('a', { href: '#/meine-auftraege' }, `Alle ${todos.length} ansehen`) : null) : null,
       el('section', { class: 'card stack' + (n && !incomplete && !todos.length ? ' first' : '') },

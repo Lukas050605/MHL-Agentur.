@@ -11,6 +11,7 @@ const auth = require('./auth');
 const { storeUpload, filePath } = require('./uploads');
 const { parseNeed } = require('./match');
 const { mountWebhook, mountPayments } = require('./zahlung');
+const { findContact } = require('./kontakt');
 
 class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 const bad = (m) => new HttpError(400, m);
@@ -58,7 +59,7 @@ function haversineKm(a, b) {
 }
 
 // mailer: { baseUrl, send({ to, subject, text }) } oder null. showResetLink: nur für die Browser-Testversion, dort gibt es keine Mails.
-function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = null, seedGeo = false, showResetLink = false, adminDeviceLock = false, payments = null } = {}) {
+function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = null, seedGeo = false, showResetLink = false, adminDeviceLock = false, payments = null, securePay = !!payments } = {}) {
   dataDir = dataDir || path.join(__dirname, '..', 'data');
   const db = openDb(dataDir);
   if (seedGeo) require('./geo-seed')(db);
@@ -84,6 +85,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     });
     next();
   });
+  const safe = securePay; // Sicherer Ablauf: ohne Anzahlung kein Auftrag und keine Kontaktdaten
   let pay = null; // Online-Zahlung, siehe zahlung.js
   mountWebhook(app, express, payments, { event: (ev) => pay.event(ev) });
   app.use('/api', express.json({ limit: '200kb' }));
@@ -158,6 +160,11 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     if (!c) throw forbidden('Kein Unternehmensprofil vorhanden');
     return c;
   };
+  // Abo-Betriebe (aktiv und bezahlt) zahlen keine Vermittlung und rechnen selbst mit dem Kunden ab
+  const hasAbo = (c) => !!db.prepare("SELECT 1 FROM subscriptions WHERE user_id = ? AND status = 'aktiv' AND first_paid_at IS NOT NULL").get(c.user_id);
+  // Warum darf ein Betrieb gerade nicht arbeiten? null = alles gut
+  const blockedWhy = (c) => (c.paused_reason ? 'Dein Betrieb ist gerade pausiert. Bitte melde dich bei der MHL Agentur.' : safe && !c.approved_at ? 'MHL prüft deinen Betrieb noch. Sobald du freigeschaltet bist, kannst du Angebote abgeben.' : null);
+  const noContact = (text, label) => { const f = safe && text ? findContact(text) : null; if (f) throw bad(`${label}: Hier steht ${f}. Kontaktdaten gibt MHL automatisch frei, sobald der Auftrag zustande kommt. Bitte nimm sie raus.`); return text; };
   const profileComplete = (c) => !!(c.name && c.contact_person && c.street && c.plz && c.city && c.email && c.phone && (c.mobile || c.workshop) && JSON.parse(c.services).length);
 
   // ================= Leistungen: Standard + eigene Kategorien =================
@@ -185,7 +192,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     if (!mailer) return;
     Promise.resolve().then(() => mailer.send({ to, subject, text })).catch((e) => console.error('E-Mail konnte nicht gesendet werden:', e.code || e.message));
   };
-  const MAIL_KINDS = new Set(['neues_angebot', 'termin', 'fertig_gemeldet', 'neue_anfrage', 'direkte_anfrage', 'angebot_angenommen', 'online_bezahlt']); // diese Meldungen gehen zusätzlich per E-Mail raus
+  const MAIL_KINDS = new Set(['neues_angebot', 'termin', 'fertig_gemeldet', 'neue_anfrage', 'direkte_anfrage', 'angebot_angenommen', 'online_bezahlt', 'storniert', 'rest_offen', 'betrieb_still', 'klaerung', 'verwaltung', 'freigabe', 'pause']); // diese Meldungen gehen zusätzlich per E-Mail raus
   const notify = (userId, kind, title, body = '', link = '', fanOut = true) => {
     if (!userId) return;
     if (mailer && MAIL_KINDS.has(kind)) {
@@ -200,6 +207,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     if (owned) for (const m of db.prepare("SELECT user_id FROM company_members WHERE company_id = ? AND team_role IN ('verwalter','buero')").all(owned.id)) ins.run(m.user_id, kind, title.slice(0, 160), String(body).slice(0, 400), link);
   };
   const companyUserId = (companyId) => db.prepare('SELECT user_id FROM companies WHERE id = ?').get(companyId)?.user_id;
+  const tellAdmins = (title, body, link) => { for (const a of db.prepare("SELECT id FROM users WHERE role = 'admin'").all()) notify(a.id, 'verwaltung', title, body, link); };
   const companyName = (companyId) => db.prepare('SELECT name FROM companies WHERE id = ?').get(companyId)?.name || 'Der Betrieb';
   const reqTitle = (r) => { try { const l = JSON.parse(r.services || '[]'); const all = allServices(); return (l.length ? l : [r.service]).map((k) => all[k] || k).join(' + '); } catch { return 'Anfrage'; } };
   // die jeweils andere Seite eines Auftrags
@@ -441,7 +449,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     if (!req.user) return { user: null };
     const c = req.user.role === 'betrieb' ? companyOf(req.user.id) : null;
     const photo = c ? portfolioFiles(c.id).logo : db.prepare('SELECT photo_file_id AS p FROM users WHERE id = ?').get(req.user.id).p;
-    return { user: { ...req.user, photo: photo || null }, company: c ? { id: c.id, name: c.name, complete: profileComplete(c), owner: c.user_id === req.user.id } : null };
+    return { user: { ...req.user, photo: photo || null }, company: c ? { id: c.id, name: c.name, complete: profileComplete(c), owner: c.user_id === req.user.id, blocked: blockedWhy(c), abo: hasAbo(c), pay_missing: safe && !hasAbo(c) && !pay.companyReady(c) } : null };
   }));
 
   app.get('/api/meta', h(() => ({
@@ -450,7 +458,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     requestStatus: C.REQUEST_STATUS, commissionStatus: C.COMMISSION_STATUS,
     providerTypes: C.PROVIDER_TYPES, strengths: C.STRENGTHS,
     commissionBp: commissionOn() ? Number(db.setting('commission_bp')) : 0, agencyVatBp: Number(db.setting('agency_vat_bp')), commissionEnabled: commissionOn(),
-    geoAvailable: geoAvailable(), mailEnabled: !!mailer, onlinePay: pay.meta(), resetEnabled: !!mailer || showResetLink,
+    geoAvailable: geoAvailable(), mailEnabled: !!mailer, onlinePay: pay.meta(), securePay: safe, resetEnabled: !!mailer || showResetLink,
     demo: process.env.DEMO_MODE === '1',
   })));
 
@@ -504,17 +512,17 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     const g = geo(plz);
     const r = {
       area, service, services: JSON.stringify(list), location_pref, customer_type,
-      vehicle_make: str(b.vehicle_make, 'Fahrzeugmarke', { max: 60 }),
-      vehicle_model: str(b.vehicle_model, 'Modell', { max: 60 }),
+      vehicle_make: noContact(str(b.vehicle_make, 'Fahrzeugmarke', { max: 60 }), 'Fahrzeugmarke'),
+      vehicle_model: noContact(str(b.vehicle_model, 'Modell', { max: 60 }), 'Modell'),
       vehicle_type: oneOf(b.vehicle_type, C.VEHICLE_TYPES, 'Fahrzeugtyp'),
       plz,
-      city: str(b.city, 'Ort', { max: 80 }),
+      city: noContact(str(b.city, 'Ort', { max: 80 }), 'Ort'),
       address_private: str(b.address_private, 'Straße und Hausnummer (verdeckte Angabe)', { max: 200, required: false }) /* spätestens bei der Beauftragung Pflicht */,
       lat: g ? g.lat : null, lng: g ? g.lng : null,
       timeframe: oneOf(b.timeframe, C.TIMEFRAMES, 'Zeitraum'),
       recurrence: oneOf(b.recurrence, { einmalig: 1, regelmaessig: 1 }, 'Einmalig oder regelmäßig'),
       fleet_count: customer_type === 'flotte' ? intIn(b.fleet_count, 'Anzahl Fahrzeuge', 1, 5000) : 1,
-      description: str(b.description, 'Beschreibung', { max: 3000, required: false }),
+      description: noContact(str(b.description, 'Beschreibung', { max: 3000, required: false }), 'Beschreibung'),
       budget_cents: truthy(b.budget_none) ? null : optEuro(b.budget),
       damage_part: null, damage_type: null, damage_size: null, mobile_parking: null, mobile_power: null, mobile_water: null,
       vehicle_id,
@@ -536,7 +544,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
   // Passt die Anfrage zum gewählten Betrieb? Sonst könnte er gar kein Angebot abgeben.
   const checkTarget = (id, r) => {
     const c = db.prepare('SELECT c.* FROM companies c JOIN users u ON u.id = c.user_id WHERE c.id = ? AND u.locked = 0').get(Number(id));
-    if (!c || !profileComplete(c)) throw bad('Dieser Betrieb ist gerade nicht verfügbar. Schick deine Anfrage bitte an alle passenden Betriebe.');
+    if (!c || !profileComplete(c) || blockedWhy(c) || (safe && !hasAbo(c) && !pay.companyReady(c))) throw bad('Dieser Betrieb ist gerade nicht verfügbar. Schick deine Anfrage bitte an alle passenden Betriebe.');
     const offered = JSON.parse(c.services);
     if (!JSON.parse(r.services).some((x) => offered.includes(x))) throw bad(`${c.name} bietet diese Leistung nicht an`);
     if (r.location_pref === 'mobil' && !c.mobile) throw bad(`${c.name} arbeitet nur in der eigenen Halle`);
@@ -717,7 +725,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
       return area === 'mobil' ? !!c.mobile && care : !!c.workshop && care;
     };
     const rows = db.prepare("SELECT c.* FROM companies c JOIN users u ON u.id = c.user_id WHERE u.locked = 0 AND c.name <> ''").all()
-      .filter((c) => profileComplete(c) && fits(c));
+      .filter((c) => profileComplete(c) && !blockedWhy(c) && (!safe || hasAbo(c) || pay.companyReady(c)) && fits(c));
     let hits;
     if (origin) {
       hits = rows.map((c) => ({ c, d: c.lat != null && c.lng != null ? haversineKm(origin, c) : null }))
@@ -782,6 +790,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
       provider_vat_bp: o.provider_vat_bp, status: o.status, created_at: o.created_at,
       request_changed_after: r ? r.updated_at > o.created_at : false,
     };
+    if (safe && !forProvider && o.status === 'offen') { const c = companyById(o.company_id); if (pay.needsDeposit(c)) { const d = pay.depositFor(o); x.deposit = { cents: d.cents, rest_cents: o.gross_cents - d.cents, fee_cents: d.fee, ready: pay.companyReady(c) }; } }
     if (forProvider) Object.assign(x, { net_cents: o.net_cents, commission_bp: o.commission_bp, commission_cents: o.commission_cents, agency_vat_bp: o.agency_vat_bp, commission_vat_cents: o.commission_vat_cents });
     return x;
   }
@@ -893,7 +902,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     const details = {};
     for (const it of items) {
       if (!services.includes(it.key) || details[it.key]) continue;
-      const desc = str(it.desc ?? '', 'Beschreibung', { max: 200, required: false });
+      const desc = noContact(str(it.desc ?? '', 'Beschreibung', { max: 200, required: false }), 'Beschreibung der Leistung');
       let price_cents = null;
       if (it.price !== undefined && it.price !== null && String(it.price).trim() !== '') {
         const n = Number(String(it.price).trim().replace(/\./g, '').replace(',', '.'));
@@ -950,21 +959,26 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     const plz = plzOf(b.plz);
     const g = geo(plz);
     const v = {
-      name: str(b.name, 'Firmenname', { max: 120 }), contact_person: str(b.contact_person, 'Ansprechpartner', { max: 120 }),
+      name: noContact(str(b.name, 'Firmenname', { max: 120 }), 'Firmenname'), contact_person: str(b.contact_person, 'Ansprechpartner', { max: 120 }),
       street: str(b.street, 'Straße und Hausnummer', { max: 120 }), plz, city: str(b.city, 'Ort', { max: 80 }),
       email: emailOf(b.email), phone: str(b.phone, 'Telefon', { max: 40 }),
       services: JSON.stringify(services), mobile: mobile ? 1 : 0,
       mobile_radius_km: mobile ? intIn(b.mobile_radius_km, 'Mobiles Einsatzgebiet (km)', 1, 300) : null,
       workshop: workshop ? 1 : 0, workshop_address: workshop ? str(b.workshop_address, 'Adresse Halle/Werkstatt', { max: 200, required: false }) : '',
-      description: str(b.description, 'Beschreibung', { max: 3000, required: false }),
+      description: noContact(str(b.description, 'Beschreibung', { max: 3000, required: false }), 'Beschreibung'),
       vat_mode: oneOf(b.vat_mode, { regel: 1, klein: 1 }, 'Umsatzsteuer'),
-      self_insurance: str(b.self_insurance, 'Angaben zur Versicherung', { max: 500, required: false }),
-      self_trade: str(b.self_trade, 'Angaben zur gewerblichen Tätigkeit', { max: 500, required: false }),
+      self_insurance: noContact(str(b.self_insurance, 'Angaben zur Versicherung', { max: 500, required: false }), 'Angaben zur Versicherung'),
+      self_trade: noContact(str(b.self_trade, 'Angaben zur gewerblichen Tätigkeit', { max: 500, required: false }), 'Angaben zur gewerblichen Tätigkeit'),
       lat: g ? g.lat : null, lng: g ? g.lng : null,
     };
     const keys = Object.keys(v);
     db.prepare(`UPDATE companies SET ${keys.map((k) => k + ' = ?').join(', ')}, updated_at = datetime('now') WHERE id = ?`).run(...keys.map((k) => v[k]), c.id);
     audit(req.user.id, 'update', 'company', c.id);
+    const now = companyById(c.id);
+    if (safe && !now.approved_at && !now.approval_asked && profileComplete(now)) {
+      db.prepare('UPDATE companies SET approval_asked = 1 WHERE id = ?').run(c.id);
+      tellAdmins('Neuer Betrieb wartet auf Freigabe', `${now.name} aus ${now.city} hat sein Profil fertig. Bitte prüfen und freischalten.`, '#/verwaltung?tab=betriebe');
+    }
     return { ok: true };
   }));
 
@@ -981,7 +995,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     if (purpose === 'proof' && countOf("purpose = 'proof'") + files.length > 12) throw bad('Höchstens 12 Nachweise');
     if (kind === 'bild' && countOf("purpose = 'work_example' AND kind IN ('', 'bild')") + files.length > 12) throw bad('Höchstens 12 Bilder in der Galerie');
     if (kind === 'vorher_nachher' && countOf("purpose = 'work_example' AND kind = 'vorher'") >= 6) throw bad('Höchstens 6 Vorher-nachher-Vergleiche');
-    const label = purpose === 'proof' ? str(req.body.label, 'Bezeichnung des Nachweises', { max: 80 }) : str(req.body.label, 'Bildunterschrift', { max: 80, required: false });
+    const label = purpose === 'proof' ? str(req.body.label, 'Bezeichnung des Nachweises', { max: 80 }) : noContact(str(req.body.label, 'Bildunterschrift', { max: 80, required: false }), 'Bildunterschrift');
     const stored = files.map((f) => { try { return storeUpload(uploadDir, f.buffer, { allowPdf: purpose === 'proof' }); } catch (e) { throw bad(`${f.originalname}: ${e.message}`); } });
     const pair = kind === 'vorher_nachher' ? stored[0].id.slice(0, 16) : '';
     const old = kind === 'logo' ? db.prepare("SELECT id FROM files WHERE company_id = ? AND purpose = 'work_example' AND kind = 'logo'").all(c.id) : [];
@@ -1005,6 +1019,14 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
       if (user.role === 'admin') return true;
       if (user.role === 'betrieb') return companyOf(user.id)?.id === e.company_id;
       return !!db.prepare('SELECT 1 FROM orders WHERE customer_id = ? AND employee_id = ?').get(user.id, e.id);
+    }
+    if (f.order_id) { // Fotos zum Auftrag: nur Kunde, Betrieb und Verwaltung
+      if (!user) return false;
+      if (user.role === 'admin') return true;
+      const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(f.order_id);
+      if (!o) return false;
+      if (user.role === 'kunde') return o.customer_id === user.id;
+      return user.role === 'betrieb' && companyOf(user.id)?.id === o.company_id && (user.team_role !== 'mitarbeiter' || (!!user.employee_id && o.employee_id === user.employee_id));
     }
     if (f.purpose === 'work_example') return true; // Arbeitsbeispiele sind Teil des öffentlichen Profils
     if (!user) return false;
@@ -1032,6 +1054,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
   app.delete('/api/files/:id', need(), h((req) => {
     const f = db.prepare('SELECT * FROM files WHERE id = ?').get(String(req.params.id));
     if (!f || f.owner_user_id !== req.user.id) throw notFound();
+    if (f.order_id) throw new HttpError(409, 'Fotos zum Auftrag bleiben als Beleg gespeichert');
     if (f.purpose === 'request_photo' && f.kind !== 'profilbild' && getRequest(f.request_id)?.status !== 'offen') throw new HttpError(409, 'Fotos vergebener Aufträge bleiben zur Nachvollziehbarkeit erhalten');
     if (f.purpose === 'proof' && db.prepare('SELECT 1 FROM verifications WHERE file_id = ?').get(f.id)) throw new HttpError(409, 'Dieser Nachweis wurde bereits geprüft und bleibt gespeichert');
     const gone = f.pair ? db.prepare('SELECT id FROM files WHERE company_id = ? AND pair = ?').all(f.company_id, f.pair) : [f];
@@ -1061,11 +1084,11 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
       const url = str(v && v.url, `Video ${i + 1}: Link`, { max: 300 });
       let u; try { u = new URL(url); } catch { throw bad(`Video ${i + 1}: Link ist ungültig`); }
       if (u.protocol !== 'https:') throw bad(`Video ${i + 1}: Link muss mit https:// beginnen`);
-      return { url: u.href, title: str(v.title, `Video ${i + 1}: Titel`, { max: 80, required: false }) };
+      return { url: u.href, title: noContact(str(v.title, `Video ${i + 1}: Titel`, { max: 80, required: false }), `Video ${i + 1}: Titel`) };
     });
     db.prepare("UPDATE companies SET name = ?, provider_type = ?, description = ?, videos = ?, updated_at = datetime('now') WHERE id = ?").run(
-      str(b.name, 'Name deines Auftritts', { max: 120 }), oneOf(b.provider_type, C.PROVIDER_TYPES, 'Art des Anbieters'),
-      str(b.description, 'Beschreibung', { max: 3000, required: false }), JSON.stringify(videos), c.id);
+      noContact(str(b.name, 'Name deines Auftritts', { max: 120 }), 'Name deines Auftritts'), oneOf(b.provider_type, C.PROVIDER_TYPES, 'Art des Anbieters'),
+      noContact(str(b.description, 'Beschreibung', { max: 3000, required: false }), 'Beschreibung'), JSON.stringify(videos), c.id);
     audit(req.user.id, 'update', 'auftritt', c.id);
     return { ok: true };
   }));
@@ -1227,7 +1250,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     const strengths = Array.isArray(b.strengths) ? [...new Set(b.strengths)] : [];
     strengths.forEach((x) => oneOf(x, C.STRENGTHS, 'Stärke'));
     const empStars = o.employee_id && b.employee_stars !== undefined && b.employee_stars !== null && b.employee_stars !== '' ? intIn(b.employee_stars, 'Sterne für den Mitarbeiter', 1, 5) : null;
-    db.prepare('INSERT INTO reviews (order_id, company_id, customer_id, stars, strengths, comment, employee_id, employee_stars) VALUES (?,?,?,?,?,?,?,?)').run(o.id, o.company_id, req.user.id, stars, JSON.stringify(strengths), str(b.comment, 'Kommentar', { max: 1000, required: false }), o.employee_id || null, empStars);
+    db.prepare('INSERT INTO reviews (order_id, company_id, customer_id, stars, strengths, comment, employee_id, employee_stars) VALUES (?,?,?,?,?,?,?,?)').run(o.id, o.company_id, req.user.id, stars, JSON.stringify(strengths), noContact(str(b.comment, 'Kommentar', { max: 1000, required: false }), 'Kommentar'), o.employee_id || null, empStars);
     audit(req.user.id, 'review', 'order', o.id, String(stars));
     notify(companyUserId(o.company_id), 'bewertung', 'Neue Bewertung', `Du hast ${stars} von 5 Sternen für „${orderLabel(o)}“ bekommen.`, '#/auftritt?seite=bewertungen');
     return { ok: true };
@@ -1235,20 +1258,22 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
 
   // ================= Angebote =================
   // Provision nur, wenn in der Verwaltung eingeschaltet – sonst 0 % (Abo-Modell)
-  const currentRates = () => ({ commissionBp: commissionOn() ? Number(db.setting('commission_bp')) : 0, agencyVatBp: Number(db.setting('agency_vat_bp')) });
+  const currentRates = (c) => ({ commissionBp: commissionOn() && !(c && hasAbo(c)) ? Number(db.setting('commission_bp')) : 0, agencyVatBp: Number(db.setting('agency_vat_bp')) });
   const vatBpOf = (c) => (c.vat_mode === 'klein' ? 0 : 1900);
 
   app.post('/api/offers/preview', need('betrieb'), h((req) => {
     const c = requireCompany(req);
     const fixed = parseEuroToCentsSafe((req.body || {}).price);
     if (fixed <= 0) throw bad('Preis muss größer als 0 sein');
-    const { commissionBp, agencyVatBp } = currentRates();
+    const { commissionBp, agencyVatBp } = currentRates(c);
     return { calc: calcOffer(fixed, vatBpOf(c), commissionBp, agencyVatBp), vat_mode: c.vat_mode };
   }));
 
   app.post('/api/requests/:id/offers', need('betrieb'), h((req) => {
     const c = requireCompany(req);
     if (!profileComplete(c)) throw bad('Bitte vervollständige zuerst dein Unternehmensprofil');
+    if (blockedWhy(c)) throw new HttpError(409, blockedWhy(c));
+    if (safe && !hasAbo(c) && !pay.companyReady(c)) throw new HttpError(409, 'Verbinde zuerst dein Stripe-Konto unter Mehr → Zahlungen. Der Kunde zahlt online, das Geld kommt direkt zu dir.');
     const r = getRequest(req.params.id);
     if (!r || r.hidden || r.status !== 'offen' || !visibleTo(r, c.id)) throw new HttpError(409, 'Für diese Anfrage können keine Angebote mehr abgegeben werden');
     const b = req.body || {};
@@ -1261,15 +1286,15 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     }
     const fixed = parseEuroToCentsSafe(b.price); // Festpreis des Betriebs
     if (fixed <= 0 || fixed > 10000000) throw bad('Preis bitte zwischen 0,01 € und 100.000 € angeben');
-    const { commissionBp, agencyVatBp } = currentRates();
+    const { commissionBp, agencyVatBp } = currentRates(c);
     const k = calcOffer(fixed, vatBpOf(c), commissionBp, agencyVatBp);
     const o = {
-      scope: str(b.scope, 'Leistungsumfang', { min: 10, max: 3000 }),
-      appointment: str(b.appointment, 'Termin oder Zeitfenster', { max: 200 }),
-      duration: str(b.duration, 'Geschätzte Dauer', { max: 100 }),
+      scope: noContact(str(b.scope, 'Leistungsumfang', { min: 10, max: 3000 }), 'Leistungsumfang'),
+      appointment: noContact(str(b.appointment, 'Termin oder Zeitfenster', { max: 200 }), 'Termin oder Zeitfenster'),
+      duration: noContact(str(b.duration, 'Geschätzte Dauer', { max: 100 }), 'Geschätzte Dauer'),
       travel_included: truthy(b.travel_included) ? 1 : 0,
-      travel_note: str(b.travel_note, 'Anfahrt', { max: 200, required: false }),
-      extras: str(b.extras, 'Zusatzleistungen', { max: 1000, required: false }),
+      travel_note: noContact(str(b.travel_note, 'Anfahrt', { max: 200, required: false }), 'Anfahrt'),
+      extras: noContact(str(b.extras, 'Zusatzleistungen', { max: 1000, required: false }), 'Zusatzleistungen'),
     };
     if (location === 'mobil' && !o.travel_included && !o.travel_note) throw bad('Bitte angeben, ob Anfahrtskosten im Festpreis enthalten sind');
     if (db.prepare("SELECT 1 FROM offers WHERE request_id = ? AND company_id = ? AND status = 'offen'").get(r.id, c.id)) throw new HttpError(409, 'Du hast bereits ein offenes Angebot. Ziehe es zurück, um ein neues abzugeben.');
@@ -1297,41 +1322,65 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     return { offers: rows.map((o) => ({ ...customerOffer(o, { updated_at: o.r_updated }, true), service: o.service, services: servicesOf(o), vehicle: `${o.vehicle_make} ${o.vehicle_model}`, area_approx: o.plz.slice(0, 3) + 'xx', city: o.city, order_id: db.prepare('SELECT id FROM orders WHERE offer_id = ?').get(o.id)?.id ?? null })) };
   }));
 
-  // Kunde nimmt Angebot an → verbindlicher Auftrag zwischen Kunde und Betrieb
-  app.post('/api/offers/:id/accept', need('kunde'), h((req) => {
-    const b = req.body || {};
+  // Prüft, ob der Kunde dieses Angebot jetzt beauftragen kann. Ändert nichts.
+  function checkAccept(offerId, customerId, b) {
     if (!truthy(b.accept_terms) || !truthy(b.acknowledge_intermediary)) throw bad('Bitte bestätige die Hinweise zur Beauftragung');
+    const { o, r } = openOffer(offerId, customerId);
+    const c = companyById(o.company_id);
+    if (blockedWhy(c) || db.prepare('SELECT locked FROM users WHERE id = ?').get(c.user_id).locked) throw new HttpError(409, 'Dieser Betrieb nimmt gerade keine Aufträge an. Bitte wähl ein anderes Angebot.');
+    // Angebote von vor einem Abo-Wechsel gelten nicht mehr, sonst wäre die Vermittlung falsch berechnet
+    if (safe && commissionOn() && hasAbo(c) !== (o.commission_bp === 0)) throw new HttpError(409, 'Dieses Angebot ist veraltet. Bitte den Betrieb um ein neues Angebot oder wähl ein anderes.');
+    const data = { address_private: r.address_private || str(b.address_private, 'Straße und Hausnummer', { min: 4, max: 200 }), wish_employee_id: null };
+    if (b.wish_employee_id !== undefined && b.wish_employee_id !== null && b.wish_employee_id !== '') {
+      const w = db.prepare('SELECT id FROM employees WHERE id = ? AND company_id = ? AND active = 1 AND show_in_profile = 1').get(Number(b.wish_employee_id), o.company_id);
+      if (!w) throw bad('Dieser Mitarbeiter ist nicht verfügbar');
+      data.wish_employee_id = w.id;
+    }
+    return { o, r, data };
+  }
+  function openOffer(offerId, customerId) {
+    const o = db.prepare('SELECT * FROM offers WHERE id = ?').get(offerId);
+    if (!o) throw notFound();
+    const r = getRequest(o.request_id);
+    if (!r || r.customer_id !== customerId) throw notFound();
+    if (r.status !== 'offen' || orderOfRequest(r.id)) throw new HttpError(409, 'Für diese Anfrage wurde bereits ein Auftrag vergeben');
+    if (o.status !== 'offen') throw new HttpError(409, 'Dieses Angebot ist nicht mehr gültig');
+    return { o, r };
+  }
+  // Legt den Auftrag an und gibt die Kontaktdaten frei. Nur in einer Transaktion aufrufen, im sicheren Ablauf erst nach der Anzahlung.
+  function acceptOffer(offerId, customerId, d) {
+    const { o, r } = openOffer(offerId, customerId);
+    // Die genaue Anschrift braucht erst der beauftragte Betrieb
+    if (!r.address_private) db.prepare('UPDATE requests SET address_private = ? WHERE id = ?').run(d.address_private, r.id);
+    const res = db.prepare(`INSERT INTO orders (request_id, offer_id, company_id, customer_id, gross_cents, fixed_cents, net_cents, provider_vat_bp, commission_bp, agency_vat_bp, status, terms_accepted_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,'vergeben',datetime('now'))`).run(r.id, o.id, o.company_id, r.customer_id, o.gross_cents, o.fixed_cents, o.net_cents, o.provider_vat_bp, o.commission_bp, o.agency_vat_bp);
+    const orderId = Number(res.lastInsertRowid);
     let wish = null;
-    const id = db.tx(() => {
-      const o = db.prepare('SELECT * FROM offers WHERE id = ?').get(Number(req.params.id));
-      if (!o) throw notFound();
-      const r = getRequest(o.request_id);
-      if (!r || r.customer_id !== req.user.id) throw notFound();
-      if (r.status !== 'offen' || orderOfRequest(r.id)) throw new HttpError(409, 'Für diese Anfrage wurde bereits ein Auftrag vergeben');
-      if (o.status !== 'offen') throw new HttpError(409, 'Dieses Angebot ist nicht mehr gültig');
-      // Die genaue Anschrift braucht erst der beauftragte Betrieb
-      if (!r.address_private) db.prepare('UPDATE requests SET address_private = ? WHERE id = ?').run(str(b.address_private, 'Straße und Hausnummer', { min: 4, max: 200 }), r.id);
-      const res = db.prepare(`INSERT INTO orders (request_id, offer_id, company_id, customer_id, gross_cents, fixed_cents, net_cents, provider_vat_bp, commission_bp, agency_vat_bp, status, terms_accepted_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,'vergeben',datetime('now'))`).run(r.id, o.id, o.company_id, r.customer_id, o.gross_cents, o.fixed_cents, o.net_cents, o.provider_vat_bp, o.commission_bp, o.agency_vat_bp);
-      const orderId = Number(res.lastInsertRowid);
-      // Wunsch-Mitarbeiter: wird direkt zugeteilt, der Betrieb kann umteilen
-      if (b.wish_employee_id !== undefined && b.wish_employee_id !== null && b.wish_employee_id !== '') {
-        wish = db.prepare('SELECT * FROM employees WHERE id = ? AND company_id = ? AND active = 1 AND show_in_profile = 1').get(Number(b.wish_employee_id), o.company_id);
-        if (!wish) throw bad('Dieser Mitarbeiter ist nicht verfügbar');
+    // Wunsch-Mitarbeiter: wird direkt zugeteilt, der Betrieb kann umteilen
+    if (d.wish_employee_id) {
+      wish = db.prepare('SELECT * FROM employees WHERE id = ? AND company_id = ? AND active = 1 AND show_in_profile = 1').get(d.wish_employee_id, o.company_id);
+      if (wish) {
         db.prepare('UPDATE orders SET wish_employee_id = ?, employee_id = ? WHERE id = ?').run(wish.id, wish.id, orderId);
         sysMsg(orderId, `Der Kunde wünscht sich ${firstName(wish.name)} für diesen Auftrag.`);
       }
-      db.prepare("UPDATE offers SET status = 'angenommen' WHERE id = ?").run(o.id);
-      const losers = db.prepare("SELECT company_id FROM offers WHERE request_id = ? AND id <> ? AND status = 'offen'").all(r.id, o.id);
-      db.prepare("UPDATE offers SET status = 'abgelehnt' WHERE request_id = ? AND id <> ? AND status = 'offen'").run(r.id, o.id);
-      notify(companyUserId(o.company_id), 'angebot_angenommen', 'Dein Angebot wurde angenommen! 🎉', `Der Kunde hat dich für „${reqTitle(r)}“ (dein Festpreis: ${formatCents(fixedOf(o))}) beauftragt. Die Kontaktdaten sind jetzt freigegeben. Trag den Termin ein.${wish ? ` Wunsch-Mitarbeiter: ${wish.name}.` : ''}`, '#/auftrag/' + orderId);
-      for (const l of losers) notify(companyUserId(l.company_id), 'angebot_abgelehnt', 'Anderer Betrieb gewählt', `Für „${reqTitle(r)}“ hat sich der Kunde für ein anderes Angebot entschieden.`, '#/meine-angebote');
-      db.prepare("UPDATE requests SET status = 'vergeben' WHERE id = ?").run(r.id);
-      // voraussichtliche Provision – wird erst nach beidseitiger Bestätigung abrechenbar (nur wenn Provision gilt)
-      if (o.commission_bp > 0) db.prepare("INSERT INTO commissions (order_id, company_id, net_cents, rate_bp, amount_cents, vat_bp, vat_cents, status) VALUES (?,?,?,?,?,?,?,'voraussichtlich')")
-        .run(orderId, o.company_id, o.fixed_cents ?? o.net_cents, o.commission_bp, o.commission_cents, o.agency_vat_bp, o.commission_vat_cents);
-      return orderId;
-    });
+    }
+    db.prepare("UPDATE offers SET status = 'angenommen' WHERE id = ?").run(o.id);
+    const losers = db.prepare("SELECT company_id FROM offers WHERE request_id = ? AND id <> ? AND status = 'offen'").all(r.id, o.id);
+    db.prepare("UPDATE offers SET status = 'abgelehnt' WHERE request_id = ? AND id <> ? AND status = 'offen'").run(r.id, o.id);
+    notify(companyUserId(o.company_id), 'angebot_angenommen', 'Dein Angebot wurde angenommen! 🎉', `Der Kunde hat dich für „${reqTitle(r)}“ (dein Festpreis: ${formatCents(fixedOf(o))}) beauftragt. Die Kontaktdaten sind jetzt freigegeben. Trag den Termin ein.${wish ? ` Wunsch-Mitarbeiter: ${wish.name}.` : ''}`, '#/auftrag/' + orderId);
+    for (const l of losers) notify(companyUserId(l.company_id), 'angebot_abgelehnt', 'Anderer Betrieb gewählt', `Für „${reqTitle(r)}“ hat sich der Kunde für ein anderes Angebot entschieden.`, '#/meine-angebote');
+    db.prepare("UPDATE requests SET status = 'vergeben' WHERE id = ?").run(r.id);
+    // voraussichtliche Provision – wird erst nach beidseitiger Bestätigung abrechenbar (nur wenn Provision gilt)
+    if (o.commission_bp > 0) db.prepare("INSERT INTO commissions (order_id, company_id, net_cents, rate_bp, amount_cents, vat_bp, vat_cents, status) VALUES (?,?,?,?,?,?,?,'voraussichtlich')")
+      .run(orderId, o.company_id, o.fixed_cents ?? o.net_cents, o.commission_bp, o.commission_cents, o.agency_vat_bp, o.commission_vat_cents);
+    return orderId;
+  }
+
+  // Kunde nimmt Angebot ohne Anzahlung an (Abo-Betriebe). Alle anderen gehen über /anzahlung in zahlung.js.
+  app.post('/api/offers/:id/accept', need('kunde'), h((req) => {
+    const { o, data } = checkAccept(Number(req.params.id), req.user.id, req.body || {});
+    if (pay.needsDeposit(companyById(o.company_id))) throw new HttpError(409, 'Dieser Auftrag startet mit einer Anzahlung. Bitte lade die Seite neu.');
+    const id = db.tx(() => acceptOffer(o.id, req.user.id, data));
     audit(req.user.id, 'accept', 'order', id);
     return { order_id: id };
   }));
@@ -1389,7 +1438,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     }
   }
 
-  pay = mountPayments(app, payments, { db, need, HttpError, loadOrder, companyById, requireCompany, commissionOf, setOrderStatus, setCommission, markCleaned, notify, audit, sysMsg: (...a) => sysMsg(...a), orderLabel, companyUserId, formatCents, truthy });
+  pay = mountPayments(app, payments, { safe, hasAbo, checkAccept, acceptOffer, reqTitle, db, need, HttpError, loadOrder, companyById, requireCompany, commissionOf, setOrderStatus, setCommission, markCleaned, notify, audit, sysMsg: (...a) => sysMsg(...a), orderLabel, companyUserId, formatCents, truthy });
 
   app.get('/api/orders/:id', need(), h((req) => {
     const { o, role } = loadOrder(req);
@@ -1398,7 +1447,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     const c = companyById(o.company_id);
     const cust = db.prepare('SELECT name, email, phone, photo_file_id FROM users WHERE id = ?').get(o.customer_id);
     const out = {
-      order: { ...o, stripe_session_id: undefined, stripe_payment_intent: undefined }, online_pay: pay.forOrder(o), role, request: { ...publicRequest(r, null, true), plz: r.plz },
+      order: { ...o, stripe_session_id: undefined, stripe_payment_intent: undefined, deposit_intent: undefined, photos: orderPhotos(o.id) }, online_pay: pay.forOrder(o), role, request: { ...publicRequest(r, null, true), plz: r.plz },
       offer: customerOffer(offer, null, role !== 'kunde'),
       // Kontaktdaten nur für die Beteiligten dieses Auftrags (zweckgebunden)
       company_contact: { id: c.id, name: c.name, contact_person: c.contact_person, street: c.street, plz: c.plz, city: c.city, email: c.email, phone: c.phone, workshop_address: c.workshop_address, vat_mode: c.vat_mode },
@@ -1429,12 +1478,53 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     const rows = req.user.role === 'kunde'
       ? db.prepare('SELECT o.*, r.service, r.services, r.vehicle_make, r.vehicle_model, c.name AS company_name FROM orders o JOIN requests r ON r.id = o.request_id JOIN companies c ON c.id = o.company_id WHERE o.customer_id = ? ORDER BY o.id DESC').all(req.user.id)
       : db.prepare('SELECT o.*, r.service, r.services, r.vehicle_make, r.vehicle_model, c.name AS company_name, e.name AS employee_name FROM orders o JOIN requests r ON r.id = o.request_id JOIN companies c ON c.id = o.company_id LEFT JOIN employees e ON e.id = o.employee_id WHERE o.company_id = ? ORDER BY o.id DESC').all(requireCompany(req).id).filter((o) => req.user.team_role !== 'mitarbeiter' || (req.user.employee_id && o.employee_id === req.user.employee_id));
-    return { orders: rows.map((o) => ({ id: o.id, status: o.status, employee_name: req.user.role === 'betrieb' ? o.employee_name || null : undefined, service: o.service, services: servicesOf(o), vehicle: `${o.vehicle_make} ${o.vehicle_model}`, company_name: o.company_name, gross_cents: req.user.role === 'betrieb' ? fixedOf(o) : o.gross_cents, created_at: o.created_at, provider_paid_cents: o.provider_paid_cents, commission: req.user.role === 'betrieb' ? commissionOf(o.id) : undefined })) };
+    return { orders: rows.map((o) => ({ id: o.id, status: o.status, employee_name: req.user.role === 'betrieb' ? o.employee_name || null : undefined, service: o.service, services: servicesOf(o), vehicle: `${o.vehicle_make} ${o.vehicle_model}`, company_name: o.company_name, gross_cents: req.user.role === 'betrieb' ? fixedOf(o) : o.gross_cents, created_at: o.created_at, provider_paid_cents: o.provider_paid_cents, secured: !!o.deposit_paid_at, commission: req.user.role === 'betrieb' ? commissionOf(o.id) : undefined })) };
+  }));
+
+  const noCash = () => new HttpError(409, 'Dieser Auftrag wird nur online bezahlt. Barzahlung und Überweisung am Portal vorbei sind nicht möglich.');
+  const reacted = (o) => db.prepare("UPDATE orders SET provider_reacted_at = COALESCE(provider_reacted_at, datetime('now')) WHERE id = ?").run(o.id);
+  const orderPhotos = (id) => db.prepare("SELECT id, kind FROM files WHERE order_id = ? ORDER BY created_at, rowid").all(id).map((f) => ({ id: f.id, kind: f.kind.replace('auftrag_', '') }));
+  // Absagen nach der Freigabe und bestätigtes Nichterscheinen zählen 90 Tage. Ab 2 wird der Betrieb automatisch pausiert.
+  const strikesOf = (c) => db.prepare(`SELECT COUNT(*) AS n FROM orders o LEFT JOIN users u ON u.id = o.cancelled_by WHERE o.company_id = ? AND o.deposit_paid_at IS NOT NULL AND o.status = 'storniert' AND (o.noshow = 2 OR u.role = 'betrieb')
+    AND datetime(o.cancelled_at) >= datetime('now','-90 days') AND datetime(o.cancelled_at) > datetime(?)`).get(c.id, c.strikes_since || '2000-01-01').n;
+  const strikeCheck = (companyId) => {
+    const c = companyById(companyId), n = strikesOf(c);
+    if (n < 2 || c.paused_reason) return;
+    db.prepare('UPDATE companies SET paused_reason = ? WHERE id = ?').run(`${n} Absagen oder Nichterscheinen in 90 Tagen`, c.id);
+    tellAdmins('Betrieb automatisch pausiert', `${c.name}: ${n} Absagen oder Nichterscheinen in 90 Tagen. Er bekommt keine neuen Aufträge, bis du ihn wieder freigibst.`, '#/verwaltung?tab=betriebe');
+    notify(c.user_id, 'pause', 'Dein Betrieb ist pausiert', 'Du hast mehrere bezahlte Aufträge abgesagt oder bist nicht erschienen. Bitte melde dich bei der MHL Agentur.', '#/heute');
+  };
+
+  // Fotos zum Auftrag (vorher und nachher): Beleg für beide Seiten, danach nicht mehr änderbar
+  app.post('/api/orders/:id/photos', need('betrieb'), upload.array('photos', 8), h((req) => {
+    const { o } = loadOrder(req);
+    if (!['vergeben', 'in_bearbeitung', 'klaerung'].includes(o.status)) throw new HttpError(409, 'Fotos gehen nur, solange der Auftrag läuft');
+    const kind = oneOf(String((req.body || {}).kind || ''), { vorher: 1, nachher: 1 }, 'Vorher oder nachher');
+    const files = req.files || [];
+    if (!files.length) throw bad('Bitte ein Foto auswählen');
+    if (orderPhotos(o.id).filter((f) => f.kind === kind).length + files.length > 10) throw bad('Höchstens 10 Fotos pro Seite');
+    const stored = files.map((f) => { try { return storeUpload(uploadDir, f.buffer); } catch (e) { throw bad(`${f.originalname}: ${e.message}`); } });
+    db.tx(() => { for (const s of stored) db.prepare("INSERT INTO files (id, owner_user_id, purpose, label, order_id, mime, size, kind) VALUES (?,?,'proof','',?,?,?,?)").run(s.id, req.user.id, o.id, s.mime, s.size, 'auftrag_' + kind); });
+    audit(req.user.id, 'foto_' + kind, 'order', o.id, String(files.length));
+    return { photos: orderPhotos(o.id) };
+  }));
+
+  // Kunde: Betrieb ist nicht erschienen. Die Verwaltung entscheidet, sonst ließe sich so die Vermittlung umgehen.
+  app.post('/api/orders/:id/nicht-erschienen', need('kunde'), h((req) => {
+    const { o } = loadOrder(req);
+    if (!o.deposit_paid_at || !['vergeben', 'in_bearbeitung'].includes(o.status)) throw new HttpError(409, 'Das geht in diesem Status nicht');
+    const reason = str((req.body || {}).reason, 'Was ist passiert?', { min: 10, max: 1000 });
+    db.tx(() => { setOrderStatus(o, 'klaerung', { dispute_reason: `Kunde: Betrieb ist nicht erschienen. ${reason}`, noshow: 1 }); });
+    audit(req.user.id, 'nicht_erschienen', 'order', o.id, reason);
+    tellAdmins('Betrieb nicht erschienen?', `Auftrag #${o.id} bei ${companyName(o.company_id)}: ${reason}`, '#/verwaltung?tab=auftraege');
+    notify(companyUserId(o.company_id), 'klaerung', 'Kunde meldet: nicht erschienen', `Zu „${orderLabel(o)}“ meldet der Kunde, dass du nicht da warst. Bitte antworte im Auftrag mit einer Nachricht. MHL entscheidet dann.`, '#/auftrag/' + o.id);
+    return { ok: true };
   }));
 
   app.post('/api/orders/:id/start', need('betrieb'), h((req) => {
     const { o } = loadOrder(req);
     if (o.status !== 'vergeben') throw new HttpError(409, 'Auftrag kann in diesem Status nicht begonnen werden');
+    reacted(o);
     setOrderStatus(o, 'in_bearbeitung', { started_at: new Date().toISOString() });
     sysMsg(o.id, 'Der Betrieb hat mit der Arbeit begonnen.');
     notify(o.customer_id, 'auftrag_begonnen', 'Arbeit hat begonnen', `${companyName(o.company_id)} hat mit „${orderLabel(o)}“ begonnen.`, '#/auftrag/' + o.id);
@@ -1444,11 +1534,13 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
   app.post('/api/orders/:id/report-done', need('betrieb'), h((req) => {
     const { o } = loadOrder(req);
     if (!['vergeben', 'in_bearbeitung'].includes(o.status)) throw new HttpError(409, 'Fertigstellung kann in diesem Status nicht gemeldet werden');
+    if (o.deposit_paid_at && truthy((req.body || {}).payment_received)) throw noCash();
+    if (o.deposit_paid_at && !orderPhotos(o.id).some((f) => f.kind === 'nachher')) throw bad('Bitte lade zuerst mindestens ein Nachher-Foto hoch. Es ist dein Beleg, falls es Streit gibt.');
     db.tx(() => {
       setOrderStatus(o, 'fertig_gemeldet', { done_reported_at: new Date().toISOString() });
       // Abnahme festhalten (wer die Fertigstellung meldet, hat das Auto abgenommen)
       db.prepare("UPDATE orders SET approved_by = ?, approved_at = datetime('now'), review_requested_at = NULL WHERE id = ?").run(req.user.id, o.id);
-      sysMsg(o.id, 'Der Betrieb hat die Fertigstellung gemeldet. Bitte Durchführung und Zahlung bestätigen.');
+      sysMsg(o.id, o.deposit_paid_at ? 'Der Betrieb hat die Fertigstellung gemeldet.' : 'Der Betrieb hat die Fertigstellung gemeldet. Bitte Durchführung und Zahlung bestätigen.');
       const b = req.body || {};
       if (truthy(b.payment_received)) {
         db.prepare("UPDATE orders SET provider_paid_cents = ?, provider_paid_at = datetime('now') WHERE id = ?").run(parseEuroToCentsSafe(b.amount), o.id);
@@ -1456,12 +1548,13 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
       evaluateConfirmations(o.id);
     });
     audit(req.user.id, 'report_done', 'order', o.id);
-    notify(o.customer_id, 'fertig_gemeldet', 'Auftrag fertig gemeldet', `${companyName(o.company_id)} hat „${orderLabel(o)}“ als erledigt gemeldet. Bitte Durchführung und Zahlung bestätigen.`, '#/auftrag/' + o.id);
+    notify(o.customer_id, 'fertig_gemeldet', 'Auftrag fertig gemeldet', `${companyName(o.company_id)} hat „${orderLabel(o)}“ als erledigt gemeldet. ${o.deposit_paid_at ? 'Schau dir die Fotos an und bezahl den Rest. Passt etwas nicht, melde ein Problem.' : 'Bitte Durchführung und Zahlung bestätigen.'}`, '#/auftrag/' + o.id);
     return { ok: true };
   }));
 
   app.post('/api/orders/:id/provider-payment', need('betrieb'), h((req) => {
     const { o } = loadOrder(req);
+    if (o.deposit_paid_at) throw noCash();
     if (o.status !== 'fertig_gemeldet') throw new HttpError(409, 'Zahlungseingang kann erst nach gemeldeter Fertigstellung bestätigt werden');
     if (o.provider_paid_cents != null) throw new HttpError(409, 'Zahlungseingang wurde bereits bestätigt');
     db.tx(() => {
@@ -1476,6 +1569,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
 
   app.post('/api/orders/:id/customer-confirm', need('kunde'), h((req) => {
     const { o } = loadOrder(req);
+    if (o.deposit_paid_at) throw noCash();
     if (o.status !== 'fertig_gemeldet') throw new HttpError(409, 'Bestätigung ist erst möglich, wenn der Betrieb die Fertigstellung gemeldet hat');
     if (o.customer_paid_cents != null) throw new HttpError(409, 'Du hast bereits bestätigt');
     const b = req.body || {};
@@ -1494,7 +1588,8 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     const { o } = loadOrder(req);
     if (['storniert', 'abgeschlossen', 'klaerung'].includes(o.status)) throw new HttpError(409, 'In diesem Status ist keine Klärung möglich');
     const reason = str((req.body || {}).reason, 'Beschreibung des Problems', { min: 10, max: 1000 });
-    db.tx(() => { setOrderStatus(o, 'klaerung', { dispute_reason: `${req.user.role === 'kunde' ? 'Kunde' : 'Betrieb'}: ${reason}` }); setCommission(o.id, 'klaerung', 'Auftrag in Klärung'); });
+    db.tx(() => { setOrderStatus(o, 'klaerung', { dispute_reason: `${req.user.role === 'kunde' ? 'Kunde' : 'Betrieb'}: ${reason}` }); if (!o.deposit_paid_at) setCommission(o.id, 'klaerung', 'Auftrag in Klärung'); });
+    if (o.deposit_paid_at) tellAdmins('Problem gemeldet', `Auftrag #${o.id}, ${req.user.role === 'kunde' ? 'Kunde' : 'Betrieb'}: ${reason}`, '#/verwaltung?tab=auftraege');
     pay.closeCheckout(o.id);
     audit(req.user.id, 'dispute', 'order', o.id, reason);
     notify(otherSide(o, req.user), 'klaerung', 'Problem gemeldet', `Zu „${orderLabel(o)}“ wurde ein Problem gemeldet. Die Agentur klärt das.`, '#/auftrag/' + o.id);
@@ -1505,7 +1600,25 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     const { o } = loadOrder(req);
     if (!['vergeben', 'in_bearbeitung'].includes(o.status)) throw new HttpError(409, 'Nach gemeldeter Fertigstellung ist keine einseitige Stornierung möglich. Bitte „Problem melden“ nutzen.');
     const reason = str((req.body || {}).reason, 'Grund der Stornierung', { min: 3, max: 500 });
-    db.tx(() => { setOrderStatus(o, 'storniert', { cancelled_at: new Date().toISOString(), cancelled_by: req.user.id, cancel_reason: reason }); setCommission(o.id, 'storniert', 'Auftrag storniert'); });
+    const data = { cancelled_at: new Date().toISOString(), cancelled_by: req.user.id, cancel_reason: reason };
+    if (o.deposit_paid_at) {
+      const byCompany = req.user.role === 'betrieb', info = pay.cancelInfo(o), full = byCompany || info.free;
+      const jobs = db.tx(() => {
+        setOrderStatus(o, 'storniert', data);
+        const l = pay.refund(o, full ? pay.paidOf(o) : info.refund_cents, full);
+        if (full) pay.voidCommission(o, byCompany ? 'Betrieb hat abgesagt.' : 'Kostenlos storniert, Betrieb hat 48 Stunden nicht reagiert.');
+        return l;
+      });
+      pay.run(jobs);
+      const back = full ? o.deposit_cents : info.refund_cents, text = back ? `${formatCents(back)} gehen zurück auf das Zahlungsmittel des Kunden, meist in 5 bis 10 Tagen.` : 'Es gibt keine Rückzahlung.';
+      sysMsg(o.id, `Der Auftrag wurde ${byCompany ? 'vom Betrieb' : 'vom Kunden'} storniert. ${text}`);
+      audit(req.user.id, 'cancel', 'order', o.id, reason);
+      notify(o.customer_id, 'storniert', 'Auftrag storniert', `„${orderLabel(o)}“: ${text}`, '#/auftrag/' + o.id);
+      notify(companyUserId(o.company_id), 'storniert', 'Auftrag storniert', `„${orderLabel(o)}“ wurde ${byCompany ? 'von euch' : 'vom Kunden'} storniert. Grund: ${reason}`, '#/auftrag/' + o.id);
+      if (byCompany) { tellAdmins('Betrieb hat abgesagt', `Auftrag #${o.id}, ${companyName(o.company_id)}: ${reason}. Der Kunde bekommt alles zurück.`, '#/auftrag/' + o.id); strikeCheck(o.company_id); }
+      return { ok: true, refund_cents: back };
+    }
+    db.tx(() => { setOrderStatus(o, 'storniert', data); setCommission(o.id, 'storniert', 'Auftrag storniert'); });
     audit(req.user.id, 'cancel', 'order', o.id, reason);
     notify(otherSide(o, req.user), 'storniert', 'Auftrag storniert', `„${orderLabel(o)}“ wurde storniert. Grund: ${reason}`, '#/auftrag/' + o.id);
     return { ok: true };
@@ -1523,6 +1636,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     if (o.status === 'storniert') throw new HttpError(409, 'Der Auftrag ist storniert');
     const body = str((req.body || {}).body, 'Nachricht', { max: 2000 });
     db.prepare('INSERT INTO messages (order_id, sender_id, body) VALUES (?,?,?)').run(o.id, req.user.id, body);
+    if (req.user.role === 'betrieb') reacted(o);
     // pro Auftrag nur eine ungelesene Nachrichten-Benachrichtigung, damit die Glocke nicht überläuft
     const to = otherSide(o, req.user);
     const link = '#/auftrag/' + o.id;
@@ -1698,7 +1812,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
   const teamOrder = (o) => ({ id: o.id, status: o.status, vehicle: `${o.vehicle_make} ${o.vehicle_model}`.trim(), services: servicesOf(o), city: o.city, scheduled_start: o.scheduled_start, scheduled_end: o.scheduled_end, appointment: o.appointment, location: o.location });
   const empInput = (b) => ({
     name: str(b.name, 'Name', { min: 2, max: 80 }),
-    role_title: str(b.role_title, 'Aufgabe / Rolle', { max: 60, required: false }),
+    role_title: noContact(str(b.role_title, 'Aufgabe / Rolle', { max: 60, required: false }), 'Aufgabe / Rolle'),
     phone: str(b.phone, 'Telefon', { max: 40, required: false }),
   });
 
@@ -1886,6 +2000,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     const start = dt(b.start, 'Beginn'), end = dt(b.end, 'Ende');
     if (end <= start) throw bad('Ende muss nach dem Beginn liegen');
     db.prepare("UPDATE orders SET scheduled_start = ?, scheduled_end = ?, updated_at = datetime('now') WHERE id = ?").run(start, end, o.id);
+    reacted(o);
     const fmt = (x) => x.slice(8, 10) + '.' + x.slice(5, 7) + '.' + x.slice(0, 4) + ' ' + x.slice(11);
     sysMsg(o.id, `Termin ${o.scheduled_start ? 'geändert' : 'festgelegt'}: ${fmt(start)} bis ${fmt(end).slice(11)} Uhr`);
     notify(o.customer_id, 'termin', o.scheduled_start ? 'Termin geändert' : 'Termin steht fest', `${companyName(o.company_id)}: ${fmt(start)} bis ${fmt(end).slice(11)} Uhr`, '#/auftrag/' + o.id);
@@ -2021,7 +2136,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
   }));
 
   admin.get('/companies', h(() => ({ companies: db.prepare('SELECT c.*, u.email AS login_email, u.locked FROM companies c JOIN users u ON u.id = c.user_id ORDER BY c.id DESC').all().map((c) => ({
-    ...c, services: JSON.parse(c.services), complete: profileComplete(c),
+    ...c, services: JSON.parse(c.services), complete: profileComplete(c), blocked: blockedWhy(c), waiting: safe && !c.approved_at, abo: hasAbo(c), pay_ready: pay.companyReady(c), strikes: strikesOf(c),
     files: db.prepare("SELECT id, purpose, label, mime, created_at FROM files WHERE company_id = ? AND purpose = 'proof'").all(c.id),
     verifications: db.prepare('SELECT v.*, u.email AS checked_by_email FROM verifications v JOIN users u ON u.id = v.checked_by WHERE v.company_id = ? ORDER BY v.id').all(c.id),
   })) })));
@@ -2044,6 +2159,25 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
   admin.post('/verifications/:id/revoke', h((req) => {
     db.prepare("UPDATE verifications SET revoked_at = datetime('now') WHERE id = ? AND revoked_at IS NULL").run(Number(req.params.id));
     audit(req.user.id, 'revoke', 'verification', Number(req.params.id));
+    return { ok: true };
+  }));
+  // Freischalten, pausieren, wieder freigeben
+  admin.post('/companies/:id/freigabe', h((req) => {
+    const c = companyById(Number(req.params.id)); if (!c) throw notFound();
+    const b = req.body || {};
+    const action = oneOf(b.action, { freigeben: 1, pausieren: 1, fortsetzen: 1 }, 'Aktion');
+    if (action === 'freigeben') {
+      if (!profileComplete(c)) throw new HttpError(409, 'Das Profil ist noch nicht vollständig');
+      db.prepare("UPDATE companies SET approved_at = COALESCE(approved_at, datetime('now')) WHERE id = ?").run(c.id);
+      notify(c.user_id, 'freigabe', 'Du bist freigeschaltet 🎉', 'MHL hat deinen Betrieb geprüft. Du kannst jetzt Angebote abgeben.', '#/auftraege');
+    } else if (action === 'pausieren') {
+      db.prepare('UPDATE companies SET paused_reason = ? WHERE id = ?').run(str(b.reason, 'Grund', { min: 3, max: 300 }), c.id);
+      notify(c.user_id, 'pause', 'Dein Betrieb ist pausiert', 'Du bekommst gerade keine neuen Aufträge. Bitte melde dich bei der MHL Agentur.', '#/heute');
+    } else {
+      db.prepare("UPDATE companies SET paused_reason = '', strikes_since = datetime('now') WHERE id = ?").run(c.id);
+      notify(c.user_id, 'freigabe', 'Dein Betrieb ist wieder aktiv', 'Du kannst wieder Angebote abgeben.', '#/heute');
+    }
+    audit(req.user.id, action, 'company', c.id, String(b.reason || ''));
     return { ok: true };
   }));
   admin.post('/companies/:id/lock', h((req) => {
@@ -2074,10 +2208,46 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     return { orders: rows.map((o) => ({ ...o, commission: commissionOf(o.id) })) };
   }));
 
+  // Online bezahlte Aufträge: weiterlaufen lassen, alles erstatten oder ohne Restzahlung abschließen
+  const resolveSecured = (req, o, b) => {
+    const action = oneOf(b.action, { fortsetzen: 1, erstatten: 1, nicht_erschienen: 1, abschliessen: 1 }, 'Aktion');
+    const note = str(b.note, 'Klärungsvermerk', { min: 5, max: 1000 });
+    const link = '#/auftrag/' + o.id, both = (title, body) => { notify(o.customer_id, 'klaerung', title, body, link); notify(companyUserId(o.company_id), 'klaerung', title, body, link); };
+    if (!['klaerung', 'fertig_gemeldet', 'vergeben', 'in_bearbeitung'].includes(o.status)) throw new HttpError(409, 'Der Auftrag ist schon beendet');
+    if (action === 'fortsetzen') {
+      if (o.status !== 'klaerung') throw new HttpError(409, 'Auftrag ist nicht in Klärung');
+      db.tx(() => {
+        const to = o.paid_online_at ? 'abgeschlossen' : o.done_reported_at ? 'fertig_gemeldet' : o.started_at ? 'in_bearbeitung' : 'vergeben';
+        setOrderStatus(o, to, { dispute_reason: `${o.dispute_reason || ''} | Geklärt: ${note}`, noshow: 0 });
+        sysMsg(o.id, 'MHL hat den Vorgang geprüft. Der Auftrag läuft weiter.');
+      });
+      both('Klärung abgeschlossen', `„${orderLabel(o)}“ läuft weiter.`);
+    } else if (action === 'abschliessen') {
+      db.tx(() => { setOrderStatus(o, 'abgeschlossen', { dispute_reason: `${o.dispute_reason || ''} | Ohne Restzahlung abgeschlossen: ${note}` }); sysMsg(o.id, 'MHL hat den Auftrag abgeschlossen.'); });
+      both('Auftrag abgeschlossen', `MHL hat „${orderLabel(o)}“ abgeschlossen.`);
+    } else {
+      const back = pay.paidOf(o);
+      const jobs = db.tx(() => {
+        setOrderStatus(o, 'storniert', { cancelled_at: new Date().toISOString(), cancelled_by: req.user.id, cancel_reason: 'Verwaltung: ' + note, noshow: action === 'nicht_erschienen' ? 2 : 0 });
+        const l = pay.refund(o, back, true);
+        pay.voidCommission(o, 'Nach Klärung alles erstattet: ' + note);
+        sysMsg(o.id, `MHL hat entschieden: Der Kunde bekommt ${formatCents(back)} zurück.`);
+        return l;
+      });
+      pay.run(jobs);
+      both('Klärung abgeschlossen', `„${orderLabel(o)}“ ist storniert. Der Kunde bekommt ${formatCents(back)} zurück, meist in 5 bis 10 Tagen.`);
+      if (action === 'nicht_erschienen') strikeCheck(o.company_id);
+    }
+    pay.closeCheckout(o.id);
+    audit(req.user.id, 'resolve_' + action, 'order', o.id, note);
+    return { ok: true };
+  };
+
   // Streitfall manuell klären
   admin.post('/orders/:id/resolve', h((req) => {
     const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(Number(req.params.id)); if (!o) throw notFound();
     const b = req.body || {};
+    if (o.deposit_paid_at) return resolveSecured(req, o, b);
     const action = oneOf(b.action, { bestaetigen: 1, stornieren: 1 }, 'Aktion');
     const note = str(b.note, 'Klärungsvermerk', { min: 5, max: 1000 });
     if (!['klaerung', 'fertig_gemeldet', 'vergeben', 'in_bearbeitung'].includes(o.status)) throw new HttpError(409, 'Auftrag ist nicht in Klärung');
@@ -2110,6 +2280,15 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     const refund = parseEuroToCentsSafe(b.amount);
     const note = str(b.note, 'Vermerk', { min: 3, max: 500 });
     if (refund <= 0 || o.refund_cents + refund > o.gross_cents) throw bad('Erstattung muss größer 0 und darf nicht höher als der Auftragswert sein');
+    if (o.deposit_paid_at) { // echte Rückzahlung über Stripe, die Vermittlung bleibt
+      if (!o.paid_online_at) throw new HttpError(409, 'Teilweise erstatten geht erst, wenn der Kunde alles bezahlt hat. Vorher kannst du den Auftrag klären und alles erstatten.');
+      if (refund > pay.paidOf(o)) throw bad(`Höchstens ${formatCents(pay.paidOf(o))} möglich`);
+      pay.run(db.tx(() => pay.refund(o, refund, false)));
+      notify(o.customer_id, 'zahlung', 'Du bekommst Geld zurück', `${formatCents(refund)} für „${orderLabel(o)}“ sind unterwegs, meist in 5 bis 10 Tagen.`, '#/auftrag/' + o.id);
+      notify(companyUserId(o.company_id), 'zahlung', 'Rückzahlung an den Kunden', `${formatCents(refund)} für „${orderLabel(o)}“ wurden nach Klärung erstattet. Grund: ${note}`, '#/auftrag/' + o.id);
+      audit(req.user.id, 'refund', 'order', o.id, formatCents(refund));
+      return { ok: true };
+    }
     db.tx(() => {
       const totalRefund = o.refund_cents + refund;
       db.prepare("UPDATE orders SET refund_cents = ?, updated_at = datetime('now') WHERE id = ?").run(totalRefund, o.id);
@@ -2281,6 +2460,14 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
       if (!sub) throw new HttpError(409, 'Kein aktives Abo');
       db.prepare("UPDATE subscriptions SET status = 'beendet', ended_at = datetime('now') WHERE id = ?").run(sub.id);
     }
+    // Offene Angebote wurden mit dem alten Satz gerechnet und gelten nach dem Wechsel nicht mehr
+    const comp = db.prepare('SELECT * FROM companies WHERE user_id = ?').get(u.id);
+    if (safe && comp && commissionOn()) for (const f of db.prepare("SELECT o.id, o.commission_bp, r.id AS rid, r.customer_id FROM offers o JOIN requests r ON r.id = o.request_id WHERE o.company_id = ? AND o.status = 'offen'").all(comp.id)) {
+      if (hasAbo(comp) === (f.commission_bp === 0)) continue;
+      db.prepare("UPDATE offers SET status = 'zurueckgezogen' WHERE id = ?").run(f.id);
+      notify(f.customer_id, 'angebot_zurueckgezogen', 'Angebot zurückgezogen', `${comp.name} muss sein Angebot neu berechnen.`, '#/anfrage/' + f.rid);
+      notify(u.id, 'angebot_zurueckgezogen', 'Bitte Angebot neu abgeben', 'Durch die Abo-Änderung gilt dein altes Angebot nicht mehr.', '#/job/' + f.rid);
+    }
     audit(req.user.id, 'subscription_' + action, 'user', u.id, String(b.plan_key || ''));
     if (action === 'start') notify(u.id, 'abo', 'Dein Abo ist freigeschaltet', 'Die Agentur hat dein MHL-Abo aktiviert.', u.role === 'partner' ? '#/partnerbereich' : '#/auftritt?seite=abo');
     if (action === 'end') notify(u.id, 'abo', 'Dein Abo wurde beendet', 'Die Agentur hat dein MHL-Abo beendet.', '#/abos');
@@ -2349,6 +2536,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
   });
 
   app.locals.db = db;
+  app.locals.tick = () => pay.tick();
   return app;
 }
 
@@ -2357,7 +2545,9 @@ if (require.main === module) {
   const { mailerFromEnv } = require('./mailer');
   const { paymentsFromEnv, ensureWebhook } = require('./stripe-client');
   const payments = paymentsFromEnv();
-  const app = createApp({ dataDir: process.env.DATA_DIR, secureCookies: process.env.SECURE_COOKIES === '1', adminDeviceLock: process.env.ADMIN_DEVICE_LOCK === '1', seedGeo: true, mailer: mailerFromEnv(), payments });
+  const app = createApp({ dataDir: process.env.DATA_DIR, secureCookies: process.env.SECURE_COOKIES === '1', adminDeviceLock: process.env.ADMIN_DEVICE_LOCK === '1', seedGeo: true, mailer: mailerFromEnv(), payments, securePay: true });
+  const tick = () => app.locals.tick().catch((e) => console.error('Regelmäßige Aufgabe:', e.message));
+  setTimeout(tick, 60000); setInterval(tick, 3600e3);
   app.listen(port, () => console.log(`MHL Agentur läuft auf http://localhost:${port}`));
   if (payments) ensureWebhook(payments, app.locals.db).then(() => console.log(`Online-Zahlung ist an (${payments.mode === 'live' ? 'echtes Geld' : 'Testmodus'}).`)).catch((e) => console.error('Online-Zahlung ist aus. Stripe meldet:', e.message));
 }

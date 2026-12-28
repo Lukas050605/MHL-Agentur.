@@ -276,6 +276,48 @@ function openDb(dataDir) {
   addCol('orders', 'paid_online_at', 'TEXT');
   addCol('orders', 'stripe_net_cents', 'INTEGER'); // kommt beim Betrieb an, nach Vermittlung und Stripe-Gebühr
   addCol('orders', 'stripe_available_on', 'TEXT');
+  // Sicherer Ablauf: Anzahlung vor Auftrag und Kontaktdaten, Freischaltung und Sperre von Betrieben
+  if (!db.prepare('PRAGMA table_info(companies)').all().some((c) => c.name === 'approved_at')) {
+    addCol('companies', 'approved_at', 'TEXT');
+    db.exec("UPDATE companies SET approved_at = datetime('now')"); // wer schon da ist, bleibt freigeschaltet
+  }
+  addCol('companies', 'paused_reason', "TEXT NOT NULL DEFAULT ''");
+  addCol('companies', 'strikes_since', 'TEXT');
+  addCol('companies', 'approval_asked', 'INTEGER NOT NULL DEFAULT 0');
+  addCol('orders', 'deposit_cents', 'INTEGER NOT NULL DEFAULT 0');
+  addCol('orders', 'deposit_paid_at', 'TEXT');
+  addCol('orders', 'deposit_intent', 'TEXT');
+  addCol('orders', 'provider_reacted_at', 'TEXT');
+  addCol('orders', 'noshow', 'INTEGER NOT NULL DEFAULT 0'); // 1 = Kunde meldet, 2 = von MHL bestätigt
+  addCol('orders', 'reminded', 'INTEGER NOT NULL DEFAULT 0');
+  addCol('files', 'order_id', 'INTEGER');
+  db.exec(`CREATE TABLE IF NOT EXISTS deposits (
+    id INTEGER PRIMARY KEY,
+    offer_id INTEGER NOT NULL,
+    customer_id INTEGER NOT NULL,
+    amount_cents INTEGER NOT NULL,
+    fee_cents INTEGER NOT NULL,
+    data TEXT NOT NULL,
+    session_id TEXT,
+    status TEXT NOT NULL DEFAULT 'offen',
+    order_id INTEGER,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE IF NOT EXISTS refund_jobs (
+    id INTEGER PRIMARY KEY,
+    order_id INTEGER,
+    customer_id INTEGER,
+    account TEXT NOT NULL,
+    payment_intent TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL,
+    with_fee INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'offen',
+    tries INTEGER NOT NULL DEFAULT 0,
+    key_nr INTEGER NOT NULL DEFAULT 0,
+    refund_id TEXT,
+    error TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`);
   addCol('orders', 'online_credit_cents', 'INTEGER NOT NULL DEFAULT 0');
   addCol('orders', 'scheduled_start', 'TEXT');
   addCol('orders', 'scheduled_end', 'TEXT');

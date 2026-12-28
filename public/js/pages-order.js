@@ -26,16 +26,37 @@
 
     const disputeDialog = () => {
       const ta = el('textarea', {}); const m = el('div');
-      const dl = A.dialog('Problem melden', [el('p', {}, 'Die Agentur prüft den Vorgang manuell. Bis zur Klärung wird keine Vermittlung abgerechnet.'), A.field('Was ist passiert?', ta), m,
+      const dl = A.dialog('Problem melden', [el('p', {}, sec ? 'MHL prüft den Vorgang. Bis zur Klärung wird nichts weiter bezahlt.' : 'Die Agentur prüft den Vorgang manuell. Bis zur Klärung wird keine Vermittlung abgerechnet.'), A.field('Was ist passiert?', ta), m,
         el('div', { class: 'row' }, el('button', { class: 'btn primary', onclick: async () => { try { await A.post(`/api/orders/${o.id}/dispute`, { reason: ta.value }); dl.close(); A.render(); } catch (e) { m.replaceChildren(A.alert('err', e.message)); } } }, 'Meldung senden'), el('button', { class: 'btn ghost', onclick: () => dl.close() }, 'Abbrechen'))]);
     };
     const cancelDialog = () => {
+      const ci = d.online_pay && d.online_pay.cancel;
+      const rule = !ci ? null : role === 'betrieb' ? `Der Kunde bekommt seine Anzahlung von ${A.eur(d.online_pay.deposit_cents)} komplett zurück. Ab 2 Absagen in 90 Tagen wird dein Betrieb pausiert.`
+        : ci.free ? `Der Betrieb hat 48 Stunden nicht reagiert. Du bekommst deine ganze Anzahlung von ${A.eur(ci.refund_cents)} zurück.`
+          : `Du bekommst ${A.eur(ci.refund_cents)} zurück. MHL behält ${A.eur(ci.keep_cents)} für die Vermittlung. Gesetzliche Rechte bleiben unberührt. Liegt es am Betrieb, nutze stattdessen „Problem melden“.`;
       const ta = el('textarea', {}); const m = el('div');
-      const dl = A.dialog('Auftrag stornieren', [el('p', {}, 'Eine Stornierung ist möglich, solange die Fertigstellung noch nicht gemeldet wurde. Für stornierte Aufträge fällt keine Vermittlung an. Vertragliche Ansprüche zwischen Kunde und Betrieb bleiben davon unberührt.'), A.field('Grund', ta), m,
+      const dl = A.dialog('Auftrag stornieren', [rule ? A.alert('warn', rule) : el('p', {}, 'Eine Stornierung ist möglich, solange die Fertigstellung noch nicht gemeldet wurde. Für stornierte Aufträge fällt keine Vermittlung an. Vertragliche Ansprüche zwischen Kunde und Betrieb bleiben davon unberührt.'), A.field('Grund', ta), m,
         el('div', { class: 'row' }, el('button', { class: 'btn danger', onclick: async () => { try { await A.post(`/api/orders/${o.id}/cancel`, { reason: ta.value }); dl.close(); A.render(); } catch (e) { m.replaceChildren(A.alert('err', e.message)); } } }, 'Verbindlich stornieren'), el('button', { class: 'btn ghost', onclick: () => dl.close() }, 'Zurück'))]);
     };
 
     const actions = [];
+    const sec = !!(d.online_pay && d.online_pay.secured); // online angezahlt: kein Bargeld, Fotos Pflicht
+    // Vorher-/Nachher-Fotos: Betrieb lädt hoch, Kunde sieht sie vor der Restzahlung
+    const photoRow = (kind) => {
+      const l = (o.photos || []).filter((p) => p.kind === kind);
+      return l.length ? el('div', { class: 'photos' }, l.map((p) => el('figure', {}, el('a', { href: '/api/files/' + p.id, target: '_blank', rel: 'noopener' }, el('img', { src: '/api/files/' + p.id, alt: kind === 'vorher' ? 'Vorher-Foto' : 'Nachher-Foto', loading: 'lazy' })), el('figcaption', {}, kind === 'vorher' ? 'Vorher' : 'Nachher')))) : null;
+    };
+    const photoAdd = (kind) => {
+      const inp = el('input', { type: 'file', accept: 'image/jpeg,image/png', multiple: true }), m = el('div');
+      inp.addEventListener('change', async () => {
+        if (!inp.files.length) return;
+        const fd = new FormData(); fd.append('kind', kind); for (const f of inp.files) fd.append('photos', f);
+        m.replaceChildren(el('span', { class: 'small muted' }, 'Wird hochgeladen …'));
+        try { await A.api('POST', `/api/orders/${o.id}/photos`, fd, true); A.toast('📷 Gespeichert'); A.render(); } catch (e) { m.replaceChildren(A.alert('err', e.message)); }
+      });
+      return el('div', { class: 'stack' }, photoRow(kind), A.field(kind === 'vorher' ? '📷 Vorher-Fotos (empfohlen)' : '📷 Nachher-Fotos (Pflicht)', inp, kind === 'vorher' ? 'Dein Beleg für den Zustand vor der Arbeit.' : 'Der Kunde sieht sie, bevor er den Rest bezahlt.'), m);
+    };
+    const hasAfter = (o.photos || []).some((p) => p.kind === 'nachher');
     // ---------- Betrieb: klarer „Nächster Schritt“ statt loser Knöpfe ----------
     const rv = d.abnahme || {};
     const isMa = rv.team_role === 'mitarbeiter';
@@ -65,7 +86,18 @@
         amtField.hidden = !val;
         e.currentTarget.dispatchEvent(new Event('change', { bubbles: true }));
       } }, el('span', { class: 'ns-ico', 'aria-hidden': 'true' }, ico), el('span', {}, el('b', {}, title), el('span', { class: 'small' }, sub)));
-      const doneBox = (guided) => { const b = el('div', { class: 'stack' },
+      const doneBox = (guided) => {
+        if (sec) {
+          const add = photoAdd('nachher'), m = el('div');
+          const go = el('button', { class: 'btn primary ns-big', onclick: async () => {
+            if (!hasAfter) { m.replaceChildren(A.alert('err', 'Bitte lade zuerst mindestens ein Nachher-Foto hoch.')); return; }
+            try { await A.post(`/api/orders/${o.id}/report-done`, {}); A.toast('✅ Fertig gemeldet, der Kunde bezahlt jetzt den Rest'); A.render(); } catch (e) { m.replaceChildren(A.alert('err', e.message)); }
+          } }, '✅ Fertigstellung melden');
+          const b = el('div', { class: 'stack' }, add, m, go);
+          if (guided) A.guide(b, [[add.querySelector('label') || add, 'Zuerst Foto hochladen', () => hasAfter], [go, 'Jetzt fertig melden']]);
+          return b;
+        }
+        const b = el('div', { class: 'stack' },
         el('p', { class: 'ns-q' }, 'Hat der Kunde schon bezahlt?'),
         el('div', { class: 'ns-choices' }, choice(true, '💶', 'Ja, Geld ist da', 'Bar, Karte oder Überweisung erhalten'), choice(false, '⏳', 'Noch nicht', 'Kunde zahlt später, du bestätigst dann')),
         amtField, pm,
@@ -83,7 +115,7 @@
           el('div', { class: 'ns-head' }, el('span', { class: 'ns-step' }, 'Nächster Schritt'), el('h2', {}, '🔧 Mit der Arbeit beginnen'),
             el('p', { class: 'muted' }, o.scheduled_start ? `Termin: ${A.date(o.scheduled_start)}, ${o.scheduled_start.slice(11, 16)} Uhr. Tipp auf „Arbeit beginnen“, sobald du am Auto bist. Der Kunde bekommt eine Meldung.` : 'Tipp auf „Arbeit beginnen“, sobald du am Auto bist. Der Kunde bekommt eine Meldung.')),
           A.markNext(el('button', { class: 'btn primary ns-big', onclick: act(`/api/orders/${o.id}/start`, null, '🔧 Los geht’s! Status: in Bearbeitung') }, 'Arbeit beginnen')),
-          later);
+          sec ? photoAdd('vorher') : null, later);
       } else if (o.status === 'in_bearbeitung' && isMa) {
         card = rv.requested_at
           ? el('section', { class: 'card ns ns-wait' }, el('div', { class: 'ns-head' }, el('span', { class: 'ns-step' }, 'Abnahme'), el('h2', {}, '⏳ Wartet auf Abnahme'),
@@ -104,9 +136,12 @@
       } else if (o.status === 'in_bearbeitung') {
         card = el('section', { class: 'card ns ns-done' },
           el('div', { class: 'ns-head' }, el('span', { class: 'ns-step' }, 'Nächster Schritt'), el('h2', {}, '✅ Auftrag fertig melden'),
-            el('p', { class: 'muted' }, 'Wenn alles erledigt ist, meldest du hier die Fertigstellung. Danach bestätigt der Kunde Durchführung und Zahlung.')),
+            el('p', { class: 'muted' }, sec ? 'Wenn alles erledigt ist, lädst du ein Foto hoch und meldest fertig. Danach bezahlt der Kunde den Rest online.' : 'Wenn alles erledigt ist, meldest du hier die Fertigstellung. Danach bestätigt der Kunde Durchführung und Zahlung.')),
           rv.rework_note ? A.alert('warn', el('b', {}, '🛠️ Zur Nacharbeit zurückgegeben: '), rv.rework_note) : null,
           doneBox(true));
+      } else if (sec) {
+        card = el('section', { class: 'card ns ns-wait' }, el('div', { class: 'ns-head' }, el('span', { class: 'ns-step' }, 'Fast fertig'), el('h2', {}, d.online_pay.rest_cents ? '⏳ Kunde bezahlt den Rest' : '⏳ Kunde bestätigt'),
+          el('p', { class: 'muted' }, d.online_pay.rest_cents ? `Offen sind noch ${A.eur(d.online_pay.rest_cents)}. Du bekommst eine Meldung, sobald das Geld da ist. Nimm kein Bargeld an.` : 'Es ist schon alles bezahlt. Du musst nichts mehr tun.')));
       } else {
         const a2 = amountInput(); const m2 = el('div');
         card = el('section', { class: 'card ns ns-pay' },
@@ -121,7 +156,8 @@
     }
     const payBox = A.payBox(d);
     if (payBox) actions.push(payBox);
-    if (role === 'kunde' && o.status === 'fertig_gemeldet' && o.customer_paid_cents == null) {
+    if (role === 'kunde' && sec && o.status === 'fertig_gemeldet' && !payBox) actions.push(A.alert('info', 'Die Restzahlung ist gerade nicht möglich. Bitte versuch es später noch einmal. Zahl nichts bar.'));
+    if (role === 'kunde' && !sec && o.status === 'fertig_gemeldet' && o.customer_paid_cents == null) {
       const amt = amountInput(); const done = el('input', { type: 'checkbox' });
       const box = (...kids) => (payBox ? el('details', { class: 'card ns-later' }, el('summary', {}, 'Schon bar oder per Überweisung bezahlt?'), el('div', { class: 'stack' }, ...kids)) : el('div', { class: 'card stack' }, ...kids));
       actions.push(box(el('h3', {}, 'Durchführung und Bezahlung bestätigen'),
@@ -130,6 +166,10 @@
     }
     // Seltene Aktionen klein und weiter unten, damit niemand aus Versehen storniert
     const secondary = [];
+    const noShow = () => { const ta = el('textarea', {}), m = el('div');
+      const dl = A.dialog('Betrieb ist nicht erschienen', [el('p', {}, 'MHL fragt beim Betrieb nach und entscheidet. War er wirklich nicht da, bekommst du deine ganze Anzahlung zurück.'), A.field('Was ist passiert? (Datum und Uhrzeit)', ta), m,
+        el('div', { class: 'row' }, el('button', { class: 'btn primary', onclick: async () => { try { await A.post(`/api/orders/${o.id}/nicht-erschienen`, { reason: ta.value }); dl.close(); A.render(); } catch (e) { m.replaceChildren(A.alert('err', e.message)); } } }, 'Melden'), el('button', { class: 'btn ghost', onclick: () => dl.close() }, 'Abbrechen'))]); };
+    if (role === 'kunde' && sec && ['vergeben', 'in_bearbeitung'].includes(o.status)) secondary.push(el('button', { class: 'btn ghost sm', onclick: noShow }, 'Betrieb ist nicht erschienen'));
     if (role !== 'admin' && !isMa && ['vergeben', 'in_bearbeitung'].includes(o.status)) secondary.push(el('button', { class: 'btn ghost sm danger-text', onclick: cancelDialog }, 'Auftrag stornieren'));
     if (role !== 'admin' && !['storniert', 'abgeschlossen', 'klaerung'].includes(o.status)) secondary.push(el('button', { class: 'link small', onclick: disputeDialog }, 'Problem melden'));
 
@@ -139,11 +179,15 @@
       tileC(role === 'betrieb' ? 'Du (Betrieb)' : 'Betrieb', o.provider_paid_cents != null, `Zahlung ${A.eur(o.provider_paid_cents)} ${o.paid_online_at ? 'online ' : ''}erhalten`, ['vergeben', 'in_bearbeitung'].includes(o.status) ? 'Noch nicht fertig gemeldet' : 'Zahlungseingang noch offen'),
       tileC(role === 'kunde' ? 'Du (Kunde)' : 'Kunde', o.customer_paid_cents != null, `Durchführung und Zahlung ${A.eur(o.customer_paid_cents)} bestätigt`, o.status === 'fertig_gemeldet' ? 'Bestätigung steht noch aus' : 'Bestätigt nach der Fertigmeldung'));
 
+    const secState = sec ? el('div', { class: 'cf-grid' },
+      tileC('Anzahlung', true, `${A.eur(d.online_pay.deposit_cents)} bezahlt`, ''),
+      tileC('Arbeit', !!o.done_reported_at, 'Fertig gemeldet', 'Noch nicht fertig gemeldet'),
+      d.online_pay.deposit_cents < o.gross_cents ? tileC('Rest', !!o.paid_online_at, 'Online bezahlt', `${A.eur(d.online_pay.rest_cents)} offen`) : null) : null;
     const cc = d.company_contact, cu = d.customer_contact, k = d.commission;
     return A.page(el('div', { class: 'stack' },
       el('div', { class: 'chips' }, A.statusChip(o.status)),
       el('h1', {}, `Auftrag #${o.id}: ${A.serviceText(d.request)}`),
-      el('ol', { class: 'chips', 'aria-label': 'Ablauf' }, STEPS.map((s) => el('li', { class: 'chip ' + (STEPS.indexOf(s) <= STEPS.indexOf(o.status) ? 'green' : '') }, A.label('requestStatus', s)))),
+      el('ol', { class: 'chips', 'aria-label': 'Ablauf' }, STEPS.filter((s) => !sec || s !== 'bestaetigt').map((s) => el('li', { class: 'chip ' + (STEPS.indexOf(s) <= STEPS.indexOf(o.status) ? 'green' : '') }, A.label('requestStatus', s)))),
       o.status === 'klaerung' ? A.alert('warn', el('b', {}, 'In Klärung: '), o.dispute_reason || '', ' Die Agentur meldet sich.') : null,
       o.status === 'storniert' ? A.alert('err', 'Storniert: ', o.cancel_reason || '') : null,
       back, msg,
@@ -162,10 +206,11 @@
               el('span', {}, el('b', {}, 'Beauftragt am: '), A.date(o.created_at))),
             el('p', {}, el('b', {}, 'Leistungsumfang: '), off.scope),
             off.extras ? el('p', {}, el('b', {}, 'Zusatzleistungen nur nach Absprache: '), off.extras) : null,
-            o.refund_cents ? A.alert('info', `Erfasste Rückerstattung: ${A.eur(o.refund_cents)}`) : null),
+            o.refund_cents ? A.alert('info', `${sec ? 'Zurück an den Kunden' : 'Erfasste Rückerstattung'}: ${A.eur(o.refund_cents)}`) : null),
           A.employeeBox ? A.employeeBox(d) : null,
           A.orderExtras(d),
-          el('div', { class: 'card stack' }, el('h2', {}, 'Bestätigungen'), confirmState),
+          (o.photos || []).length ? el('div', { class: 'card stack' }, el('h2', {}, 'Vorher und nachher'), photoRow('vorher'), photoRow('nachher')) : null,
+          el('div', { class: 'card stack' }, el('h2', {}, sec ? 'Bezahlung' : 'Bestätigungen'), secState || confirmState),
           A.officeBox(d),
           secondary.length ? el('div', { class: 'row ns-secondary' }, ...secondary) : null,
           A.reviewBox ? A.reviewBox(d) : null,
@@ -178,7 +223,7 @@
           cu ? el('div', { class: 'card stack' }, el('h3', {}, 'Kunde'), cu.photo ? el('img', { class: 'cu-photo', src: '/api/files/' + cu.photo, alt: 'Profilbild von ' + cu.name }) : null, el('p', {}, el('b', {}, cu.name), el('br'), cu.address || '(keine genaue Anschrift angegeben)', el('br'), `${cu.plz} ${cu.city}`),
             el('p', {}, cu.phone ? el('a', { href: 'tel:' + cu.phone }, cu.phone) : 'kein Telefon angegeben', el('br'), el('a', { href: 'mailto:' + cu.email }, cu.email)),
             el('p', { class: 'small muted' }, 'Diese Daten dürfen nur für diesen Auftrag verwendet werden.')) : null,
-          role === 'betrieb' && o.paid_online_at ? A.payoutBox(o.id) : null,
+          role === 'betrieb' && (o.paid_online_at || sec) ? A.payoutBox(o.id) : null,
           k ? el('div', { class: 'card calc stack' }, el('h3', {}, o.fixed_cents != null ? 'Vermittlung an MHL' : 'Provision'),
             el('div', {}, el('span', {}, 'Status'), el('b', {}, A.label('commissionStatus', k.status))),
             el('div', {}, el('span', {}, o.fixed_cents != null ? 'Dein Festpreis' : 'Netto-Auftragswert'), el('b', {}, A.eur(k.net_cents))),
@@ -186,7 +231,7 @@
             el('div', {}, el('span', {}, 'Betrag'), el('b', {}, A.eur(k.amount_cents))),
             k.vat_bp ? el('div', {}, el('span', {}, `USt. ${A.pct(k.vat_bp)}`), el('b', {}, A.eur(k.vat_cents))) : null,
             k.invoice_number ? el('div', {}, el('span', {}, 'Rechnung'), el('b', {}, k.invoice_number)) : null,
-            el('p', { class: 'small muted' }, k.status === 'voraussichtlich' ? (o.fixed_cents != null ? 'Der Kunde zahlt sie mit dem Gesamtpreis an dich. ' : '') + 'Fällig wird sie erst, wenn beide Seiten Durchführung und Bezahlung bestätigt haben.' : (o.paid_online_at ? 'Schon bei der Online-Zahlung abgezogen, du musst nichts überweisen. ' : '') + 'Die Rechnung der Agentur erhältst du gesondert.')) : null))));
+            el('p', { class: 'small muted' }, sec ? (k.status === 'storniert' ? 'Der Kunde hat sein Geld zurück, es fällt keine Vermittlung an.' : 'Schon mit der Anzahlung abgezogen, du musst nichts überweisen.') : k.status === 'voraussichtlich' ? (o.fixed_cents != null ? 'Der Kunde zahlt sie mit dem Gesamtpreis an dich. ' : '') + 'Fällig wird sie erst, wenn beide Seiten Durchführung und Bezahlung bestätigt haben.' : (o.paid_online_at ? 'Schon bei der Online-Zahlung abgezogen, du musst nichts überweisen. ' : '') + 'Die Rechnung der Agentur erhältst du gesondert.')) : null))));
   });
 
   // ---------- Fertiger Auftrag fürs Büro: Auftragsbogen und Exporte für Lexware Office, sevDesk & Co. ----------
