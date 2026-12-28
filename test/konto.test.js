@@ -12,6 +12,7 @@ before(async () => {
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mhl-konto-'));
   const app = createApp({ dataDir, authLimit: 1000, seedGeo: true, mailer: { baseUrl: 'https://mhl.test', send: async (m) => { if (failMail) throw new Error('Mailserver weg'); mails.push(m); } } });
   db = app.locals.db;
+  db.prepare("UPDATE settings SET value = '1500' WHERE key = 'commission_bp'").run(); // diese Tests rechnen mit 15 %
   await new Promise((r) => { server = app.listen(0, r); });
   base = `http://127.0.0.1:${server.address().port}`;
 });

@@ -249,7 +249,13 @@ function openDb(dataDir) {
   const db = new DatabaseSync(path.join(dataDir, 'plattform.sqlite'));
   db.exec(SCHEMA);
   const ins = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
-  ins.run('commission_bp', '1500');      // Startwert 15 %
+  // Umstellung 28.12.2026: 16 % statt 15 %, davon bleibt bei Online-Zahlung 1 % beim Betrieb (Ausgleich für die Stripe-Gebühr).
+  // Nur einmal und nur, wenn noch der alte Startwert gilt. Bestehende Angebote und Aufträge behalten ihren Satz.
+  if (!db.prepare("SELECT 1 FROM settings WHERE key = 'satz_16'").get()) {
+    db.prepare("UPDATE settings SET value = '1600' WHERE key = 'commission_bp' AND value = '1500'").run();
+    ins.run('satz_16', '1');
+  }
+  ins.run('commission_bp', '1600');      // Startwert 16 %
   ins.run('agency_vat_bp', '0');         // USt auf Agenturprovision; 0 = Kleinunternehmer (§ 19 UStG), sonst 1900
   ins.run('invoice_counter', '0');
 
@@ -268,6 +274,9 @@ function openDb(dataDir) {
   addCol('orders', 'stripe_session_id', 'TEXT');
   addCol('orders', 'stripe_payment_intent', 'TEXT');
   addCol('orders', 'paid_online_at', 'TEXT');
+  addCol('orders', 'stripe_net_cents', 'INTEGER'); // kommt beim Betrieb an, nach Vermittlung und Stripe-Gebühr
+  addCol('orders', 'stripe_available_on', 'TEXT');
+  addCol('orders', 'online_credit_cents', 'INTEGER NOT NULL DEFAULT 0');
   addCol('orders', 'scheduled_start', 'TEXT');
   addCol('orders', 'scheduled_end', 'TEXT');
   // 0 = registriert, aber noch nicht gewählt: „Ich suche einen Profi“ oder „Ich bin der Profi“

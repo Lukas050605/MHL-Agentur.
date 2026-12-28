@@ -33,7 +33,16 @@ function mountPayments(app, payments, ctx) {
   // Konto gilt nur in der Umgebung (Test oder echt), in der es angelegt wurde
   const accountOf = (c) => (on() && c.stripe_account_id && c.stripe_mode === payments.mode ? c.stripe_account_id : null);
   const companyReady = (c) => !!(accountOf(c) && c.stripe_ready);
-  const feeOf = (o) => { const k = commissionOf(o.id); return k ? k.amount_cents + k.vat_cents : 0; };
+  // Was MHL über 15 % hinaus nimmt (höchstens 1 %), bleibt bei Online-Zahlung beim Betrieb: Ausgleich für die Stripe-Gebühr.
+  // Der Kunde zahlt immer denselben Preis, egal wie er bezahlt. Ein Aufschlag fürs Online-Zahlen wäre verboten (§ 270a BGB).
+  const share = (o) => {
+    const k = commissionOf(o.id); if (!k) return { rate: 0, amount: 0, vat: 0, credit: 0 };
+    const bp = o.fixed_cents == null ? 0 : Math.min(100, Math.max(0, k.rate_bp - 1500));
+    if (!bp || o.paid_online_at) return { rate: k.rate_bp, amount: k.amount_cents, vat: k.vat_cents, credit: 0 };
+    const amount = Math.round(k.amount_cents * (k.rate_bp - bp) / k.rate_bp), vat = Math.round(amount * k.vat_bp / 10000);
+    return { rate: k.rate_bp - bp, amount, vat, credit: k.amount_cents + k.vat_cents - amount - vat };
+  };
+  const feeOf = (o) => { const s = share(o); return s.amount + s.vat; };
   const payable = (o) => o.status === 'fertig_gemeldet' && o.provider_paid_cents == null && o.customer_paid_cents == null && !o.paid_online_at && !o.refund_cents && o.gross_cents >= 50;
 
   const busy = new Set();
@@ -56,13 +65,17 @@ function mountPayments(app, payments, ctx) {
         if (o.stripe_payment_intent !== session.payment_intent) { tellAdmins('Doppelt online bezahlt', `Auftrag #${o.id} wurde ein zweites Mal bezahlt. Bitte eine Zahlung erstatten.`, '#/auftrag/' + o.id); audit(null, 'online_doppelt', 'order', o.id, session.id); }
         return true;
       }
-      const amount = session.amount_total, k = commissionOf(o.id);
+      const amount = session.amount_total, k = commissionOf(o.id), cut = share(o), fee = cut.amount + cut.vat;
       const clean = o.status === 'fertig_gemeldet' && o.provider_paid_cents == null && o.customer_paid_cents == null && amount === o.gross_cents && session.currency === 'eur' && !o.refund_cents;
       db.prepare("UPDATE orders SET paid_online_at = datetime('now'), stripe_payment_intent = ?, provider_paid_cents = ?, provider_paid_at = datetime('now'), customer_paid_cents = ?, customer_confirmed_at = datetime('now') WHERE id = ?")
         .run(session.payment_intent || null, amount, amount, o.id);
       // Die Vermittlung hat Stripe schon an MHL überwiesen
       const recorder = admins()[0];
-      if (k && feeOf(o) > 0 && recorder) db.prepare("INSERT INTO payments (commission_id, amount_cents, received_on, reference, recorded_by) VALUES (?,?,date('now'),?,?)").run(k.id, feeOf(o), `Stripe ${session.payment_intent || session.id}`, recorder.id);
+      if (k && cut.credit) {
+        db.prepare('UPDATE commissions SET rate_bp = ?, amount_cents = ?, vat_cents = ? WHERE id = ?').run(cut.rate, cut.amount, cut.vat, k.id);
+        db.prepare('UPDATE orders SET online_credit_cents = ? WHERE id = ?').run(cut.credit, o.id);
+      }
+      if (k && fee > 0 && recorder) db.prepare("INSERT INTO payments (commission_id, amount_cents, received_on, reference, recorded_by) VALUES (?,?,date('now'),?,?)").run(k.id, fee, `Stripe ${session.payment_intent || session.id}`, recorder.id);
       if (clean) {
         if (k) {
           let number = 'TEST-' + k.id;
@@ -167,15 +180,43 @@ function mountPayments(app, payments, ctx) {
     return { paid: finalize(s, account), processing: s.status === 'complete' && s.payment_status !== 'paid' };
   }));
 
+  // Betrieb: was von der Online-Zahlung wirklich ankommt
+  app.get('/api/orders/:id/auszahlung', need('betrieb'), ha(async (req) => {
+    let { o } = loadOrder(req);
+    if (!['inhaber', 'verwalter', 'buero'].includes(req.user.team_role)) throw new HttpError(403, 'Das sehen nur Inhaber, Verwalter und Büro.');
+    if (!o.paid_online_at) return { paid: false };
+    const account = on() && accountOf(companyById(o.company_id));
+    if (o.stripe_net_cents == null && account && o.stripe_payment_intent) {
+      const pi = await payments.stripe.paymentIntents.retrieve(o.stripe_payment_intent, { expand: ['latest_charge.balance_transaction'] }, { stripeAccount: account });
+      const bt = pi.latest_charge && pi.latest_charge.balance_transaction;
+      if (bt && typeof bt === 'object' && bt.currency === 'eur') {
+        db.prepare('UPDATE orders SET stripe_net_cents = ?, stripe_available_on = ? WHERE id = ?').run(bt.net, bt.available_on ? new Date(bt.available_on * 1000).toISOString().slice(0, 10) : null, o.id);
+        o = orderById(o.id);
+      }
+    }
+    const k = commissionOf(o.id), fee = k ? k.amount_cents + k.vat_cents : 0, net = o.stripe_net_cents;
+    return { paid: true, gross_cents: o.gross_cents, commission_cents: fee, credit_cents: o.online_credit_cents, net_cents: net, stripe_fee_cents: net == null ? null : o.gross_cents - fee - net, available_on: o.stripe_available_on, refund_cents: o.refund_cents };
+  }));
+
   // ---------- Betrieb: eigenes Stripe-Konto verbinden ----------
   const boss = (req) => { if (!['inhaber', 'verwalter'].includes(req.user.team_role)) throw new HttpError(403, 'Das dürfen nur Inhaber und Verwalter.'); return requireCompany(req); };
+  // Guthaben und nächste Auszahlungen. Klappt die Abfrage nicht, bleibt die Seite trotzdem nutzbar.
+  const moneyOf = async (a) => {
+    try {
+      const opt = { stripeAccount: a.id }, eur = (l) => (l || []).filter((x) => x.currency === 'eur').reduce((n, x) => n + x.amount, 0);
+      const [b, p] = await Promise.all([payments.stripe.balance.retrieve({}, opt), payments.stripe.payouts.list({ limit: 5 }, opt)]);
+      const sched = a.settings && a.settings.payouts && a.settings.payouts.schedule;
+      return { available_cents: eur(b.available), pending_cents: eur(b.pending), manual: !!sched && sched.interval === 'manual',
+        payouts: p.data.filter((x) => x.currency === 'eur').map((x) => ({ amount_cents: x.amount, arrival: new Date(x.arrival_date * 1000).toISOString().slice(0, 10), status: x.status })) };
+    } catch (e) { console.error('Stripe: Guthaben nicht abrufbar:', e.message); return null; }
+  };
   app.get('/api/my/zahlungen', need('betrieb'), ha(async (req) => {
     const c = boss(req), account = accountOf(c);
     if (!on()) return { enabled: false };
     if (!account) return { enabled: true, test: payments.mode === 'test', state: 'neu' };
     const a = await payments.stripe.accounts.retrieve(account);
     db.prepare('UPDATE companies SET stripe_ready = ? WHERE id = ?').run(a.charges_enabled ? 1 : 0, c.id);
-    return { enabled: true, test: payments.mode === 'test', state: a.charges_enabled ? 'aktiv' : a.details_submitted ? 'pruefung' : 'unvollstaendig', payouts: !!a.payouts_enabled };
+    return { enabled: true, test: payments.mode === 'test', state: a.charges_enabled ? 'aktiv' : a.details_submitted ? 'pruefung' : 'unvollstaendig', payouts: !!a.payouts_enabled, money: a.charges_enabled ? await moneyOf(a) : null };
   }));
   app.post('/api/my/zahlungen/verbinden', need('betrieb'), ha((req) => once('company' + requireCompany(req).id, async () => {
     const c = boss(req);

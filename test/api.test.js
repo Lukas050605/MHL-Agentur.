@@ -15,6 +15,7 @@ before(async () => {
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mhl-test-'));
   const app = createApp({ dataDir, authLimit: 1000 });
   db = app.locals.db;
+  db.prepare("UPDATE settings SET value = '1500' WHERE key = 'commission_bp'").run(); // diese Tests rechnen mit 15 %
   await new Promise((r) => { server = app.listen(0, r); });
   base = `http://127.0.0.1:${server.address().port}`;
   db.prepare("INSERT INTO users (email, pw_hash, name, role) VALUES ('admin@test.de', ?, 'Admin', 'admin')").run(hashPassword('admin-passwort-123'));

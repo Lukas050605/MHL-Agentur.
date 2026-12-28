@@ -64,7 +64,7 @@
   // 1) Provision (Start) · 2) Abo und 3) Valu-Abos verkaufen: „Bald verfügbar“, bis die Verwaltung ein Abo auf „buchbar“ stellt
   const MODELS = (info) => {
     const pct = (bp) => String(bp / 100).replace('.', ',') + ' %';
-    const rate = info.commission_bp || 1500;
+    const rate = info.commission_bp || 1600;
     const ex = 12000; // Rechenbeispiel: 120 € netto
     const aboSoon = !info.plans.some((p) => p.active);
     return [

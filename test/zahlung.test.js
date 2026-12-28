@@ -17,6 +17,9 @@ const fake = {
   webhooks: real.webhooks,
   webhookEndpoints: { create: async (p) => { const w = { id: 'we_' + ++nr, secret: 'whsec_' + nr, status: 'enabled', ...p }; hooks.push(w); return w; }, retrieve: async (id) => { const w = hooks.find((x) => x.id === id); if (!w) throw Object.assign(new Error('weg'), { statusCode: 404 }); return w; }, del: async (id) => { hooks = hooks.filter((x) => x.id !== id); } },
   accounts: { retrieve: async (id) => accounts[id] },
+  paymentIntents: { retrieve: async (id, p, o) => { assert.ok(o.stripeAccount); return { latest_charge: { balance_transaction: { currency: 'eur', net: 9901, available_on: 1799000000 } } }; } },
+  balance: { retrieve: async () => ({ available: [{ currency: 'eur', amount: 0 }], pending: [{ currency: 'eur', amount: 9901 }] }) },
+  payouts: { list: async () => ({ data: [{ currency: 'eur', amount: 5000, arrival_date: 1799000000, status: 'pending' }] }) },
   v2: { core: {
     accounts: { create: async (p) => { const a = { id: 'acct_' + ++nr, charges_enabled: false, details_submitted: false }; accounts[a.id] = a; calls.push(['account', p]); return a; } },
     accountLinks: { create: async (p) => { calls.push(['link', p]); return { url: 'https://connect.stripe.com/setup/x' }; } },
@@ -74,7 +77,7 @@ test('Online bezahlen: Vermittlung geht automatisch an MHL, Auftrag ist fertig, 
   const fremd = await reg('kunde'); assert.equal((await fremd('POST', `/api/orders/${s.id}/pay`, { work_done: true })).status, 404);
   const r = await s.pay(); assert.equal(r.status, 200, JSON.stringify(r.body)); assert.match(r.body.url, /^https:\/\/checkout\.stripe\.com/);
   const [, p, opt] = calls.filter((c) => c[0] === 'session').at(-1);
-  assert.equal(p.line_items[0].price_data.unit_amount, 11500); assert.equal(p.payment_intent_data.application_fee_amount, 1500); assert.equal(opt.stripeAccount, s.account);
+  assert.equal(p.line_items[0].price_data.unit_amount, 11600); assert.equal(p.payment_intent_data.application_fee_amount, 1500); assert.equal(opt.stripeAccount, s.account);
   assert.equal((await s.pay()).body.url, r.body.url); // zweiter Klick öffnet dieselbe Bezahlseite
   assert.equal((await s.k('POST', `/api/orders/${s.id}/pay/check`)).body.paid, false); assert.equal(s.order().status, 'fertig_gemeldet');
   const x = s.paid();
@@ -83,15 +86,20 @@ test('Online bezahlen: Vermittlung geht automatisch an MHL, Auftrag ist fertig, 
   await hook('checkout.session.completed', x, { account: s.account, livemode: true }); assert.equal(s.order().paid_online_at, null);
   assert.equal(await hook('checkout.session.completed', x, { account: s.account }), 200); assert.equal(await hook('checkout.session.completed', x, { account: s.account }), 200);
   const o = s.order(), c = s.com();
-  assert.equal(o.status, 'abgeschlossen'); assert.equal(o.provider_paid_cents, 11500); assert.equal(o.customer_paid_cents, 11500);
+  assert.equal(o.status, 'abgeschlossen'); assert.equal(o.provider_paid_cents, 11600); assert.equal(o.customer_paid_cents, 11600);
   assert.equal(c.status, 'bezahlt'); assert.match(c.invoice_number, /^TEST-/); assert.equal(db.setting('invoice_counter'), '0'); // Test verbraucht keine echte Rechnungsnummer
   assert.deepEqual({ ...db.prepare('SELECT COUNT(*) n, SUM(amount_cents) s FROM payments WHERE commission_id = ?').get(c.id) }, { n: 1, s: 1500 });
   assert.equal((await s.pay()).status, 409);
   const d = (await s.k('GET', `/api/orders/${s.id}`)).body; assert.equal(d.can_review, true); assert.equal(d.order.stripe_session_id, undefined);
   assert.ok(!JSON.stringify((await s.k('GET', `/api/companies/${o.company_id}`)).body).includes('acct_'));
+  assert.equal(c.amount_cents, 1500); assert.equal(c.rate_bp, 1500); assert.equal(o.online_credit_cents, 100);
+  const pay = (await s.b('GET', `/api/orders/${s.id}/auszahlung`)).body;
+  assert.deepEqual([pay.gross_cents, pay.commission_cents, pay.stripe_fee_cents, pay.net_cents, pay.credit_cents], [11600, 1500, 199, 9901, 100]);
+  assert.equal((await s.k('GET', `/api/orders/${s.id}/auszahlung`)).status, 403); assert.equal((await (await reg('betrieb'))('GET', `/api/orders/${s.id}/auszahlung`)).status, 404);
+  const money = (await s.b('GET', '/api/my/zahlungen')).body.money; assert.equal(money.pending_cents, 9901); assert.equal(money.payouts.length, 1);
   // Rückerstattung durch den Betrieb: Vermittlung geht in Klärung
-  await hook('charge.refunded', { payment_intent: o.stripe_payment_intent, amount_refunded: 11500 }, { account: s.account });
-  assert.equal(s.order().refund_cents, 11500); assert.equal(s.com().status, 'klaerung');
+  await hook('charge.refunded', { payment_intent: o.stripe_payment_intent, amount_refunded: 11600 }, { account: s.account });
+  assert.equal(s.order().refund_cents, 11600); assert.equal(s.com().status, 'klaerung');
 });
 
 test('Rückkehr ohne Webhook, Bankeinzug in Bearbeitung und abgelehnt', async () => {
@@ -106,7 +114,7 @@ test('Rückkehr ohne Webhook, Bankeinzug in Bearbeitung und abgelehnt', async ()
 
 test('Bar bestätigt: Bezahlseite wird geschlossen; kommt trotzdem Geld, geht es in Klärung', async () => {
   const s = await setup(); await s.pay();
-  assert.equal((await s.b('POST', `/api/orders/${s.id}/provider-payment`, { amount: '115,00' })).status, 200);
+  assert.equal((await s.b('POST', `/api/orders/${s.id}/provider-payment`, { amount: '116,00' })).status, 200);
   await new Promise((r) => setTimeout(r, 20)); assert.equal(sessions[s.order().stripe_session_id].status, 'expired');
   assert.equal((await s.pay()).status, 409);
   await hook('checkout.session.completed', s.paid(), { account: s.account });
@@ -135,4 +143,15 @@ test('Lehnt Stripe ab, sieht man im Testmodus den Grund, aber nie den Schlüssel
     const r = await s.b('POST', '/api/my/zahlungen/verbinden');
     assert.equal(r.status, 502); assert.match(r.body.error, /Plattformprofil/); assert.doesNotMatch(r.body.error, /geheim123/);
   } finally { fake.v2.core.accounts.create = create; }
+});
+
+test('Bar bezahlt bleibt die Vermittlung bei 16 %, alte 15-%-Datenbank wird einmal umgestellt', async () => {
+  const s = await setup();
+  await s.b('POST', `/api/orders/${s.id}/provider-payment`, { amount: '116,00' });
+  assert.equal(s.com().amount_cents, 1600); assert.equal(s.com().rate_bp, 1600);
+  const { openDb } = require('../src/db'), d = fs.mkdtempSync(path.join(os.tmpdir(), 'mhl-satz-'));
+  let x = openDb(d); x.prepare("UPDATE settings SET value = '1500' WHERE key = 'commission_bp'").run(); x.prepare("DELETE FROM settings WHERE key = 'satz_16'").run(); x.close();
+  x = openDb(d); assert.equal(x.setting('commission_bp'), '1600');
+  x.prepare("UPDATE settings SET value = '1500' WHERE key = 'commission_bp'").run(); x.close(); // später bewusst geändert: bleibt
+  x = openDb(d); assert.equal(x.setting('commission_bp'), '1500'); x.close(); fs.rmSync(d, { recursive: true, force: true });
 });

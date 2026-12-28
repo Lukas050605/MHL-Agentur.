@@ -178,6 +178,7 @@
           cu ? el('div', { class: 'card stack' }, el('h3', {}, 'Kunde'), cu.photo ? el('img', { class: 'cu-photo', src: '/api/files/' + cu.photo, alt: 'Profilbild von ' + cu.name }) : null, el('p', {}, el('b', {}, cu.name), el('br'), cu.address || '(keine genaue Anschrift angegeben)', el('br'), `${cu.plz} ${cu.city}`),
             el('p', {}, cu.phone ? el('a', { href: 'tel:' + cu.phone }, cu.phone) : 'kein Telefon angegeben', el('br'), el('a', { href: 'mailto:' + cu.email }, cu.email)),
             el('p', { class: 'small muted' }, 'Diese Daten dürfen nur für diesen Auftrag verwendet werden.')) : null,
+          role === 'betrieb' && o.paid_online_at ? A.payoutBox(o.id) : null,
           k ? el('div', { class: 'card calc stack' }, el('h3', {}, o.fixed_cents != null ? 'Vermittlung an MHL' : 'Provision'),
             el('div', {}, el('span', {}, 'Status'), el('b', {}, A.label('commissionStatus', k.status))),
             el('div', {}, el('span', {}, o.fixed_cents != null ? 'Dein Festpreis' : 'Netto-Auftragswert'), el('b', {}, A.eur(k.net_cents))),

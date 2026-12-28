@@ -28,6 +28,27 @@
     return box;
   };
 
+  const day = (d) => d.split('-').reverse().join('.');
+  // Karte im Auftrag für den Betrieb: Das bekommst du
+  A.payoutBox = (id) => {
+    const box = el('section', { class: 'card calc stack' }, el('h3', {}, '💶 Das bekommst du'), el('p', { class: 'small muted' }, 'Wird geladen …'));
+    A.get(`/api/orders/${id}/auszahlung`).then((p) => {
+      const row = (t, v) => el('div', {}, el('span', {}, t), el('b', {}, v));
+      box.replaceChildren(...[el('h3', {}, '💶 Das bekommst du'), row('Kunde hat bezahlt', A.eur(p.gross_cents)), row('Vermittlung MHL', '− ' + A.eur(p.commission_cents)),
+        ...(p.net_cents == null ? [el('p', { class: 'small muted' }, 'Die Stripe-Gebühr steht noch nicht fest. Schau in ein paar Minuten noch einmal rein.')]
+          : [row('Stripe-Gebühr', '− ' + A.eur(p.stripe_fee_cents)), el('div', { class: 'sum' }, el('span', {}, 'Bei dir kommt an'), el('span', {}, A.eur(p.net_cents)))]),
+        p.credit_cents ? el('p', { class: 'small muted' }, `MHL hat dir ${A.eur(p.credit_cents)} von der Vermittlung überlassen, als Ausgleich für die Stripe-Gebühr.`) : null,
+        p.refund_cents ? A.alert('warn', `Davon wurden dem Kunden ${A.eur(p.refund_cents)} erstattet.`) : null,
+        p.available_on ? el('p', { class: 'small muted' }, `Bei Stripe verfügbar ab ${day(p.available_on)}. `, el('a', { href: '#/zahlungen' }, 'Guthaben ansehen')) : null].filter(Boolean));
+    }).catch(() => box.remove());
+    return box;
+  };
+  const moneyCard = (m) => { const st = { paid: 'Angekommen', pending: 'Geplant', in_transit: 'Unterwegs', failed: 'Fehlgeschlagen', canceled: 'Abgebrochen' };
+    return el('section', { class: 'card calc stack' }, el('h2', {}, 'Dein Guthaben'),
+      el('div', {}, el('span', {}, 'Verfügbar'), el('b', {}, A.eur(m.available_cents))), el('div', {}, el('span', {}, 'Kommt noch'), el('b', {}, A.eur(m.pending_cents))),
+      m.payouts.length ? el('h3', {}, 'Auszahlungen auf dein Bankkonto') : null, ...m.payouts.map((p) => el('div', {}, el('span', {}, `${day(p.arrival)} · ${st[p.status] || p.status}`), el('b', {}, A.eur(p.amount_cents)))),
+      m.manual ? A.alert('warn', 'Auszahlungen stehen auf manuell. Stell sie in deinem Stripe-Konto auf automatisch, dann kommt das Geld von allein.') : el('p', { class: 'small muted' }, 'Stripe überweist verfügbares Guthaben automatisch auf dein Bankkonto.')); };
+
   // Rückkehr von Stripe
   A.payReturn = async (id) => {
     let r = { paid: false };
@@ -56,9 +77,10 @@
     return A.page(el('div', { class: 'narrow stack' }, el('h1', {}, 'Online-Zahlung'),
       s.enabled && s.test ? testHint() : null,
       el('section', { class: 'card stack' }, ...state),
+      s.money ? moneyCard(s.money) : null,
       el('section', { class: 'card stack' }, el('h2', {}, 'So funktioniert’s'),
         el('ol', {}, el('li', {}, 'Du meldest den Auftrag fertig.'), el('li', {}, 'Der Kunde bezahlt den Gesamtpreis online an dich.'), el('li', {}, 'Die Vermittlung für MHL wird automatisch abgezogen. Du musst nichts überweisen.'), el('li', {}, 'Stripe zahlt den Rest auf dein Bankkonto aus.')),
-        el('p', {}, el('b', {}, 'Kosten: '), 'Stripe zieht für jede Online-Zahlung eine eigene Gebühr von deinem Anteil ab. Die aktuellen Preise stehen bei ', el('a', { href: 'https://stripe.com/de/pricing', target: '_blank', rel: 'noopener' }, 'Stripe'), '. MHL verdient daran nichts.'),
+        el('p', {}, el('b', {}, 'Kosten: '), 'Stripe zieht für jede Online-Zahlung eine eigene Gebühr von deinem Anteil ab. Die aktuellen Preise stehen bei ', el('a', { href: 'https://stripe.com/de/pricing', target: '_blank', rel: 'noopener' }, 'Stripe'), '. MHL verdient daran nichts.' + (A.meta.commissionBp > 1500 ? ` Als Ausgleich überlässt MHL dir bei Online-Zahlung ${A.pct(Math.min(100, A.meta.commissionBp - 1500))} deines Festpreises aus der Vermittlung.` : '')),
         el('p', { class: 'muted' }, 'Online-Zahlung ist freiwillig. Bar oder per Überweisung geht weiterhin, auch wenn sie eingeschaltet ist.'))));
   });
 })();

@@ -1,7 +1,7 @@
 # MHL Agentur – Aufbereitung mobil, in der Halle & Lackschäden
 
 Vermittlungsplattform: Kunden stellen kostenlos Anfragen ein, Fahrzeugaufbereiter und Lack-Fachbetriebe geben Angebote ab.
-Die Agentur erhält 15 % Vermittlung (einstellbar) auf den Festpreis des Betriebs. Der Kunde zahlt sie als Teil des Gesamtpreises.
+Die Agentur erhält 16 % Vermittlung (einstellbar) auf den Festpreis des Betriebs. Der Kunde zahlt sie als Teil des Gesamtpreises.
 
 ## Technik
 
@@ -76,7 +76,7 @@ Wichtig:
 - **Konten:** Registrierung und Anmeldung für Kunden und Betriebe. Administratoren entstehen nur per Kommandozeile.
 - **Einstieg:** Begrüßungs-Animation → „Wie können wir dir helfen?“ (Ich bin Dienstleister / Ich suche eine Dienstleistung, animiert) → Registrierung mit vorausgewählter Rolle.
 - **Für Firmen (B2B, `#/b2b`):** Autohäuser, Fuhrparks und Leasingfirmen beschreiben ihren Bedarf in einem Satz. **MHL Match** (regelbasiert, keine KI, `src/match.js`) erkennt Leistungen, PLZ/Ort, Umkreis, Menge, Rhythmus und Arbeitsort und zeigt passende Betriebe mit „Passung in %“ und Gründen. Keine bezahlten Platzierungen. „Anfrage für Ihre Flotte stellen“ füllt den Anfrage-Assistenten vor.
-- **Preise (`#/abos`):** MHL startet auf Provisionsbasis: Der Betrieb nennt seinen Festpreis (`fixed_cents`), 15 % Vermittlung kommen oben drauf, der Kunde zahlt den Gesamtpreis (`gross_cents`) an den Betrieb, der die Vermittlung weitergibt (Satz änderbar, USt. auf die Provision 0 % = Kleinunternehmer, änderbar unter „Einstellungen“). Drei Abos sind als „Bald verfügbar“ zu sehen, bis die Verwaltung sie auf „buchbar“ stellt: **Basis**, **Exklusiv** (Gebietsschutz je Bereich und Region) und **B2B** (Firmenaufträge über MHL). Name, Preis, Kurzbeschreibung, Leistungen, Mindestlaufzeit und „buchbar“ pflegt die Verwaltung unter „Abos & Partner“. Dienstleister fragen ihr Abo unter „Mein Auftritt → Mein Abo“ an, die Verwaltung schaltet es frei.
+- **Preise (`#/abos`):** MHL startet auf Provisionsbasis: Der Betrieb nennt seinen Festpreis (`fixed_cents`), 16 % Vermittlung kommen oben drauf, der Kunde zahlt den Gesamtpreis (`gross_cents`) an den Betrieb, der die Vermittlung weitergibt (Satz änderbar, USt. auf die Provision 0 % = Kleinunternehmer, änderbar unter „Einstellungen“). Drei Abos sind als „Bald verfügbar“ zu sehen, bis die Verwaltung sie auf „buchbar“ stellt: **Basis**, **Exklusiv** (Gebietsschutz je Bereich und Region) und **B2B** (Firmenaufträge über MHL). Name, Preis, Kurzbeschreibung, Leistungen, Mindestlaufzeit und „buchbar“ pflegt die Verwaltung unter „Abos & Partner“. Dienstleister fragen ihr Abo unter „Mein Auftritt → Mein Abo“ an, die Verwaltung schaltet es frei.
 - **Partnerprogramm (`#/partner`, `#/partnerbereich`):** Dienstleister und Vertriebspartner (eigene Rolle, nur mit Gewerbe) verkaufen das **CAR CARE VALU Pflege-Abo**. Ihr Werbe-Link führt auf `#/valu` (Anfrageformular mit vorausgefülltem Partner-Code). Belohnung: Rabatt auf das eigene MHL-Abo als Staffel (Start: 1 = 10 %, 3 = 25 %, 5 = 50 %, 10 = 100 %, änderbar). Ein Valu-Kunde zählt erst, wenn die Verwaltung Abschluss **und** erste Zahlung bestätigt hat, und nur, solange sein Abo läuft. Partner sehen nur Name/Firma und Stand, keine Kontaktdaten.
 - **Hell/Dunkel:** Umschalter (Sonne/Mond) in der Kopfzeile; ohne eigene Wahl gilt die Systemeinstellung. Gespeichert im Browser.
 - **Animationen:** sanfte Seitenübergänge, Karten erscheinen nacheinander, Hover-Effekte, Sterne füllen sich, Swipe-Karten rücken nach. Bei „Bewegung reduzieren“ im System abgeschaltet.
@@ -134,7 +134,7 @@ Wichtig:
 2. Bei Render unter **Environment** `STRIPE_SECRET_KEY` eintragen, erst `sk_test_…`, später `sk_live_…`. Nie ins Repository schreiben.
 3. Neu starten. Den Webhook legt der Server selbst an. Im Protokoll steht „Online-Zahlung ist an“.
 
-So läuft es: Der Betrieb verbindet sein eigenes Stripe-Konto unter `#/zahlungen`. Nach der Fertigmeldung zahlt der Kunde bei Stripe direkt an den Betrieb, die Vermittlung geht als `application_fee_amount` automatisch an MHL. Die Stripe-Gebühr trägt der Betrieb. Der Auftrag wird erst abgeschlossen, wenn Stripe die Zahlung bestätigt hat (signierter Webhook, dazu Nachfrage bei der Rückkehr).
+So läuft es: Der Betrieb verbindet sein eigenes Stripe-Konto unter `#/zahlungen`. Nach der Fertigmeldung zahlt der Kunde bei Stripe direkt an den Betrieb, die Vermittlung geht als `application_fee_amount` automatisch an MHL. Die Stripe-Gebühr trägt der Betrieb. Als Ausgleich lässt MHL ihm bei Online-Zahlung, was über 15 % liegt, höchstens 1 % vom Festpreis. Der Kunde zahlt immer denselben Preis. Der Auftrag wird erst abgeschlossen, wenn Stripe die Zahlung bestätigt hat (signierter Webhook, dazu Nachfrage bei der Rückkehr).
 
 - Test und echt sind getrennt: Nach dem Wechsel auf `sk_live_…` verbindet sich jeder Betrieb neu.
 - Rückerstattungen macht der Betrieb in seinem Stripe-Konto. Die Verwaltung bekommt eine Meldung, die Vermittlung geht in Klärung und wird **nicht** automatisch zurückgezahlt.
