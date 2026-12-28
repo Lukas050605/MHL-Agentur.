@@ -154,7 +154,8 @@
       }
       actions.push(card);
     }
-    const payBox = A.payBox(d);
+    const payPhotos = sec && (o.photos || []).length ? el('div', { class: 'stack' }, photoRow('vorher'), photoRow('nachher')) : null;
+    const payBox = A.payBox(d, payPhotos);
     if (payBox) actions.push(payBox);
     if (role === 'kunde' && sec && o.status === 'fertig_gemeldet' && !payBox) actions.push(A.alert('info', (d.online_pay.auto_state === 'bank' || d.online_pay.auto_state === 'laeuft' ? 'Der Rest wird gerade automatisch abgebucht. Du musst nichts tun.' : 'Die Restzahlung ist gerade nicht möglich. Bitte versuch es später noch einmal. Zahl nichts bar.')));
     if (role === 'kunde' && !sec && o.status === 'fertig_gemeldet' && o.customer_paid_cents == null) {
@@ -214,7 +215,7 @@
             o.refund_cents ? A.alert('info', `${sec ? 'Zurück an den Kunden' : 'Erfasste Rückerstattung'}: ${A.eur(o.refund_cents)}`) : null),
           A.employeeBox ? A.employeeBox(d) : null,
           A.orderExtras(d),
-          (o.photos || []).length ? el('div', { class: 'card stack' }, el('h2', {}, 'Vorher und nachher'), photoRow('vorher'), photoRow('nachher')) : null,
+          (o.photos || []).length && !(payBox && payPhotos) ? el('div', { class: 'card stack' }, el('h2', {}, 'Vorher und nachher'), photoRow('vorher'), photoRow('nachher')) : null,
           el('div', { class: 'card stack' }, el('h2', {}, sec ? 'Bezahlung' : 'Bestätigungen'), secState || confirmState),
           A.officeBox(d),
           secondary.length ? el('div', { class: 'row ns-secondary' }, ...secondary) : null,

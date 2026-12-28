@@ -1890,3 +1890,9 @@ a.next-step::before, button.next-step::before { left: 0; right: auto; top: -30px
 .btn.ns-big.next-step::before { left: 50%; transform: translateX(-50%); }
 @media (prefers-reduced-motion: reduce) { .next-step { animation: none; } }
 .row:has(> .btn.next-step) { align-items: flex-end; row-gap: 28px; }
+
+/* Dunkles Design: Links, Preise und kleine Überschriften waren zu dunkel, erreichte Schritte nicht zu erkennen */
+html[data-theme=dark] button.link, html[data-theme=dark] .eyebrow, html[data-theme=dark] details summary, html[data-theme=dark] .sc-budget { color: var(--acc-hi); }
+html[data-theme=dark] .chip.green { background: rgba(233,120,42,.26); color: #FFD9BF; }
+.of-price { font-size: 26px; font-weight: 800; line-height: 1.15; color: var(--ink); text-align: right; }
+.of-price small { display: block; font-size: 13px; font-weight: 600; color: var(--ink-2); }

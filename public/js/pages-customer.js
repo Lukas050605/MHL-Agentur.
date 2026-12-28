@@ -331,7 +331,7 @@
       try { await A.post(`/api/requests/${r.id}/withdraw`); A.toast('Anfrage zurückgezogen'); A.render(); } catch (e) { A.toast(e.message); }
     };
     const offerCard = (o) => el('article', { class: 'card stack' },
-      el('div', { class: 'row between' }, el('h3', {}, el('a', { href: '#/firma/' + o.company.id }, o.company.name)), el('strong', { class: 'eyebrow' }, A.eur(o.gross_cents), ' Gesamtpreis')),
+      el('div', { class: 'row between' }, el('h3', {}, el('a', { href: '#/firma/' + o.company.id }, o.company.name)), el('strong', { class: 'of-price' }, A.eur(o.gross_cents), el('small', {}, 'Gesamtpreis'))),
       el('div', { class: 'chips' }, A.locChip(o.location), o.status !== 'offen' ? el('span', { class: 'chip' }, { angenommen: 'Angenommen', abgelehnt: 'Nicht gewählt', zurueckgezogen: 'Zurückgezogen' }[o.status]) : null,
         o.request_changed_after ? el('span', { class: 'chip warn' }, 'Anfrage wurde nach diesem Angebot geändert') : null),
       A.companyBadges(o.company),

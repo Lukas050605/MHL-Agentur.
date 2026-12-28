@@ -26,7 +26,7 @@
   };
 
   // Karte im Auftrag für den Kunden, null wenn nicht möglich
-  A.payBox = (d) => {
+  A.payBox = (d, photos) => {
     const o = d.order, p = d.online_pay;
     if (d.role !== 'kunde' || !p || !(p.available || p.can_confirm)) return null;
     const rest = p.secured ? p.rest_cents : o.gross_cents, only = p.secured && !rest; // only = schon alles bezahlt, nur noch bestätigen
@@ -42,6 +42,7 @@
     const box = el('section', { class: 'card ns ns-pay' },
       el('div', { class: 'ns-head' }, el('span', { class: 'ns-step' }, 'Letzter Schritt'), el('h2', {}, only ? '✅ Arbeit bestätigen' : p.secured ? '💳 Rest bezahlen' : '💳 Online bezahlen'),
         el('p', { class: 'muted' }, only ? 'Du hast schon alles bezahlt. Schau dir die Fotos an und bestätige, dass alles passt.' : p.secured ? `${A.eur(p.deposit_cents)} hast du schon angezahlt. Schau dir die Fotos an. Passt alles, bezahlst du den Rest sicher über Stripe.` : 'Du bezahlst sicher über Stripe. Danach ist der Auftrag fertig, du musst nichts weiter bestätigen.')),
+      photos || null,
       p.auto_due ? A.alert('info', `Meldest du kein Problem, wird der Rest am ${A.date(p.auto_due)} automatisch abgebucht.`) : p.auto_state === 'fehlgeschlagen' ? A.alert('warn', 'Die automatische Abbuchung hat nicht geklappt. Bitte bezahl den Rest jetzt selbst.') : null,
       p.test && !only ? testHint() : null,
       el('label', { class: 'check' }, done, el('span', {}, 'Die Arbeit wurde durchgeführt.')), msg, btn);
