@@ -73,12 +73,13 @@ function mountPayments(app, payments, ctx) {
   const running = new Set();
   const runRefund = async (id) => {
     const j = db.prepare('SELECT * FROM refund_jobs WHERE id = ?').get(id);
-    if (!j || j.status === 'fertig' || !on() || running.has(id)) return;
+    if (!j || ['fertig', 'wartet'].includes(j.status) || !on() || running.has(id)) return;
     running.add(id);
     try {
       const x = await payments.stripe.refunds.create({ payment_intent: j.payment_intent, amount: j.amount_cents, refund_application_fee: !!j.with_fee }, { stripeAccount: j.account, idempotencyKey: `mhl-erstattung-${payments.mode}-${j.id}-${j.key_nr}` });
       if (x.status === 'failed') throw Object.assign(new Error('Rückzahlung fehlgeschlagen'), { type: 'StripeInvalidRequestError' });
-      db.prepare("UPDATE refund_jobs SET status = 'fertig', refund_id = ?, error = NULL, tries = tries + 1 WHERE id = ?").run(x.id, id);
+      // „pending“: Auf dem Stripe-Konto des Betriebs ist noch zu wenig frei. Stripe zahlt aus, sobald Geld da ist.
+      db.prepare('UPDATE refund_jobs SET status = ?, refund_id = ?, error = NULL, tries = tries + 1 WHERE id = ?').run(x.status === 'pending' ? 'wartet' : 'fertig', x.id, id);
       audit(null, 'erstattet', 'order', j.order_id, formatCents(j.amount_cents));
     } catch (e) {
       // Nur bei einer eindeutigen Ablehnung einen neuen Schlüssel nehmen. Bei Netzfehlern bleibt er gleich, sonst ginge Geld doppelt zurück.
@@ -406,7 +407,14 @@ function mountPayments(app, payments, ctx) {
   // ---------- Regelmäßig: hängende Rückzahlungen, offene Restzahlungen, stille Betriebe ----------
   const tick = async () => {
     if (!on()) return;
-    for (const j of db.prepare("SELECT id FROM refund_jobs WHERE status <> 'fertig' ORDER BY id LIMIT 50").all()) await runRefund(j.id);
+    for (const j of db.prepare("SELECT * FROM refund_jobs WHERE status = 'wartet' LIMIT 100").all()) {
+      try {
+        const x = await payments.stripe.refunds.retrieve(j.refund_id, {}, { stripeAccount: j.account });
+        if (x.status === 'succeeded') db.prepare("UPDATE refund_jobs SET status = 'fertig' WHERE id = ?").run(j.id);
+        else if (['failed', 'canceled'].includes(x.status)) db.prepare("UPDATE refund_jobs SET status = 'fehler', key_nr = key_nr + 1, error = ? WHERE id = ? AND status = 'wartet'").run(String(x.failure_reason || x.status), j.id);
+      } catch (e) { console.error('Rückzahlung nicht abrufbar:', j.id, e.message); }
+    }
+    for (const j of db.prepare("SELECT id FROM refund_jobs WHERE status IN ('offen','fehler') ORDER BY id LIMIT 50").all()) await runRefund(j.id);
     // Verpasste Meldungen von Stripe nachholen: Jede offene Bezahlseite wird direkt bei Stripe nachgefragt
     for (const p of db.prepare("SELECT d.id, d.session_id, f.company_id FROM deposits d JOIN offers f ON f.id = d.offer_id WHERE d.status = 'offen' AND d.created_at < datetime('now','-10 minutes') ORDER BY d.id LIMIT 100").all()) {
       const account = accountOf(companyById(p.company_id));

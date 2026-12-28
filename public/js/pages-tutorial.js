@@ -58,7 +58,7 @@
       ['Arbeit beginnen', 'Tippe darauf, sobald du am Auto bist. Der Kunde bekommt eine Meldung.'],
       ['Fertigstellung melden', 'Lade mindestens ein Nachher-Foto hoch und melde fertig. Das Foto ist dein Beleg.'],
       ['Der Rest kommt online', 'Der Kunde bezahlt den Rest im Auftrag. Das Geld geht auf dein Stripe-Konto und von dort auf dein Bankkonto. Nimm kein Bargeld an. Stripe nimmt eine eigene Gebühr.', '#/zahlungen', 'Meine Zahlungen'],
-      ['Nicht absagen', 'Sagst du einen angezahlten Auftrag ab, bekommt der Kunde alles zurück. Ab 2 Absagen in 90 Tagen wird dein Betrieb pausiert.'],
+      ['Nicht absagen', 'Sagst du einen angezahlten Auftrag ab, bekommt der Kunde alles zurück und du trägst die Vermittlung. Ab 2 Absagen in 90 Tagen wird dein Betrieb pausiert.'],
     ] },
     kalender: { rolle: 'betrieb', icon: '📅', titel: 'Kalender', kurz: 'Termine, Urlaub und Übersicht', steps: [
       ['Aufträge erscheinen von allein', 'Jeder Auftrag mit Termin steht im Kalender. Erledigte sind ausgegraut.', '#/kalender', 'Kalender öffnen'],

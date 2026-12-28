@@ -142,7 +142,7 @@
         el('td', {}, o.deposit_paid_at ? el('div', { class: 'stack' },
           ...(['klaerung', 'fertig_gemeldet', 'vergeben', 'in_bearbeitung'].includes(o.status) ? [
             o.status === 'klaerung' ? ['fortsetzen', 'Geklärt, weiterlaufen lassen'] : null,
-            ['erstatten', 'Stornieren, Kunde bekommt alles zurück'], ['nicht_erschienen', 'Betrieb war nicht da: alles zurück + Verwarnung'], ['abschliessen', 'Ohne weitere Zahlung abschließen']].filter(Boolean).map(([action, t]) =>
+            ['erstatten', 'Stornieren, alles zurück (auch deine Vermittlung)'], ['nicht_erschienen', 'Betrieb war nicht da: alles zurück, Betrieb zahlt die Vermittlung'], ['abschliessen', 'Ohne weitere Zahlung abschließen']].filter(Boolean).map(([action, t]) =>
             el('button', { class: 'link', onclick: () => prompt2(t, [['note', 'Begründung', '', { textarea: true }]], (v) => A.post(`/api/admin/orders/${o.id}/resolve`, { action, ...v })) }, t)) : []),
           o.paid_online_at && o.status !== 'storniert' ? el('button', { class: 'link', onclick: () => prompt2('Geld an den Kunden zurückzahlen', [['amount', 'Betrag (€)', ''], ['note', 'Grund', '']], (v) => A.post(`/api/admin/orders/${o.id}/refund`, v)) }, 'Teil zurückzahlen') : null)
           : el('div', { class: 'stack' },

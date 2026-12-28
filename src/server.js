@@ -163,7 +163,9 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
   // Abo-Betriebe (aktiv und bezahlt) zahlen keine Vermittlung und rechnen selbst mit dem Kunden ab
   const hasAbo = (c) => !!db.prepare("SELECT 1 FROM subscriptions WHERE user_id = ? AND status = 'aktiv' AND first_paid_at IS NOT NULL").get(c.user_id);
   // Warum darf ein Betrieb gerade nicht arbeiten? null = alles gut
-  const blockedWhy = (c) => (c.paused_reason ? 'Dein Betrieb ist gerade pausiert. Bitte melde dich bei der MHL Agentur.' : safe && !c.approved_at ? 'MHL prüft deinen Betrieb noch. Sobald du freigeschaltet bist, kannst du Angebote abgeben.' : null);
+  const blockedWhy = (c) => (c.paused_reason ? 'Dein Betrieb ist gerade pausiert. Bitte melde dich bei der MHL Agentur.'
+    : c.stripe_account_id && db.prepare("SELECT 1 FROM refund_jobs WHERE account = ? AND status <> 'fertig' AND created_at < datetime('now','-7 days')").get(c.stripe_account_id) ? 'Eine Rückzahlung an einen Kunden ist noch offen. Bitte lade dein Stripe-Konto auf, dann geht es automatisch weiter.'
+    : safe && !c.approved_at ? 'MHL prüft deinen Betrieb noch. Sobald du freigeschaltet bist, kannst du Angebote abgeben.' : null);
   const noContact = (text, label) => { const f = safe && text ? findContact(text) : null; if (f) throw bad(`${label}: Hier steht ${f}. Kontaktdaten gibt MHL automatisch frei, sobald der Auftrag zustande kommt. Bitte nimm sie raus.`); return text; };
   const profileComplete = (c) => !!(c.name && c.contact_person && c.street && c.plz && c.city && c.email && c.phone && (c.mobile || c.workshop) && JSON.parse(c.services).length);
 
@@ -1605,8 +1607,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
       const byCompany = req.user.role === 'betrieb', info = pay.cancelInfo(o), full = byCompany || info.free;
       const jobs = db.tx(() => {
         setOrderStatus(o, 'storniert', data);
-        const l = pay.refund(o, full ? pay.paidOf(o) : info.refund_cents, full);
-        if (full) pay.voidCommission(o, byCompany ? 'Betrieb hat abgesagt.' : 'Kostenlos storniert, Betrieb hat 48 Stunden nicht reagiert.');
+        const l = pay.refund(o, full ? pay.paidOf(o) : info.refund_cents, false); // MHL behält die Vermittlung immer. Liegt es am Betrieb, trägt er sie.
         return l;
       });
       pay.run(jobs);
@@ -1615,7 +1616,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
       audit(req.user.id, 'cancel', 'order', o.id, reason);
       notify(o.customer_id, 'storniert', 'Auftrag storniert', `„${orderLabel(o)}“: ${text}`, '#/auftrag/' + o.id);
       notify(companyUserId(o.company_id), 'storniert', 'Auftrag storniert', `„${orderLabel(o)}“ wurde ${byCompany ? 'von euch' : 'vom Kunden'} storniert. Grund: ${reason}`, '#/auftrag/' + o.id);
-      if (byCompany) { tellAdmins('Betrieb hat abgesagt', `Auftrag #${o.id}, ${companyName(o.company_id)}: ${reason}. Der Kunde bekommt alles zurück.`, '#/auftrag/' + o.id); strikeCheck(o.company_id); }
+      if (byCompany) { tellAdmins('Betrieb hat abgesagt', `Auftrag #${o.id}, ${companyName(o.company_id)}: ${reason}. Der Kunde bekommt alles zurück, deine Vermittlung zahlt der Betrieb.`, '#/auftrag/' + o.id); strikeCheck(o.company_id); }
       return { ok: true, refund_cents: back };
     }
     db.tx(() => { setOrderStatus(o, 'storniert', data); setCommission(o.id, 'storniert', 'Auftrag storniert'); });
@@ -2229,8 +2230,8 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
       const back = pay.paidOf(o);
       const jobs = db.tx(() => {
         setOrderStatus(o, 'storniert', { cancelled_at: new Date().toISOString(), cancelled_by: req.user.id, cancel_reason: 'Verwaltung: ' + note, noshow: action === 'nicht_erschienen' ? 2 : 0 });
-        const l = pay.refund(o, back, true);
-        pay.voidCommission(o, 'Nach Klärung alles erstattet: ' + note);
+        const fault = action === 'nicht_erschienen', l = pay.refund(o, back, !fault);
+        if (!fault) pay.voidCommission(o, 'Nach Klärung alles erstattet: ' + note);
         sysMsg(o.id, `MHL hat entschieden: Der Kunde bekommt ${formatCents(back)} zurück.`);
         return l;
       });

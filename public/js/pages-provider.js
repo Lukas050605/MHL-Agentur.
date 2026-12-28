@@ -384,6 +384,7 @@
       A.field('Dein Festpreis in € (inkl. anfallender Steuern)', priceInput, withCommission ? `Den behältst du ganz. Für den Kunden kommen ${A.pct(A.meta.commissionBp)} Vermittlung oben drauf.` : null),
       A.field('Mögliche Zusatzleistungen (optional, ausdrücklich benennen)', el('textarea', { name: 'extras', maxlength: 1000 }), 'z. B. „Ozonbehandlung gegen Geruch: 40 € extra, nur nach Absprache“'),
       el('h3', {}, 'So setzt sich der Preis zusammen'), preview, msg,
+      A.meta.securePay && !(A.company && A.company.abo) ? el('p', { class: 'small muted' }, 'Sagst du nach der Anzahlung ab, erscheinst nicht oder meldest dich 48 Stunden nicht und der Kunde storniert, bekommt er alles zurück und du trägst die Vermittlung.') : null,
       el('button', { class: 'btn primary', type: 'submit' }, 'Angebot verbindlich senden'));
     const sync = () => {
       const f = A.formData(form);

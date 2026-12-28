@@ -10,13 +10,13 @@ const { findContact } = require('../src/kontakt');
 
 const SECRET = 'whsec_sicher', real = new Stripe('sk_test_x');
 const accounts = {}, sessions = {}, refunds = [];
-let nr = 0, refundFail = null;
+let nr = 0, refundFail = null, refundState = 'succeeded';
 const fake = {
   webhooks: real.webhooks,
   accounts: { retrieve: async (id) => accounts[id] },
   v2: { core: { accounts: { create: async () => { const a = { id: 'acct_' + ++nr, charges_enabled: false }; accounts[a.id] = a; return a; } }, accountLinks: { create: async () => ({ url: 'https://connect.stripe.com/x' }) } } },
   paymentIntents: { retrieve: async (id) => ({ latest_charge: { balance_transaction: { currency: 'eur', net: id.startsWith('pi_dep') ? 700 : 9100, available_on: 1798761600 } } }) },
-  refunds: { create: async (p, o) => { if (refundFail) throw Object.assign(new Error(refundFail), { type: 'StripeInvalidRequestError' }); refunds.push({ ...p, account: o.stripeAccount, key: o.idempotencyKey }); return { id: 're_' + ++nr, status: 'succeeded' }; } },
+  refunds: { create: async (p, o) => { if (refundFail) throw Object.assign(new Error(refundFail), { type: 'StripeInvalidRequestError' }); refunds.push({ ...p, account: o.stripeAccount, key: o.idempotencyKey }); return { id: 're_' + ++nr, status: refundState }; }, retrieve: async () => ({ status: refundState }) },
   checkout: { sessions: {
     create: async (p, o) => { const s = { id: 'cs_' + ++nr, status: 'open', payment_status: 'unpaid', currency: 'eur', url: 'https://checkout.stripe.com/c/' + nr, metadata: p.metadata, amount_total: p.line_items[0].price_data.unit_amount, fee: p.payment_intent_data.application_fee_amount, account: o.stripeAccount }; sessions[s.id] = s; return s; },
     retrieve: async (id) => sessions[id], expire: async (id) => { sessions[id].status = 'expired'; return sessions[id]; } } },
@@ -163,14 +163,14 @@ test('Storno: Kunde verliert nur die Vermittlung, nach 48 Stunden Stille ist es 
   await hook('charge.refunded', { payment_intent: a.s.payment_intent, amount_refunded: 820 }, a.s.account); assert.equal(a.kom().status, 'bezahlt');
   const c = await auftrag(); db.prepare("UPDATE orders SET created_at = datetime('now','-49 hours') WHERE id = ?").run(c.id); await app.locals.tick();
   assert.equal((await ok(c.k('POST', `/api/orders/${c.id}/cancel`, { reason: 'keine Antwort' }))).refund_cents, 2320); await wait();
-  assert.equal(refunds.at(-1).refund_application_fee, true); assert.equal(c.kom().status, 'storniert');
-  assert.equal(db.prepare('SELECT SUM(amount_cents) s FROM payments WHERE commission_id = ?').get(c.kom().id).s, 0);
+  assert.equal(refunds.at(-1).refund_application_fee, false); assert.equal(c.kom().status, 'bezahlt');
+  assert.equal(db.prepare('SELECT SUM(amount_cents) s FROM payments WHERE commission_id = ?').get(c.kom().id).s, 1500);
 });
 
 test('Betrieb sagt zweimal ab: Kunde bekommt alles, Betrieb wird pausiert, Verwaltung gibt wieder frei', async () => {
   const co = await betrieb(); refunds.length = 0;
   for (let i = 0; i < 2; i++) { const a = await auftrag(co); await ok(a.b('POST', `/api/orders/${a.id}/cancel`, { reason: 'keine Zeit' })); }
-  await wait(); assert.deepEqual(refunds.map((x) => [x.amount, x.refund_application_fee]), [[2320, true], [2320, true]]);
+  await wait(); assert.deepEqual(refunds.map((x) => [x.amount, x.refund_application_fee]), [[2320, false], [2320, false]]);
   const k = await reg('kunde'), rid = await mkRequest(k);
   await no(co.b('POST', `/api/requests/${rid}/offers`, angebot), 409, /pausiert/);
   await ok(admin('POST', `/api/admin/companies/${co.cid}/freigabe`, { action: 'fortsetzen' })); await mkOffer(co.b, rid);
@@ -181,7 +181,7 @@ test('Nicht erschienen: Verwaltung entscheidet, dann volle Rückzahlung', async 
   await ok(a.k('POST', `/api/orders/${a.id}/nicht-erschienen`, { reason: 'Um 10 Uhr war niemand da.' }));
   assert.equal(a.o().status, 'klaerung'); assert.equal(refunds.length, 0); assert.equal(a.kom().status, 'bezahlt');
   await ok(admin('POST', `/api/admin/orders/${a.id}/resolve`, { action: 'nicht_erschienen', note: 'Betrieb bestätigt es' })); await wait();
-  assert.equal(refunds[0].amount, 2320); assert.equal(refunds[0].refund_application_fee, true); assert.equal(a.o().noshow, 2);
+  assert.equal(refunds[0].amount, 2320); assert.equal(refunds[0].refund_application_fee, false); assert.equal(a.o().noshow, 2); assert.equal(a.kom().status, 'bezahlt');
   const c = await auftrag(); await ok(c.k('POST', `/api/orders/${c.id}/dispute`, { reason: 'Termin passt nicht mehr' }));
   await ok(admin('POST', `/api/admin/orders/${c.id}/resolve`, { action: 'fortsetzen', note: 'Neuer Termin' })); assert.equal(c.o().status, 'vergeben');
 });
@@ -228,4 +228,19 @@ test('Stripe fehlt im sicheren Modus: kein Weg zu einem Auftrag ohne Anzahlung',
     x.prepare("INSERT INTO offers (request_id, company_id, scope, location, appointment, duration, travel_included, travel_note, extras, gross_cents, fixed_cents, provider_vat_bp, net_cents, commission_bp, commission_cents, agency_vat_bp, commission_vat_cents) VALUES (?,1,'x','mobil','x','x',1,'','',11600,10000,0,10000,1600,1600,0,0)").run(rid);
     await no(k('POST', '/api/offers/1/accept', JA), 409); await no(k('POST', '/api/offers/1/anzahlung', JA), 409, /nicht verfügbar/);
   } finally { s.sv.close(); fs.rmSync(d2, { recursive: true, force: true }); }
+});
+
+test('Stripe-Konto des Betriebs leer: Rückzahlung wartet, Betrieb ist nach 7 Tagen gesperrt, bis sie durch ist', async () => {
+  const co = await betrieb(), a = await auftrag(co); refunds.length = 0; refundState = 'pending';
+  await ok(a.b('POST', `/api/orders/${a.id}/cancel`, { reason: 'krank' })); await wait(); await app.locals.tick();
+  assert.equal(refunds.length, 1); const k = await reg('kunde'), rid = await mkRequest(k);
+  db.prepare("UPDATE refund_jobs SET created_at = datetime('now','-8 days') WHERE order_id = ?").run(a.id);
+  await no(co.b('POST', `/api/requests/${rid}/offers`, angebot), 409, /Rückzahlung/);
+  refundState = 'succeeded'; await app.locals.tick(); await mkOffer(co.b, rid); assert.equal(refunds.length, 1);
+});
+
+test('Verwaltung erstattet aus Kulanz: Vermittlung geht mit zurück', async () => {
+  const a = await auftrag(); refunds.length = 0;
+  await ok(admin('POST', `/api/admin/orders/${a.id}/resolve`, { action: 'erstatten', note: 'Kulanz für Kunden' })); await wait();
+  assert.equal(refunds[0].refund_application_fee, true); assert.equal(a.kom().status, 'storniert');
 });

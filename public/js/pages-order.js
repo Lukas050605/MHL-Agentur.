@@ -31,7 +31,7 @@
     };
     const cancelDialog = () => {
       const ci = d.online_pay && d.online_pay.cancel;
-      const rule = !ci ? null : role === 'betrieb' ? `Der Kunde bekommt seine Anzahlung von ${A.eur(d.online_pay.deposit_cents)} komplett zurück. Ab 2 Absagen in 90 Tagen wird dein Betrieb pausiert.`
+      const rule = !ci ? null : role === 'betrieb' ? `Der Kunde bekommt seine Anzahlung von ${A.eur(d.online_pay.deposit_cents)} komplett zurück. Die Vermittlung trägt dein Betrieb, sie geht von deinem Stripe-Guthaben ab. Ab 2 Absagen in 90 Tagen wird dein Betrieb pausiert.`
         : ci.free ? `Der Betrieb hat 48 Stunden nicht reagiert. Du bekommst deine ganze Anzahlung von ${A.eur(ci.refund_cents)} zurück.`
           : `Du bekommst ${A.eur(ci.refund_cents)} zurück. MHL behält ${A.eur(ci.keep_cents)} für die Vermittlung. Gesetzliche Rechte bleiben unberührt. Liegt es am Betrieb, nutze stattdessen „Problem melden“.`;
       const ta = el('textarea', {}); const m = el('div');
