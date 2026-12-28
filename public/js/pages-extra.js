@@ -29,7 +29,7 @@
     const m2 = el('div');
     const load = () => A.get(`/api/orders/${o.id}/messages`).then(({ messages }) => {
       list.replaceChildren(...(messages.length ? messages.map((x) => el('div', { class: 'msg' + (x.system ? ' sys' : x.mine ? ' mine' : '') },
-        el('div', { class: 'small muted' }, x.system ? 'Hinweis' : x.mine ? 'Du' : (x.sender_name || 'Agentur'), ' · ', A.date(x.created_at), ' ', x.created_at.slice(11, 16)),
+        el('div', { class: 'small muted' }, x.system ? 'Hinweis' : x.mine ? 'Du' : (x.sender_name || 'Agentur'), ' · ', A.date(x.created_at), ' ', A.time(x.created_at)),
         el('div', {}, x.body))) : [el('p', { class: 'muted small' }, 'Noch keine Nachrichten.')]));
     }).catch((e) => list.replaceChildren(A.alert('err', e.message)));
     const chat = el('div', { class: 'card stack' }, el('h2', {}, 'Nachrichten'),

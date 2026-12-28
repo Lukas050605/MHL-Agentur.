@@ -10,7 +10,7 @@ const { findContact } = require('../src/kontakt');
 
 const SECRET = 'whsec_sicher', real = new Stripe('sk_test_x');
 const accounts = {}, sessions = {}, refunds = [], charges = [], deleted = [], canceled = [];
-let chargeErr = null, chargeState = 'succeeded';
+let details = { type: 'card' }, chargeErr = null, chargeState = 'succeeded';
 let nr = 0, refundFail = null, refundState = 'succeeded';
 const fake = {
   webhooks: real.webhooks,
@@ -18,7 +18,7 @@ const fake = {
   v2: { core: { accounts: { create: async () => { const a = { id: 'acct_' + ++nr, charges_enabled: false }; accounts[a.id] = a; return a; } }, accountLinks: { create: async () => ({ url: 'https://connect.stripe.com/x' }) } } },
   customers: { del: async (id) => { deleted.push(id); return {}; } },
   paymentIntents: { cancel: async (id) => { canceled.push(id); return {}; }, create: async (p, o) => { charges.push({ ...p, key: o.idempotencyKey }); if (chargeErr) throw chargeErr; return { id: 'pi_auto' + ++nr, status: chargeState, amount: p.amount, currency: p.currency, metadata: p.metadata }; },
-    retrieve: async (id) => ({ customer: 'cus_' + id, payment_method: 'pm_1', latest_charge: { balance_transaction: { currency: 'eur', net: id.startsWith('pi_dep') ? 700 : 9100, available_on: 1798761600 } } }) },
+    retrieve: async (id) => ({ customer: 'cus_' + id, payment_method: 'pm_1', latest_charge: { payment_method_details: details, balance_transaction: { currency: 'eur', net: id.startsWith('pi_dep') ? 700 : 9100, available_on: 1798761600 } } }) },
   refunds: { create: async (p, o) => { if (refundFail) throw Object.assign(new Error(refundFail), { type: 'StripeInvalidRequestError' }); refunds.push({ ...p, account: o.stripeAccount, key: o.idempotencyKey }); return { id: 're_' + ++nr, status: refundState }; }, retrieve: async () => ({ status: refundState }) },
   checkout: { sessions: {
     create: async (p, o) => { const s = { id: 'cs_' + ++nr, status: 'open', payment_status: 'unpaid', currency: 'eur', url: 'https://checkout.stripe.com/c/' + nr, metadata: p.metadata, amount_total: p.line_items[0].price_data.unit_amount, fee: p.payment_intent_data.application_fee_amount, account: o.stripeAccount }; sessions[s.id] = s; return s; },
@@ -319,4 +319,11 @@ test('Widerruf: hält Auftrag und Abbuchung an, geht ohne Anmeldung, fremde E-Ma
 test('Kunde bekommt eine Bestätigung mit allen Vertragsdaten', async () => {
   const a = await auftrag(), n = db.prepare("SELECT body FROM notifications WHERE kind = 'auftrag_bestaetigt' AND link = ?").get('#/auftrag/' + a.id);
   assert.match(n.body, /Gesamtpreis: 116,00/);
+});
+
+test('iDEAL: Rest läuft über die von Stripe angelegte Lastschrift, ohne sie zahlt der Kunde selbst', async () => {
+  charges.length = 0; details = { type: 'ideal', ideal: { generated_sepa_debit: 'pm_sepa' } }; const a = await auftrag(); await fertig(a); faellig(a); await app.locals.tick();
+  assert.equal(charges[0].payment_method, 'pm_sepa'); assert.deepEqual(charges[0].payment_method_types, ['sepa_debit']);
+  details = { type: 'ideal', ideal: {} }; const b = await auftrag(); await fertig(b); faellig(b); await app.locals.tick(); details = { type: 'card' };
+  assert.equal(charges.length, 1); assert.equal(b.o().auto_state, 'fehlgeschlagen');
 });

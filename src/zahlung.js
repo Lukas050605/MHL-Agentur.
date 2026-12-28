@@ -143,10 +143,13 @@ function mountPayments(app, payments, ctx) {
       if (s.status === 'complete') { finalize(s, account); return; }
       if (s.status === 'open') await payments.stripe.checkout.sessions.expire(o.stripe_session_id, {}, opt);
     }
-    const dep = await payments.stripe.paymentIntents.retrieve(o.deposit_intent, {}, opt);
+    const dep = await payments.stripe.paymentIntents.retrieve(o.deposit_intent, { expand: ['latest_charge'] }, opt);
+    // iDEAL und Bancontact gelten nur einmal. Stripe legt dabei eine SEPA-Lastschrift an, die wird für den Rest genommen.
+    const det = (dep.latest_charge && dep.latest_charge.payment_method_details) || {}, sepa = [det.ideal, det.bancontact].map((x) => x && x.generated_sepa_debit).find(Boolean);
+    const method = sepa ? (sepa.id || sepa) : ['ideal', 'bancontact'].includes(det.type) ? null : dep.payment_method;
     o = orderById(id); // Stand kann sich in der Zwischenzeit geändert haben, zum Beispiel durch „Problem melden“
     if (!payable(o) || !o.auto_due_at || new Date(o.auto_due_at) > new Date()) return;
-    if (!dep.customer || !dep.payment_method) { autoFailed(o, 'Kein gespeichertes Zahlungsmittel'); return; }
+    if (!dep.customer || !method) { autoFailed(o, 'Kein gespeichertes Zahlungsmittel'); return; }
     // Unklarer Stand nach einem Netzfehler: mit demselben Schlüssel wiederholen, aber nur solange Stripe ihn sicher kennt
     if (o.auto_state === 'laeuft' && Date.now() - new Date(o.auto_started_at).getTime() > 20 * 3600e3) {
       db.prepare("UPDATE orders SET auto_state = 'bank' WHERE id = ?").run(id);
@@ -156,7 +159,7 @@ function mountPayments(app, payments, ctx) {
     if (o.auto_state !== 'laeuft') db.prepare("UPDATE orders SET auto_state = 'laeuft', auto_started_at = ? WHERE id = ?").run(new Date().toISOString(), id);
     const started = orderById(id).auto_started_at;
     try {
-      const pi = await payments.stripe.paymentIntents.create({ amount: restOf(o), currency: 'eur', customer: dep.customer, payment_method: dep.payment_method, off_session: true, confirm: true,
+      const pi = await payments.stripe.paymentIntents.create({ amount: restOf(o), currency: 'eur', customer: dep.customer, payment_method: method, ...(sepa ? { payment_method_types: ['sepa_debit'] } : {}), off_session: true, confirm: true,
         description: `Restbetrag zu Auftrag MHL-${id}`, metadata: { mhl_auto: String(id) } }, { ...opt, idempotencyKey: `mhl-rest-${payments.mode}-${id}-${started}` });
       if (pi.status === 'succeeded') autoDone(pi, account);
       else if (pi.status === 'processing') db.prepare("UPDATE orders SET auto_state = 'bank' WHERE id = ? AND auto_state = 'laeuft'").run(id);

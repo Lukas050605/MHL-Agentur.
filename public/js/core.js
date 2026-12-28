@@ -54,6 +54,7 @@ window.App = (() => {
 
   A.eur = (c) => (c === null || c === undefined ? '–' : (c / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' }));
   A.pct = (bp) => (bp / 100).toLocaleString('de-DE', { maximumFractionDigits: 2 }) + ' %';
+  A.time = (s) => { const d = new Date(s.includes('T') ? s : s.replace(' ', 'T') + 'Z'); return isNaN(d) ? '' : d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }); }; // Server speichert UTC, angezeigt wird die Ortszeit
   A.date = (s) => { if (!s) return '–'; const d = new Date(s.includes('T') ? s : s.replace(' ', 'T') + 'Z'); return isNaN(d) ? s : d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }); };
   // Wählbare Leistungen: Standard + eigene Kategorien der Dienstleister (ohne ausgeblendete). area: 'pflege' | 'lack' | undefined = alle
   A.serviceArea = (k) => (k === 'lack' ? 'lack' : ((A.meta.customServices || []).find((c) => c.key === k)?.area || 'pflege'));
