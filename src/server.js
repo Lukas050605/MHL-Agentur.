@@ -775,12 +775,14 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
       if (r.hidden || (!visibleTo(r, c.id) && !mine.length) || (!['offen'].includes(r.status) && !mine.length && !isMyOrder)) throw notFound('Diese Anfrage ist nicht mehr verfügbar');
       const origin = c.lat != null ? { lat: c.lat, lng: c.lng } : null;
       const bm = !!db.prepare('SELECT 1 FROM bookmarks WHERE company_id = ? AND request_id = ?').get(c.id, r.id);
-      return { request: { ...publicRequest(r, origin, true), direct: r.target_company_id === c.id }, my_offers: mine.map((o) => customerOffer(o, r, true)), bookmarked: bm, order_id: isMyOrder ? order.id : null };
+      return { request: { ...publicRequest(r, origin, true), direct: r.target_company_id === c.id }, places: placesOf(r, c), my_offers: mine.map((o) => customerOffer(o, r, true)), bookmarked: bm, order_id: isMyOrder ? order.id : null };
     }
     throw notFound();
   }));
 
   // Anteil des Betriebs am Gesamtpreis (ohne Vermittlung), auch bei abweichend gezahltem Betrag
+  // Wo kann dieser Betrieb die Anfrage ausführen?
+  const placesOf = (r, c) => ['mobil', 'betrieb'].filter((x) => (r.location_pref === 'beides' || r.location_pref === x) && (x === 'mobil' ? c.mobile : c.workshop));
   const fixedOf = (o) => o.fixed_cents ?? o.gross_cents;
   const shareOf = (o, total) => (total === o.gross_cents ? fixedOf(o) : Math.round(total * fixedOf(o) / o.gross_cents));
   const recalc = (o, total) => { const a = [total, o.provider_vat_bp, o.commission_bp, o.agency_vat_bp]; if (o.fixed_cents == null) return calcIncluded(...a); const k = calcFromTotal(...a); return { ...k, baseCents: k.fixedCents }; };
@@ -851,7 +853,8 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
         const skipped = new Set(db.prepare('SELECT request_id FROM job_skips WHERE company_id = ?').all(company.id).map((x) => x.request_id));
         const offered = new Set(db.prepare("SELECT request_id FROM offers WHERE company_id = ? AND status <> 'zurueckgezogen'").all(company.id).map((x) => x.request_id));
         deck = { all: rows.length, skipped: rows.filter((r) => skipped.has(r.id)).length, bookmarked: rows.filter((r) => bm.has(r.id)).length };
-        rows = rows.filter((r) => !bm.has(r.id) && !skipped.has(r.id) && !offered.has(r.id));
+        // Was der Betrieb laut Profil nicht anbieten kann (Halle oder mobil), kommt gar nicht erst in den Stapel
+        rows = rows.filter((r) => placesOf(r, company).length && !bm.has(r.id) && !skipped.has(r.id) && !offered.has(r.id));
       }
     }
     return { jobs: rows.slice(0, 200), total: rows.length, notices, deck, origin: origin ? { plz: origin.plz || company?.plz, city: origin.city || company?.city } : null };

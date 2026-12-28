@@ -327,3 +327,11 @@ test('iDEAL: Rest läuft über die von Stripe angelegte Lastschrift, ohne sie za
   details = { type: 'ideal', ideal: {} }; const b = await auftrag(); await fertig(b); faellig(b); await app.locals.tick(); details = { type: 'card' };
   assert.equal(charges.length, 1); assert.equal(b.o().auto_state, 'fehlgeschlagen');
 });
+
+test('Halle gewünscht, Betrieb nur mobil: nicht im Stapel und schon vor dem Ausfüllen klar', async () => {
+  const { b } = await betrieb(), k = await reg('kunde'), rid = (await ok(k('POST', '/api/requests', { ...anfrage, area: 'halle', location_pref: 'betrieb' }))).id;
+  const inDeck = async () => (await ok(b('GET', '/api/jobs?stapel=1'))).jobs.some((j) => j.id === rid);
+  assert.equal(await inDeck(), true); assert.deepEqual((await ok(b('GET', '/api/requests/' + rid))).places, ['betrieb']);
+  await ok(b('PUT', '/api/my/company', { ...profil, workshop: false }));
+  assert.equal(await inDeck(), false); assert.deepEqual((await ok(b('GET', '/api/requests/' + rid))).places, []);
+});

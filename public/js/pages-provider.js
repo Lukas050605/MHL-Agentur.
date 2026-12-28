@@ -345,7 +345,8 @@
     if (A.me.role === 'admin') return A.page(el('div', { class: 'stack' }, el('h1', {}, 'Anfrage #' + id), A.requestFacts(data.request), A.requestDetails(data.request)));
     const r = data.request;
     const openOffer = data.my_offers.find((o) => o.status === 'offen');
-    const locOptions = r.location_pref === 'beides' ? { mobil: 'Mobil beim Kunden', betrieb: 'Beim Betrieb (Halle/Werkstatt)' } : { [r.location_pref]: r.location_pref === 'mobil' ? 'Mobil beim Kunden' : 'Beim Betrieb (Halle/Werkstatt)' };
+    const places = data.places || [], shown = places.length ? places : [r.location_pref === 'beides' ? 'mobil' : r.location_pref];
+    const locOptions = Object.fromEntries(shown.map((x) => [x, x === 'mobil' ? 'Mobil beim Kunden' : 'Beim Betrieb (Halle/Werkstatt)']));
 
     const withCommission = !!A.meta.commissionEnabled;
     const preview = el('div', { class: 'calc', 'aria-live': 'polite' },
@@ -448,7 +449,7 @@
         el('div', { class: 'row' }, el('button', { class: 'btn ghost sm', onclick: () => toggleBookmark({ id: r.id, bookmarked: data.bookmarked }) }, data.bookmarked ? 'Gemerkt ✓' : 'Merken'), el('button', { class: 'link small', onclick: () => A.reportDialog('request', r.id) }, 'Anfrage melden')),
         el('section', { class: 'card pad-lg stack', id: 'angebot' }, el('h2', {}, 'Angebot abgeben'),
           A.company && A.company.complete && A.company.blocked ? A.alert('warn', A.company.blocked) : A.company && A.company.complete && A.company.pay_missing ? A.alert('warn', 'Verbinde zuerst dein Stripe-Konto, dann kannst du Angebote abgeben. ', el('a', { href: '#/zahlungen' }, 'Jetzt verbinden')) : null,
-          offerBox))));
+          !openOffer && !data.order_id && !places.length ? A.alert('warn', r.location_pref === 'betrieb' ? 'Der Kunde möchte das Auto in eine Halle oder Werkstatt bringen. In deinem Profil steht, dass du nur mobil arbeitest. Hast du eine Halle, trag sie zuerst ein. ' : r.location_pref === 'mobil' ? 'Der Kunde möchte, dass du zu ihm kommst. In deinem Profil steht, dass du nur in der eigenen Halle arbeitest. Fährst du auch raus, trag das zuerst ein. ' : 'Trag zuerst in deinem Profil ein, ob du mobil oder in der Halle arbeitest. ', el('a', { href: '#/profil' }, 'Profil öffnen')) : offerBox))));
   });
 
   A.route('/meine-angebote', async () => {
