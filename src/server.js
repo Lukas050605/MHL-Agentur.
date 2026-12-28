@@ -2346,6 +2346,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
   }));
 
   // Rückerstattung an den Kunden erfassen → Provision anpassen
+  admin.post('/orders/:id/abbuchung-test', (req, res, next) => pay.autoNow(Number(req.params.id)).then((r) => { audit(req.user.id, 'abbuchung_test', 'order', Number(req.params.id)); res.json(r); }).catch(next));
   admin.post('/orders/:id/refund', h((req) => {
     const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(Number(req.params.id)); if (!o) throw notFound();
     const b = req.body || {};

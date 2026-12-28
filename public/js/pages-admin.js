@@ -143,6 +143,8 @@
         el('td', {}, A.statusChip(o.status), o.dispute_reason ? el('div', { class: 'small muted' }, o.dispute_reason) : null),
         el('td', { class: 'small' }, `Betrieb: ${o.provider_paid_cents != null ? A.eur(o.provider_paid_cents) : '–'}`, el('br'), `Kunde: ${o.customer_paid_cents != null ? A.eur(o.customer_paid_cents) : '–'}`, o.deposit_paid_at ? [el('br'), `💳 Anzahlung ${A.eur(o.deposit_cents)}`] : null, o.paid_online_at ? [el('br'), '💳 online bezahlt'] : null),
         el('td', {}, o.deposit_paid_at ? el('div', { class: 'stack' },
+          (A.meta.onlinePay || {}).test && o.status === 'fertig_gemeldet' && o.auto_ok && o.auto_due_at && !o.auto_state && !o.paid_online_at ? el('button', { class: 'link', onclick: async (e) => { const b = e.currentTarget; b.disabled = true;
+            try { const x = await A.post(`/api/admin/orders/${o.id}/abbuchung-test`); A.toast(x.paid ? 'Der Rest ist abgebucht.' : x.auto_state === 'bank' ? 'Die Bank bearbeitet die Abbuchung noch.' : 'Die Abbuchung hat nicht geklappt. Der Kunde wurde informiert.'); A.render(); } catch (er) { b.disabled = false; A.toast(er.message); } } }, 'Test: Rest jetzt abbuchen') : null,
           ...(['klaerung', 'fertig_gemeldet', 'vergeben', 'in_bearbeitung'].includes(o.status) ? [
             o.status === 'klaerung' ? ['fortsetzen', 'Geklärt, weiterlaufen lassen'] : null,
             ['erstatten', 'Stornieren, alles zurück (auch deine Vermittlung)'], ['nicht_erschienen', 'Betrieb war nicht da: alles zurück, Betrieb zahlt die Vermittlung'], ['abschliessen', 'Ohne weitere Zahlung abschließen']].filter(Boolean).map(([action, t]) =>

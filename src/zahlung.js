@@ -525,6 +525,15 @@ function mountPayments(app, payments, ctx) {
     }
   };
 
+  /** Nur im Testmodus: Frist überspringen und den Rest sofort abbuchen, wie es sonst nach 3 Tagen passiert */
+  const autoNow = async (id) => {
+    if (!on() || payments.mode !== 'test') throw new HttpError(400, 'Das geht nur im Testmodus');
+    const c = db.prepare("UPDATE orders SET auto_due_at = ? WHERE id = ? AND auto_ok = 1 AND auto_due_at IS NOT NULL AND auto_state = '' AND status = 'fertig_gemeldet' AND paid_online_at IS NULL").run(new Date(Date.now() - 1000).toISOString(), id).changes;
+    if (!c) throw new HttpError(409, 'Bei diesem Auftrag ist keine automatische Abbuchung geplant');
+    await autoCharge(id);
+    return { paid: !!orderById(id).paid_online_at, auto_state: orderById(id).auto_state };
+  };
+
   /** Was der Kunde bezahlt und noch nicht zurückbekommen hat */
   const paidOf = (o) => (o.deposit_paid_at ? (o.paid_online_at ? o.gross_cents : o.deposit_cents) : 0) - o.refund_cents;
   /** Rückzahlung in einer laufenden Transaktion vormerken: erst vom Rest, dann von der Anzahlung. Danach run(jobs) aufrufen. */
@@ -552,7 +561,7 @@ function mountPayments(app, payments, ctx) {
   };
 
   return {
-    event, closeCheckout, tick, scheduleAuto, dayOf, autoBusy, needsDeposit, depositFor, cancelInfo, paidOf, refund, voidCommission, run: (l) => l.forEach(go), companyReady: (c) => companyReady(c),
+    event, closeCheckout, tick, autoNow, scheduleAuto, dayOf, autoBusy, needsDeposit, depositFor, cancelInfo, paidOf, refund, voidCommission, run: (l) => l.forEach(go), companyReady: (c) => companyReady(c),
     meta: () => ({ enabled: on(), auto: autoOn(), auto_days: AUTO_DAYS, test: on() && payments.mode === 'test' }),
     forOrder: (o) => ({ auto_due: !o.paid_online_at && o.auto_state === '' && o.status === 'fertig_gemeldet' ? o.auto_due_at : null, auto_state: o.auto_state, auto_ok: !!o.auto_ok, available: on() && payable(o) && !autoBusy(o) && companyReady(companyById(o.company_id)), started: !!o.stripe_session_id && !o.paid_online_at, test: on() && payments.mode === 'test', secured: !!o.deposit_paid_at, deposit_cents: o.deposit_cents, rest_cents: o.paid_online_at ? 0 : restOf(o), can_confirm: on() && !!o.deposit_paid_at && payable(o), cancel: cancelInfo(o), company_ready: companyReady(companyById(o.company_id)) }),
   };

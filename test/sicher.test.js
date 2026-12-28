@@ -265,6 +265,14 @@ test('Rest wird nach 3 Tagen automatisch abgebucht, genau einmal', async () => {
   await app.locals.tick(); assert.equal(charges.length, 1); assert.equal(a.o().status, 'abgeschlossen');
 });
 
+test('Testmodus: Verwaltung löst die Abbuchung sofort aus, nur einmal und nur sie', async () => {
+  charges.length = 0; const a = await auftrag(), url = `/api/admin/orders/${a.id}/abbuchung-test`;
+  await no(admin('POST', url), 409, /keine automatische/); await fertig(a);
+  assert.ok((await a.k('POST', url)).status >= 400); assert.equal(charges.length, 0);
+  assert.equal((await ok(admin('POST', url))).paid, true); assert.equal(charges.length, 1); assert.equal(charges[0].amount, 9280); assert.equal(a.o().status, 'abgeschlossen');
+  await no(admin('POST', url), 409, /keine automatische/); assert.equal(charges.length, 1);
+});
+
 test('Ohne Zustimmung keine Anzahlung, bei gemeldetem Problem keine Abbuchung, nach Klärung neue Frist', async () => {
   charges.length = 0; const co = await betrieb(), k = await reg('kunde'), oid = await mkOffer(co.b, await mkRequest(k));
   await no(k('POST', `/api/offers/${oid}/anzahlung`, { ...JA, accept_auto_charge: false }), 400, /Abbuchung/);
