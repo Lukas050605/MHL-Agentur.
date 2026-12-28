@@ -348,6 +348,16 @@
     const places = data.places || [], shown = places.length ? places : [r.location_pref === 'beides' ? 'mobil' : r.location_pref];
     const locOptions = Object.fromEntries(shown.map((x) => [x, x === 'mobil' ? 'Mobil beim Kunden' : 'Beim Betrieb (Halle/Werkstatt)']));
 
+    // Halle oder mobil fehlt im Profil: hier mit einem Klick ergänzen
+    const placeBox = () => {
+      const want = r.location_pref === 'betrieb' ? 'betrieb' : 'mobil', m = el('div');
+      return el('div', { class: 'stack' },
+        A.alert('info', want === 'betrieb' ? 'Der Kunde möchte sein Auto in eine Halle oder Werkstatt bringen. In deinem Profil steht bisher nur „mobil“.' : 'Der Kunde möchte, dass du zu ihm kommst. In deinem Profil steht bisher nur „Halle/Werkstatt“.'),
+        el('p', { class: 'ns-q' }, want === 'betrieb' ? 'Hast du eine Halle oder Werkstatt?' : 'Fährst du auch zum Kunden?'), m,
+        el('div', { class: 'row' }, el('button', { class: 'btn primary', type: 'button', onclick: async () => { try { await A.post('/api/my/company/arbeitsort', { place: want }); await A.loadMe(); A.toast('Im Profil ergänzt'); A.render(); } catch (e) { m.replaceChildren(A.alert('err', e.message)); } } }, want === 'betrieb' ? 'Ja, ich habe eine Halle' : 'Ja, ich komme zum Kunden'),
+          el('a', { class: 'btn ghost', href: '#/auftraege' }, 'Nein, andere Anfragen ansehen')));
+    };
+
     const withCommission = !!A.meta.commissionEnabled;
     const preview = el('div', { class: 'calc', 'aria-live': 'polite' },
       el('div', { class: 'calc-budget' }, el('span', {}, 'Budget des Kunden'), el('b', {}, r.budget_cents != null ? A.eur(r.budget_cents) : 'keins angegeben')),
@@ -449,7 +459,7 @@
         el('div', { class: 'row' }, el('button', { class: 'btn ghost sm', onclick: () => toggleBookmark({ id: r.id, bookmarked: data.bookmarked }) }, data.bookmarked ? 'Gemerkt ✓' : 'Merken'), el('button', { class: 'link small', onclick: () => A.reportDialog('request', r.id) }, 'Anfrage melden')),
         el('section', { class: 'card pad-lg stack', id: 'angebot' }, el('h2', {}, 'Angebot abgeben'),
           A.company && A.company.complete && A.company.blocked ? A.alert('warn', A.company.blocked) : A.company && A.company.complete && A.company.pay_missing ? A.alert('warn', 'Verbinde zuerst dein Stripe-Konto, dann kannst du Angebote abgeben. ', el('a', { href: '#/zahlungen' }, 'Jetzt verbinden')) : null,
-          !openOffer && !data.order_id && !places.length ? A.alert('warn', r.location_pref === 'betrieb' ? 'Der Kunde möchte das Auto in eine Halle oder Werkstatt bringen. In deinem Profil steht, dass du nur mobil arbeitest. Hast du eine Halle, trag sie zuerst ein. ' : r.location_pref === 'mobil' ? 'Der Kunde möchte, dass du zu ihm kommst. In deinem Profil steht, dass du nur in der eigenen Halle arbeitest. Fährst du auch raus, trag das zuerst ein. ' : 'Trag zuerst in deinem Profil ein, ob du mobil oder in der Halle arbeitest. ', el('a', { href: '#/profil' }, 'Profil öffnen')) : offerBox))));
+          !openOffer && !data.order_id && !places.length ? placeBox() : offerBox))));
   });
 
   A.route('/meine-angebote', async () => {
@@ -604,7 +614,7 @@
         A.field('Firmenname', A.input('name', c.name)), A.field('Ansprechpartner', A.input('contact_person', c.contact_person)),
         A.field('Straße und Hausnummer', A.input('street', c.street)), A.field('PLZ', A.input('plz', c.plz, { inputmode: 'numeric', maxlength: 5 })), A.field('Ort', A.input('city', c.city)),
         A.field('E-Mail für Aufträge', A.input('email', c.email, { type: 'email' })), A.field('Telefon', A.input('phone', c.phone, { type: 'tel' }))),
-      el('p', { class: 'small muted' }, 'Anschrift, E-Mail und Telefon sind nicht öffentlich. Kunden sehen sie erst, wenn sie dich verbindlich beauftragen. Öffentlich sind Firmenname, Ort und PLZ-Bereich.'),
+      el('p', { class: 'small muted' }, 'Anschrift, E-Mail und Telefon sind nicht öffentlich. Kunden sehen sie erst im letzten Bestellfenster, direkt vor dem Bezahlen. Öffentlich sind Firmenname, Ort und PLZ-Bereich.'),
       el('fieldset', {}, el('legend', {}, 'Angebotene Leistungen'),
         el('div', { class: 'choices' }, Object.entries({ ...A.serviceOptions(), ...Object.fromEntries(c.services.map((k) => [k, A.label('services', k)])) }).map(([k, v]) => el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'services', value: k, 'data-multi': '1', checked: c.services.includes(k) }), el('span', {}, v)))),
         el('p', {}, el('a', { class: 'btn ghost sm', href: '#/leistungen' }, 'Leistungen gestalten'), ' ', el('span', { class: 'small muted' }, 'Eigene Kategorien anlegen, Beschreibung, „ab“-Preis und Reihenfolge.'))),

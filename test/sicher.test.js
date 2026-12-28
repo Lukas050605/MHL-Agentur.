@@ -334,4 +334,6 @@ test('Halle gewünscht, Betrieb nur mobil: nicht im Stapel und schon vor dem Aus
   assert.equal(await inDeck(), true); assert.deepEqual((await ok(b('GET', '/api/requests/' + rid))).places, ['betrieb']);
   await ok(b('PUT', '/api/my/company', { ...profil, workshop: false }));
   assert.equal(await inDeck(), false); assert.deepEqual((await ok(b('GET', '/api/requests/' + rid))).places, []);
+  await ok(b('POST', '/api/my/company/arbeitsort', { place: 'betrieb' })); assert.equal(await inDeck(), true);
+  await ok(b('POST', `/api/requests/${rid}/offers`, { ...angebot, location: 'betrieb' }));
 });

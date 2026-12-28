@@ -988,6 +988,15 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     return { ok: true };
   }));
 
+  // Arbeitsort direkt beim Angebot ergänzen (Halle oder mobil), ohne das ganze Profil zu öffnen
+  app.post('/api/my/company/arbeitsort', need('betrieb'), h((req) => {
+    const c = requireCompany(req), place = oneOf((req.body || {}).place, { mobil: 1, betrieb: 1 }, 'Arbeitsort');
+    if (!['inhaber', 'verwalter'].includes(req.user.team_role)) throw forbidden('Das dürfen nur Inhaber und Verwalter ändern.');
+    if (place === 'betrieb') db.prepare("UPDATE companies SET workshop = 1, updated_at = datetime('now') WHERE id = ?").run(c.id);
+    else db.prepare("UPDATE companies SET mobile = 1, mobile_radius_km = COALESCE(mobile_radius_km, 30), updated_at = datetime('now') WHERE id = ?").run(c.id);
+    audit(req.user.id, 'update', 'company', c.id, 'arbeitsort ' + place);
+    return { ok: true };
+  }));
   app.post('/api/my/company/files', need('betrieb'), upload.array('files', 8), h((req) => {
     const c = requireCompany(req);
     const purpose = oneOf(req.body.purpose, { work_example: 1, proof: 1 }, 'Dateiart');
