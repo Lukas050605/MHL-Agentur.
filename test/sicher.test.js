@@ -337,3 +337,17 @@ test('Halle gewünscht, Betrieb nur mobil: nicht im Stapel und schon vor dem Aus
   await ok(b('POST', '/api/my/company/arbeitsort', { place: 'betrieb' })); assert.equal(await inDeck(), true);
   await ok(b('POST', `/api/requests/${rid}/offers`, { ...angebot, location: 'betrieb' }));
 });
+
+test('Startphase: keine neuen Konten, bestehende laufen weiter', async () => {
+  const k = await reg('kunde'); await ok(admin('POST', '/api/admin/signup', { open: false }));
+  assert.equal((await ok(client()('GET', '/api/meta'))).signupOpen, false);
+  await no(client()('POST', '/api/auth/register', { role: 'kunde', email: 'neu@test.de', password: 'sicheres-passwort', name: 'Neu', phone: '0170 1234567', accept_terms: true }), 403, /startet bald/);
+  await mkRequest(k); await no(k('POST', '/api/admin/signup', { open: true }), 403); await ok(admin('POST', '/api/admin/signup', { open: true })); await reg('kunde');
+});
+
+test('Löschfrist: alte Anfrage ohne Auftrag wird geleert, Aufträge und neue Anfragen bleiben', async () => {
+  const k = await reg('kunde'), alt = await mkRequest(k), neu = await mkRequest(k), a = await auftrag();
+  db.prepare("UPDATE requests SET updated_at = datetime('now','-7 months') WHERE id IN (?, ?)").run(alt, a.rid); await app.locals.tick();
+  const q = (id) => db.prepare('SELECT description d, plz p FROM requests WHERE id = ?').get(id);
+  assert.deepEqual({ ...q(alt) }, { d: '', p: '' }); assert.ok(q(neu).d && q(a.rid).d);
+});

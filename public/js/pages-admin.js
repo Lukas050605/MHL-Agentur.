@@ -176,7 +176,10 @@
       const on = el('input', { type: 'checkbox', checked: s.commission_enabled });
       const op = A.meta.onlinePay || {};
       const payInfo = A.alert(op.enabled ? (op.test ? 'warn' : 'ok') : 'info', el('b', {}, 'Online-Zahlung: '), op.enabled ? (op.test ? 'an, im Testmodus. Es fließt kein echtes Geld.' : 'an. Deine Vermittlung landet automatisch in deinem Stripe-Konto.') : 'aus. Zum Einschalten bei Render STRIPE_SECRET_KEY eintragen.');
-      return el('div', { class: 'card pad-lg stack narrow' }, payInfo, el('h3', {}, 'Vermittlung für künftige Angebote'),
+      const flip = async () => { try { await A.post('/api/admin/signup', { open: !s.signup_open }); A.meta = await A.get('/api/meta'); A.toast('Gespeichert'); A.render(); } catch (e) { m.replaceChildren(A.alert('err', e.message)); } };
+      const start = el('div', { class: 'stack' }, el('h3', {}, 'Startphase'), el('p', {}, s.signup_open ? 'Neue Kunden und Betriebe können sich registrieren.' : '„MHL startet bald“ ist an. Neue Konten sind gesperrt, bestehende Konten funktionieren weiter.'),
+        el('div', {}, el('button', { class: 'btn ' + (s.signup_open ? 'ghost' : 'primary'), type: 'button', onclick: flip }, s.signup_open ? 'Auf „MHL startet bald“ stellen' : 'MHL jetzt für alle öffnen')));
+      return el('div', { class: 'card pad-lg stack narrow' }, start, payInfo, el('h3', {}, 'Vermittlung für künftige Angebote'),
         el('label', { class: 'check' }, on, el('span', {}, el('b', {}, 'Vermittlung einschalten'), ' – kommt auf den Festpreis des Betriebs oben drauf, der Kunde zahlt sie. Abos erscheinen als „Bald verfügbar“, bis du sie unter „Abos & Partner“ auf buchbar stellst.')),
         A.field('Vermittlung in % vom Festpreis', pct), A.field('Umsatzsteuer auf die Vermittlung', vat),
         A.alert('info', 'Änderungen gelten nur für künftig abgegebene Angebote. Der beim Angebot gezeigte Satz wird gespeichert und gilt für den daraus entstehenden Auftrag.'), m,

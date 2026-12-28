@@ -255,6 +255,7 @@ function openDb(dataDir) {
     db.prepare("UPDATE settings SET value = '1600' WHERE key = 'commission_bp' AND value = '1500'").run();
     ins.run('satz_16', '1');
   }
+  ins.run('signup_open', '1');          // 0 = „MHL startet bald“, keine neuen Konten
   ins.run('commission_bp', '1600');      // Startwert 16 %
   ins.run('agency_vat_bp', '0');         // USt auf Agenturprovision; 0 = Kleinunternehmer (§ 19 UStG), sonst 1900
   ins.run('invoice_counter', '0');

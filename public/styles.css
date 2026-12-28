@@ -1896,3 +1896,4 @@ html[data-theme=dark] button.link, html[data-theme=dark] .eyebrow, html[data-the
 html[data-theme=dark] .chip.green { background: rgba(233,120,42,.26); color: #FFD9BF; }
 .of-price { font-size: 26px; font-weight: 800; line-height: 1.15; color: var(--ink); text-align: right; }
 .of-price small { display: block; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.startphase { background: #E9782A; color: #1A120B; text-align: center; padding: 10px 16px; font-size: 15px; }

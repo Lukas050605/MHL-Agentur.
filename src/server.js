@@ -85,6 +85,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     });
     next();
   });
+  const signupOpen = () => db.setting('signup_open') !== '0';
   const safe = securePay; // Sicherer Ablauf: ohne Anzahlung kein Auftrag und keine Kontaktdaten
   let pay = null; // Online-Zahlung, siehe zahlung.js
   mountWebhook(app, express, payments, { event: (ev) => pay.event(ev) });
@@ -271,6 +272,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
       if (!truthy(b.trade_confirmed)) throw bad('Bitte bestätige, dass du ein angemeldetes Gewerbe hast');
     }
     // Empfehlung: Werbe-Code eines Dienstleisters oder Vertriebspartners
+    if (!signupOpen()) throw new HttpError(403, 'MHL startet bald. Neue Konten sind noch nicht möglich. Schau zum Start gern wieder vorbei.');
     const refCode = typeof b.ref === 'string' ? b.ref.trim().toUpperCase().slice(0, 16) : '';
     const referrer = refCode ? db.prepare("SELECT id FROM users WHERE ref_code = ? AND role IN ('betrieb','partner') AND locked = 0").get(refCode) : null;
     const email = emailOf(b.email);
@@ -460,7 +462,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     requestStatus: C.REQUEST_STATUS, commissionStatus: C.COMMISSION_STATUS,
     providerTypes: C.PROVIDER_TYPES, strengths: C.STRENGTHS,
     commissionBp: commissionOn() ? Number(db.setting('commission_bp')) : 0, agencyVatBp: Number(db.setting('agency_vat_bp')), commissionEnabled: commissionOn(),
-    geoAvailable: geoAvailable(), mailEnabled: !!mailer, onlinePay: pay.meta(), securePay: safe, resetEnabled: !!mailer || showResetLink,
+    geoAvailable: geoAvailable(), mailEnabled: !!mailer, onlinePay: pay.meta(), securePay: safe, signupOpen: signupOpen(), resetEnabled: !!mailer || showResetLink,
     demo: process.env.DEMO_MODE === '1',
   })));
 
@@ -2441,7 +2443,13 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     return { ok: true };
   }));
 
-  admin.get('/settings', h(() => ({ commission_bp: Number(db.setting('commission_bp')), agency_vat_bp: Number(db.setting('agency_vat_bp')), commission_enabled: commissionOn() })));
+  admin.get('/settings', h(() => ({ commission_bp: Number(db.setting('commission_bp')), agency_vat_bp: Number(db.setting('agency_vat_bp')), commission_enabled: commissionOn(), signup_open: signupOpen() })));
+  admin.post('/signup', h((req) => {
+    const open = truthy((req.body || {}).open);
+    db.prepare("UPDATE settings SET value = ? WHERE key = 'signup_open'").run(open ? '1' : '0');
+    audit(req.user.id, 'signup', 'settings', null, open ? 'offen' : 'geschlossen');
+    return { ok: true };
+  }));
   admin.put('/settings', h((req) => {
     const b = req.body || {};
     const pct = String(b.commission_percent ?? '').replace(',', '.');
@@ -2606,7 +2614,24 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
   });
 
   app.locals.db = db;
-  app.locals.tick = () => pay.tick();
+  // Löschfrist: Anfragen ohne Auftrag werden 6 Monate nach der letzten Änderung geleert (Beschreibung, Ort, Anschrift, Fotos)
+  const cleanup = () => {
+    const old = db.prepare("SELECT r.id FROM requests r WHERE r.updated_at < datetime('now','-6 months') AND (r.plz <> '' OR r.description <> '' OR r.address_private <> '') AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.request_id = r.id) LIMIT 200").all();
+    for (const { id } of old) {
+      const files = db.prepare('SELECT id FROM files WHERE request_id = ?').all(id);
+      db.tx(() => {
+        db.prepare("UPDATE offers SET status = 'zurueckgezogen' WHERE request_id = ? AND status = 'offen'").run(id);
+        db.prepare("UPDATE requests SET status = 'zurueckgezogen', description = '', plz = '', city = '', address_private = '', lat = NULL, lng = NULL WHERE id = ?").run(id);
+        db.prepare('DELETE FROM files WHERE request_id = ?').run(id);
+      });
+      for (const f of files) { const p = filePath(uploadDir, f.id); if (p) fs.rmSync(p, { force: true }); }
+      audit(null, 'loeschfrist', 'request', id);
+    }
+    db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());
+    db.prepare('DELETE FROM password_resets WHERE expires_at < ?').run(Date.now());
+    db.prepare("DELETE FROM notifications WHERE created_at < datetime('now','-12 months')").run();
+  };
+  app.locals.tick = async () => { try { cleanup(); } catch (e) { console.error('Löschfrist:', e.message); } await pay.tick(); };
   return app;
 }
 
