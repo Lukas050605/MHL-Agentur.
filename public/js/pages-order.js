@@ -180,7 +180,11 @@
       tileC(role === 'betrieb' ? 'Du (Betrieb)' : 'Betrieb', o.provider_paid_cents != null, `Zahlung ${A.eur(o.provider_paid_cents)} ${o.paid_online_at ? 'online ' : ''}erhalten`, ['vergeben', 'in_bearbeitung'].includes(o.status) ? 'Noch nicht fertig gemeldet' : 'Zahlungseingang noch offen'),
       tileC(role === 'kunde' ? 'Du (Kunde)' : 'Kunde', o.customer_paid_cents != null, `Durchführung und Zahlung ${A.eur(o.customer_paid_cents)} bestätigt`, o.status === 'fertig_gemeldet' ? 'Bestätigung steht noch aus' : 'Bestätigt nach der Fertigmeldung'));
 
-    const secState = sec ? el('div', { class: 'cf-grid' },
+    const secState = sec && o.status === 'storniert' ? el('div', { class: 'cf-grid' },
+      tileC('Anzahlung', true, `${A.eur(d.online_pay.deposit_cents)} bezahlt`, ''),
+      tileC('Rückzahlung', true, o.refund_cents ? `${A.eur(o.refund_cents)} gehen zurück an den Kunden` : 'Keine Rückzahlung', ''),
+      o.paid_online_at ? null : tileC('Rest', true, 'Entfällt', ''))
+      : sec ? el('div', { class: 'cf-grid' },
       tileC('Anzahlung', true, `${A.eur(d.online_pay.deposit_cents)} bezahlt`, ''),
       tileC('Arbeit', !!o.done_reported_at, 'Fertig gemeldet', 'Noch nicht fertig gemeldet'),
       d.online_pay.deposit_cents < o.gross_cents ? tileC('Rest', !!o.paid_online_at, 'Online bezahlt', `${A.eur(d.online_pay.rest_cents)} offen`) : null) : null;
