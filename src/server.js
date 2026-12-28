@@ -2326,7 +2326,11 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
   app.use('/api/admin', admin);
 
   // ---------- Frontend ----------
-  app.use(express.static(path.join(__dirname, '..', 'public'), { index: 'index.html', maxAge: '1h' }));
+  app.use(express.static(path.join(__dirname, '..', 'public'), {
+    index: 'index.html', maxAge: '1h',
+    // Seite, Skripte und Stile jedes Mal kurz prüfen (304, wenn unverändert), damit Änderungen sofort ankommen
+    setHeaders: (res, file) => { if (/\.(html|js|css)$/.test(file)) res.set('Cache-Control', 'no-cache'); },
+  }));
   app.use('/api', (req, res) => res.status(404).json({ error: 'Unbekannte Schnittstelle' }));
   app.get('*', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'index.html')));
 
