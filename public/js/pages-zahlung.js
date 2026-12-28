@@ -42,6 +42,7 @@
     const box = el('section', { class: 'card ns ns-pay' },
       el('div', { class: 'ns-head' }, el('span', { class: 'ns-step' }, 'Letzter Schritt'), el('h2', {}, only ? '✅ Arbeit bestätigen' : p.secured ? '💳 Rest bezahlen' : '💳 Online bezahlen'),
         el('p', { class: 'muted' }, only ? 'Du hast schon alles bezahlt. Schau dir die Fotos an und bestätige, dass alles passt.' : p.secured ? `${A.eur(p.deposit_cents)} hast du schon angezahlt. Schau dir die Fotos an. Passt alles, bezahlst du den Rest sicher über Stripe.` : 'Du bezahlst sicher über Stripe. Danach ist der Auftrag fertig, du musst nichts weiter bestätigen.')),
+      p.auto_due ? A.alert('info', `Meldest du kein Problem, wird der Rest am ${A.date(p.auto_due)} automatisch abgebucht.`) : p.auto_state === 'fehlgeschlagen' ? A.alert('warn', 'Die automatische Abbuchung hat nicht geklappt. Bitte bezahl den Rest jetzt selbst.') : null,
       p.test && !only ? testHint() : null,
       el('label', { class: 'check' }, done, el('span', {}, 'Die Arbeit wurde durchgeführt.')), msg, btn);
     A.guide(box, [[done.closest('label'), 'Zuerst bestätigen', () => done.checked], [btn, only ? 'Jetzt abschließen' : 'Jetzt bezahlen']]);
@@ -100,7 +101,7 @@
       el('section', { class: 'card stack' }, ...state),
       s.money ? moneyCard(s.money) : null,
       el('section', { class: 'card stack' }, el('h2', {}, 'So funktioniert’s'),
-        el('ol', {}, el('li', {}, 'Der Kunde beauftragt dich und zahlt etwa 20 % an. Erst dann bekommst du seine Kontaktdaten.'), el('li', {}, 'Die Vermittlung für MHL geht automatisch von der Anzahlung ab. Du musst nichts überweisen.'), el('li', {}, 'Du machst die Arbeit, lädst Fotos hoch und meldest fertig.'), el('li', {}, 'Der Kunde zahlt den Rest online an dich. Stripe überweist alles auf dein Bankkonto.')),
+        el('ol', {}, el('li', {}, 'Der Kunde beauftragt dich und zahlt etwa 20 % an. Erst dann bekommst du seine Kontaktdaten.'), el('li', {}, 'Die Vermittlung für MHL geht automatisch von der Anzahlung ab. Du musst nichts überweisen.'), el('li', {}, 'Du machst die Arbeit, lädst Fotos hoch und meldest fertig.'), el('li', {}, A.meta.onlinePay && A.meta.onlinePay.auto ? `Der Kunde zahlt den Rest online an dich. Macht er nichts, wird er nach ${A.meta.onlinePay.auto_days} Tagen automatisch abgebucht. Stripe überweist alles auf dein Bankkonto.` : 'Der Kunde zahlt den Rest online an dich. Stripe überweist alles auf dein Bankkonto.')),
         el('p', {}, el('b', {}, 'Kosten: '), 'Stripe zieht für jede Online-Zahlung eine eigene Gebühr von deinem Anteil ab. Die aktuellen Preise stehen bei ', el('a', { href: 'https://stripe.com/de/pricing', target: '_blank', rel: 'noopener' }, 'Stripe'), '. MHL verdient daran nichts.' + (A.meta.commissionBp > 1500 ? ` Als Ausgleich überlässt MHL dir bei Online-Zahlung ${A.pct(Math.min(100, A.meta.commissionBp - 1500))} deines Festpreises aus der Vermittlung.` : '')),
         el('p', { class: 'muted' }, 'Bar oder per Überweisung geht nur mit einem MHL-Abo. Sagst du einen bezahlten Auftrag ab, bekommt der Kunde alles zurück und du trägst die Vermittlung. Ab 2 Absagen in 90 Tagen wird dein Betrieb pausiert.'))));
   });

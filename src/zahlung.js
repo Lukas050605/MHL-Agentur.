@@ -16,7 +16,7 @@ function mountWebhook(app, express, payments, handlers) {
 }
 
 function mountPayments(app, payments, ctx) {
-  const { safe, hasAbo, checkAccept, acceptOffer, reqTitle, db, need, HttpError, loadOrder, companyById, requireCompany, commissionOf, setOrderStatus, setCommission, markCleaned, notify, audit, sysMsg, orderLabel, companyUserId, formatCents, truthy } = ctx;
+  const { canMail, safe, hasAbo, checkAccept, acceptOffer, reqTitle, db, need, HttpError, loadOrder, companyById, requireCompany, commissionOf, setOrderStatus, setCommission, markCleaned, notify, audit, sysMsg, orderLabel, companyUserId, formatCents, truthy } = ctx;
   const on = () => !!(payments && payments.webhookSecret);
   const ha = (fn) => (req, res, next) => Promise.resolve().then(() => fn(req, res)).then((r) => res.json(r)).catch((e) => {
     if (e instanceof HttpError) return next(e);
@@ -56,6 +56,18 @@ function mountPayments(app, payments, ctx) {
     if (o.gross_cents - cents < 50) cents = o.gross_cents;
     return { cents, fee };
   };
+  // Rest automatisch abbuchen: 3 Tage nach der Fertigmeldung, wenn der Kunde kein Problem meldet.
+  // Bei echtem Geld nur, wenn E-Mails gehen. Sonst würde der Kunde die Ankündigung vielleicht nie sehen.
+  const AUTO_DAYS = 3;
+  const autoOn = () => on() && (payments.mode === 'test' || canMail);
+  const scheduleAuto = (o) => {
+    if (!o.auto_ok || !autoOn() || o.paid_online_at || restOf(o) <= 0) return null;
+    const due = new Date(Date.now() + AUTO_DAYS * 864e5).toISOString();
+    db.prepare("UPDATE orders SET auto_due_at = ?, auto_state = '', auto_started_at = NULL WHERE id = ?").run(due, o.id);
+    return due;
+  };
+  const dayOf = (iso) => new Date(iso).toLocaleDateString('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric' });
+  const autoBusy = (o) => ['laeuft', 'bank'].includes(o.auto_state);
   const restOf = (o) => o.gross_cents - o.deposit_cents;
   // Was passiert, wenn der Kunde absagt? Kostenlos nur, wenn der Betrieb 48 Stunden lang gar nicht reagiert hat.
   const cancelInfo = (o) => {
@@ -113,6 +125,50 @@ function mountPayments(app, payments, ctx) {
   };
 
   // Anzahlung bestätigt: Erst jetzt entsteht der Auftrag. Geht das nicht mehr (Angebot weg, schon vergeben), geht das Geld komplett zurück.
+  const autoFailed = (o, why) => {
+    if (db.prepare("UPDATE orders SET auto_state = 'fehlgeschlagen' WHERE id = ? AND auto_state <> 'fehlgeschlagen' AND paid_online_at IS NULL").run(o.id).changes === 0) return;
+    audit(null, 'abbuchung_fehlgeschlagen', 'order', o.id, why);
+    sysMsg(o.id, 'Der Rest konnte nicht automatisch abgebucht werden. Bitte im Auftrag online bezahlen.');
+    notify(o.customer_id, 'rest_offen', 'Abbuchung hat nicht geklappt', `Der Rest von ${formatCents(restOf(o))} für „${orderLabel(o)}“ konnte nicht abgebucht werden. Bitte bezahl ihn jetzt selbst im Auftrag.`, '#/auftrag/' + o.id);
+    notify(companyUserId(o.company_id), 'zahlung', 'Abbuchung hat nicht geklappt', `Die Bank hat den Rest für „${orderLabel(o)}“ abgelehnt. Der Kunde wurde gebeten, selbst zu bezahlen.`, '#/auftrag/' + o.id);
+  };
+  const autoDone = (pi, account) => finalize({ metadata: { mhl_order: pi.metadata.mhl_auto }, payment_status: 'paid', amount_total: pi.amount, currency: pi.currency, payment_intent: pi.id, id: pi.id, auto: true }, account);
+  const autoCharge = (id) => once('order' + id, async () => {
+    let o = orderById(id);
+    const account = accountOf(companyById(o.company_id)), opt = { stripeAccount: account };
+    if (!account || !autoOn()) return;
+    // Hat der Kunde gerade selbst eine Bezahlseite offen? Dann erst schließen, damit nie doppelt bezahlt wird.
+    if (o.stripe_session_id && o.auto_state !== 'laeuft') {
+      const s = await payments.stripe.checkout.sessions.retrieve(o.stripe_session_id, {}, opt);
+      if (s.status === 'complete') { finalize(s, account); return; }
+      if (s.status === 'open') await payments.stripe.checkout.sessions.expire(o.stripe_session_id, {}, opt);
+    }
+    const dep = await payments.stripe.paymentIntents.retrieve(o.deposit_intent, {}, opt);
+    o = orderById(id); // Stand kann sich in der Zwischenzeit geändert haben, zum Beispiel durch „Problem melden“
+    if (!payable(o) || !o.auto_due_at || new Date(o.auto_due_at) > new Date()) return;
+    if (!dep.customer || !dep.payment_method) { autoFailed(o, 'Kein gespeichertes Zahlungsmittel'); return; }
+    // Unklarer Stand nach einem Netzfehler: mit demselben Schlüssel wiederholen, aber nur solange Stripe ihn sicher kennt
+    if (o.auto_state === 'laeuft' && Date.now() - new Date(o.auto_started_at).getTime() > 20 * 3600e3) {
+      db.prepare("UPDATE orders SET auto_state = 'bank' WHERE id = ?").run(id);
+      tellAdmins('Abbuchung prüfen', `Auftrag #${id}: Es ist unklar, ob Stripe den Rest abgebucht hat. Bitte im Stripe-Konto des Betriebs nachsehen.`, '#/auftrag/' + id);
+      return;
+    }
+    if (o.auto_state !== 'laeuft') db.prepare("UPDATE orders SET auto_state = 'laeuft', auto_started_at = ? WHERE id = ?").run(new Date().toISOString(), id);
+    const started = orderById(id).auto_started_at;
+    try {
+      const pi = await payments.stripe.paymentIntents.create({ amount: restOf(o), currency: 'eur', customer: dep.customer, payment_method: dep.payment_method, off_session: true, confirm: true,
+        description: `Restbetrag zu Auftrag MHL-${id}`, metadata: { mhl_auto: String(id) } }, { ...opt, idempotencyKey: `mhl-rest-${payments.mode}-${id}-${started}` });
+      if (pi.status === 'succeeded') autoDone(pi, account);
+      else if (pi.status === 'processing') db.prepare("UPDATE orders SET auto_state = 'bank' WHERE id = ? AND auto_state = 'laeuft'").run(id);
+      else { await payments.stripe.paymentIntents.cancel(pi.id, {}, opt); autoFailed(o, pi.status); }
+    } catch (e) {
+      if (e.type === 'StripeCardError' || e.type === 'StripeInvalidRequestError') {
+        const pi = e.payment_intent; // offene Zahlung schließen, damit sie später nicht doch noch durchgeht
+        if (pi && pi.id && pi.status !== 'canceled') await payments.stripe.paymentIntents.cancel(pi.id, {}, opt).catch((x) => console.error('Abbuchung nicht geschlossen:', id, x.message));
+        autoFailed(o, String(e.code || e.message).slice(0, 200));
+      } else throw e;
+    }
+  });
   function finalizeDeposit(session, account) {
     if (!session || session.payment_status !== 'paid') return null;
     const id = Number(session.metadata && session.metadata.mhl_deposit);
@@ -126,7 +182,7 @@ function mountPayments(app, payments, ctx) {
       try {
         const orderId = db.tx(() => {
           const oid = acceptOffer(p.offer_id, p.customer_id, JSON.parse(p.data));
-          db.prepare("UPDATE orders SET deposit_cents = ?, deposit_paid_at = datetime('now'), deposit_intent = ? WHERE id = ?").run(p.amount_cents, session.payment_intent || null, oid);
+          db.prepare("UPDATE orders SET deposit_cents = ?, deposit_paid_at = datetime('now'), deposit_intent = ?, auto_ok = ? WHERE id = ?").run(p.amount_cents, session.payment_intent || null, JSON.parse(p.data).auto ? 1 : 0, oid);
           const o = orderById(oid), k = commissionOf(oid);
           if (k) { settleCommission(o, k, share(o), session.payment_intent || session.id); closeCommission(commissionOf(oid)); }
           db.prepare("UPDATE deposits SET status = 'auftrag', order_id = ? WHERE id = ?").run(oid, id);
@@ -183,10 +239,10 @@ function mountPayments(app, payments, ctx) {
         setCommission(o.id, 'klaerung', why);
         tellAdmins('Online-Zahlung prüfen', `Auftrag #${o.id}: ${why}.`, '#/auftrag/' + o.id);
       }
-      sysMsg(o.id, `Der Kunde hat ${formatCents(amount)} online bezahlt.`);
+      sysMsg(o.id, session.auto ? `Der Rest von ${formatCents(amount)} wurde automatisch abgebucht.` : `Der Kunde hat ${formatCents(amount)} online bezahlt.`);
       audit(null, 'online_bezahlt', 'order', o.id, `${formatCents(amount)} ${payments.mode}`);
-      notify(companyUserId(o.company_id), 'online_bezahlt', 'Online bezahlt 💶', `Der Kunde hat „${orderLabel(o)}“ online bezahlt (${formatCents(amount)}). ${dep ? 'Die Vermittlung war schon in der Anzahlung enthalten.' : 'Die Vermittlung ist schon abgezogen.'} Das Geld zahlt dir Stripe auf dein Bankkonto aus.`, '#/auftrag/' + o.id);
-      notify(o.customer_id, 'zahlung_bestaetigt', 'Zahlung angekommen', `Danke! Deine Zahlung für „${orderLabel(o)}“ ist da. Du kannst den Betrieb jetzt bewerten.`, '#/auftrag/' + o.id);
+      notify(companyUserId(o.company_id), 'online_bezahlt', 'Online bezahlt 💶', `${session.auto ? 'Der Rest wurde automatisch abgebucht:' : 'Der Kunde hat online bezahlt:'} „${orderLabel(o)}“ (${formatCents(amount)}). ${dep ? 'Die Vermittlung war schon in der Anzahlung enthalten.' : 'Die Vermittlung ist schon abgezogen.'} Das Geld zahlt dir Stripe auf dein Bankkonto aus.`, '#/auftrag/' + o.id);
+      notify(o.customer_id, 'zahlung_bestaetigt', 'Zahlung angekommen', `${session.auto ? `Der Rest von ${formatCents(amount)} für „${orderLabel(o)}“ wurde wie vereinbart abgebucht.` : `Danke! Deine Zahlung für „${orderLabel(o)}“ ist da.`} Du kannst den Betrieb jetzt bewerten.`, '#/auftrag/' + o.id);
       return true;
     });
   }
@@ -195,6 +251,11 @@ function mountPayments(app, payments, ctx) {
     const x = ev.data.object;
     if (ev.livemode !== (payments.mode === 'live')) return;
     if (ev.type === 'checkout.session.completed' || ev.type === 'checkout.session.async_payment_succeeded') { if (x.metadata && x.metadata.mhl_deposit) finalizeDeposit(x, ev.account); else finalize(x, ev.account); }
+    else if (ev.type === 'payment_intent.succeeded') { if (x.metadata && x.metadata.mhl_auto) autoDone(x, ev.account); }
+    else if (ev.type === 'payment_intent.payment_failed') {
+      const o = x.metadata && x.metadata.mhl_auto && orderById(Number(x.metadata.mhl_auto));
+      if (o && ev.account === accountOf(companyById(o.company_id))) autoFailed(o, String((x.last_payment_error || {}).code || 'abgelehnt'));
+    }
     else if (ev.type === 'refund.failed') {
       const j = db.prepare('SELECT * FROM refund_jobs WHERE refund_id = ?').get(x.id);
       if (!j) return;
@@ -251,6 +312,9 @@ function mountPayments(app, payments, ctx) {
     if (!needsDeposit(c)) throw new HttpError(409, 'Für diesen Betrieb ist keine Anzahlung nötig. Bitte lade die Seite neu.');
     if (!companyReady(c)) throw new HttpError(409, 'Dieser Betrieb kann gerade keine Zahlungen annehmen. Bitte wähl ein anderes Angebot oder versuch es später noch einmal.');
     if (!truthy(b.accept_cancel_rule)) throw new HttpError(400, 'Bitte bestätige die Storno-Regel');
+    const auto = autoOn() && depositFor(o).cents < o.gross_cents;
+    if (auto && !truthy(b.accept_auto_charge)) throw new HttpError(400, 'Bitte stimm der automatischen Abbuchung des Restbetrags zu');
+    data.auto = auto;
     if (o.gross_cents < 100) throw new HttpError(409, 'Der Betrag ist für eine Online-Zahlung zu klein');
     const { cents, fee } = depositFor(o);
     // Ältere, noch offene Bezahlseiten zu dieser Anfrage schließen, damit nichts doppelt bezahlt wird
@@ -271,7 +335,8 @@ function mountPayments(app, payments, ctx) {
     const s = await payments.stripe.checkout.sessions.create({
       mode: 'payment', locale: 'de', customer_email: req.user.email, client_reference_id: 'MHL-A-' + id, metadata: meta, expires_at: Math.floor(Date.now() / 1000) + 45 * 60,
       line_items: [{ quantity: 1, price_data: { currency: 'eur', unit_amount: cents, product_data: { name: `${all ? '' : 'Anzahlung: '}${reqTitle(r)} · ${r.vehicle_make} ${r.vehicle_model}`.slice(0, 200), description: (all ? `Gesamtpreis ${formatCents(o.gross_cents)}, Betrieb: ${c.name}` : `Rest ${formatCents(o.gross_cents - cents)} erst nach der Arbeit. Betrieb: ${c.name}`).slice(0, 200) } } }],
-      payment_intent_data: { ...(fee > 0 && fee < cents ? { application_fee_amount: fee } : {}), description: `Anzahlung MHL-A-${id}`, metadata: meta },
+      payment_intent_data: { ...(fee > 0 && fee < cents ? { application_fee_amount: fee } : {}), description: `Anzahlung MHL-A-${id}`, metadata: meta, ...(auto ? { setup_future_usage: 'off_session' } : {}) },
+      ...(auto ? { customer_creation: 'always' } : {}),
       success_url: `${link}?anzahlung=${id}`, cancel_url: link,
     }, opt);
     db.prepare('UPDATE deposits SET session_id = ? WHERE id = ?').run(s.id, id);
@@ -294,6 +359,7 @@ function mountPayments(app, payments, ctx) {
     const { o } = loadOrder(req);
     if (!on()) throw new HttpError(409, 'Online-Zahlung ist gerade nicht verfügbar');
     if (!payable(o)) throw new HttpError(409, 'Dieser Auftrag kann gerade nicht online bezahlt werden');
+    if (autoBusy(o)) throw new HttpError(409, 'Der Rest wird gerade automatisch abgebucht. Bitte nicht noch einmal bezahlen.');
     if (!truthy((req.body || {}).work_done)) throw new HttpError(400, 'Bitte bestätige die Durchführung oder melde ein Problem');
     // Alles schon mit der Anzahlung bezahlt: Die Bestätigung reicht
     if (o.deposit_cents && restOf(o) === 0) {
@@ -428,12 +494,24 @@ function mountPayments(app, payments, ctx) {
       const account = accountOf(companyById(o.company_id)); if (!account) continue;
       try { const x = await payments.stripe.checkout.sessions.retrieve(o.stripe_session_id, {}, { stripeAccount: account }); if (x.payment_status === 'paid') finalize(x, account); } catch (e) { console.error('Zahlung nicht abrufbar:', o.id, e.message); }
     }
+    for (const o of db.prepare("SELECT id FROM orders WHERE auto_due_at IS NOT NULL AND auto_due_at <= ? AND auto_state IN ('','laeuft') AND status = 'fertig_gemeldet' AND paid_online_at IS NULL LIMIT 100").all(new Date().toISOString())) {
+      try { await autoCharge(o.id); } catch (e) { console.error('Abbuchung nicht möglich, neuer Versuch später:', o.id, e.message); }
+    }
+    // Auftrag vorbei: gespeichertes Zahlungsmittel bei Stripe löschen
+    for (const o of db.prepare("SELECT * FROM orders WHERE auto_ok = 1 AND status IN ('abgeschlossen','storniert') LIMIT 100").all()) {
+      const account = accountOf(companyById(o.company_id)); if (!account) continue;
+      try {
+        const dep = await payments.stripe.paymentIntents.retrieve(o.deposit_intent, {}, { stripeAccount: account });
+        if (dep.customer) await payments.stripe.customers.del(dep.customer, {}, { stripeAccount: account }).catch((e) => { if (e.code !== 'resource_missing') throw e; });
+        db.prepare('UPDATE orders SET auto_ok = 0 WHERE id = ?').run(o.id);
+      } catch (e) { console.error('Zahlungsmittel nicht gelöscht:', o.id, e.message); }
+    }
     const days = (s) => (Date.now() - new Date(s).getTime()) / 864e5;
-    for (const o of db.prepare("SELECT * FROM orders WHERE deposit_paid_at IS NOT NULL AND status = 'fertig_gemeldet' AND paid_online_at IS NULL AND reminded < 3").all()) {
+    for (const o of db.prepare("SELECT * FROM orders WHERE deposit_paid_at IS NOT NULL AND status = 'fertig_gemeldet' AND paid_online_at IS NULL AND reminded < 3 AND auto_state NOT IN ('laeuft','bank')").all()) {
       const d = days(o.done_reported_at), step = d >= 7 ? 3 : d >= 5 ? 2 : d >= 2 ? 1 : 0;
       if (step <= o.reminded) continue;
       db.prepare('UPDATE orders SET reminded = ? WHERE id = ?').run(step, o.id);
-      notify(o.customer_id, 'rest_offen', 'Restbetrag ist noch offen', `„${orderLabel(o)}“ ist fertig. Bitte bezahl den Rest von ${formatCents(restOf(o))} oder melde ein Problem.`, '#/auftrag/' + o.id);
+      notify(o.customer_id, 'rest_offen', 'Restbetrag ist noch offen', `„${orderLabel(o)}“ ist fertig. ${o.auto_due_at && o.auto_state === '' ? `Der Rest von ${formatCents(restOf(o))} wird am ${dayOf(o.auto_due_at)} automatisch abgebucht. Stimmt etwas nicht, melde vorher ein Problem.` : `Bitte bezahl den Rest von ${formatCents(restOf(o))} oder melde ein Problem.`}`, '#/auftrag/' + o.id);
       if (step === 3) tellAdmins('Kunde zahlt den Rest nicht', `Auftrag #${o.id}: ${formatCents(restOf(o))} sind seit 7 Tagen offen.`, '#/auftrag/' + o.id);
     }
     for (const o of db.prepare("SELECT * FROM orders WHERE deposit_paid_at IS NOT NULL AND status = 'vergeben' AND provider_reacted_at IS NULL AND reminded = 0 AND created_at < datetime('now','-48 hours')").all()) {
@@ -470,9 +548,9 @@ function mountPayments(app, payments, ctx) {
   };
 
   return {
-    event, closeCheckout, tick, needsDeposit, depositFor, cancelInfo, paidOf, refund, voidCommission, run: (l) => l.forEach(go), companyReady: (c) => companyReady(c),
-    meta: () => ({ enabled: on(), test: on() && payments.mode === 'test' }),
-    forOrder: (o) => ({ available: on() && payable(o) && companyReady(companyById(o.company_id)), started: !!o.stripe_session_id && !o.paid_online_at, test: on() && payments.mode === 'test', secured: !!o.deposit_paid_at, deposit_cents: o.deposit_cents, rest_cents: o.paid_online_at ? 0 : restOf(o), can_confirm: on() && !!o.deposit_paid_at && payable(o), cancel: cancelInfo(o), company_ready: companyReady(companyById(o.company_id)) }),
+    event, closeCheckout, tick, scheduleAuto, dayOf, autoBusy, needsDeposit, depositFor, cancelInfo, paidOf, refund, voidCommission, run: (l) => l.forEach(go), companyReady: (c) => companyReady(c),
+    meta: () => ({ enabled: on(), auto: autoOn(), auto_days: AUTO_DAYS, test: on() && payments.mode === 'test' }),
+    forOrder: (o) => ({ auto_due: !o.paid_online_at && o.auto_state === '' && o.status === 'fertig_gemeldet' ? o.auto_due_at : null, auto_state: o.auto_state, auto_ok: !!o.auto_ok, available: on() && payable(o) && !autoBusy(o) && companyReady(companyById(o.company_id)), started: !!o.stripe_session_id && !o.paid_online_at, test: on() && payments.mode === 'test', secured: !!o.deposit_paid_at, deposit_cents: o.deposit_cents, rest_cents: o.paid_online_at ? 0 : restOf(o), can_confirm: on() && !!o.deposit_paid_at && payable(o), cancel: cancelInfo(o), company_ready: companyReady(companyById(o.company_id)) }),
   };
 }
 

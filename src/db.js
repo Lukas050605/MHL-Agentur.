@@ -289,6 +289,11 @@ function openDb(dataDir) {
   addCol('orders', 'deposit_intent', 'TEXT');
   addCol('orders', 'provider_reacted_at', 'TEXT');
   addCol('orders', 'noshow', 'INTEGER NOT NULL DEFAULT 0'); // 1 = Kunde meldet, 2 = von MHL bestätigt
+  // Rest automatisch abbuchen: Zustimmung (auto_ok), Fälligkeit und Stand ('' | laeuft | bank | fehlgeschlagen)
+  addCol('orders', 'auto_ok', 'INTEGER NOT NULL DEFAULT 0');
+  addCol('orders', 'auto_due_at', 'TEXT');
+  addCol('orders', 'auto_state', "TEXT NOT NULL DEFAULT ''");
+  addCol('orders', 'auto_started_at', 'TEXT');
   addCol('orders', 'reminded', 'INTEGER NOT NULL DEFAULT 0');
   addCol('files', 'order_id', 'INTEGER');
   db.exec(`CREATE TABLE IF NOT EXISTS deposits (

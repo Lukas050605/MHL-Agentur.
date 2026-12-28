@@ -348,11 +348,12 @@
       const msg = el('div');
       const team = (o.company && o.company.team) || [];
       const addr = A.input('accept_address', '', { autocomplete: 'street-address' });
-      const c1 = el('input', { type: 'checkbox' }), c2 = el('input', { type: 'checkbox' }), c3 = el('input', { type: 'checkbox' });
+      const c1 = el('input', { type: 'checkbox' }), c2 = el('input', { type: 'checkbox' }), c3 = el('input', { type: 'checkbox' }), c4 = el('input', { type: 'checkbox' });
+      const op = A.meta.onlinePay || {}, auto = !!(o.deposit && o.deposit.rest_cents && op.auto); // Rest wird später automatisch abgebucht
       const dep = o.deposit; // sicherer Ablauf: erst Anzahlung, dann Auftrag und Kontaktdaten
       const send = async (e) => {
         const b = e.currentTarget; b.disabled = true;
-        const body = { acknowledge_intermediary: c1.checked, accept_terms: c2.checked, accept_cancel_rule: c3.checked, address_private: addr.value || undefined, wish_employee_id: (d.querySelector('input[name=wish]:checked') || {}).value || undefined };
+        const body = { acknowledge_intermediary: c1.checked, accept_terms: c2.checked, accept_cancel_rule: c3.checked, accept_auto_charge: c4.checked, address_private: addr.value || undefined, wish_employee_id: (d.querySelector('input[name=wish]:checked') || {}).value || undefined };
         try {
           const res = await A.post(`/api/offers/${o.id}/${dep ? 'anzahlung' : 'accept'}`, body);
           if (res.url) { window.addEventListener('pageshow', () => { b.disabled = false; }, { once: true }); A.toStripe(res.url); return; }
@@ -380,13 +381,14 @@
         el('label', { class: 'check' }, c1, el('span', {}, `Mir ist bewusst: Mit der Beauftragung schließe ich einen Vertrag direkt mit ${o.company.name}. Die MHL Agentur vermittelt nur und wird nicht Vertragspartner.`)),
         el('label', { class: 'check' }, c2, el('span', {}, 'Ich habe Preis, Leistungsumfang und Termin geprüft. Ich bezahle den Gesamtpreis' + (o.fee_cents ? ` inklusive ${A.eur(o.fee_cents)} Vermittlung` : '') + (dep ? ' online über Stripe an den Betrieb. Nach der Anzahlung werden meine Kontaktdaten an diesen Betrieb weitergegeben. ' : ' direkt beim Betrieb. Meine Kontaktdaten werden dafür an diesen Betrieb weitergegeben. '), el('a', { href: '#/rechtliches/verbraucherinformationen', target: '_blank' }, 'Verbraucherinformationen'))),
         dep ? el('label', { class: 'check' }, c3, el('span', {}, `Ich kenne die Storno-Regel: Sage ich selbst ab, bekomme ich ${A.eur(Math.max(0, dep.cents - dep.fee_cents))} von ${A.eur(dep.cents)} zurück. ${A.eur(Math.min(dep.fee_cents, dep.cents))} behält MHL für die Vermittlung. Sagt der Betrieb ab, bekomme ich alles zurück. Meldet er sich 48 Stunden nicht, kann ich kostenlos absagen. Gesetzliche Rechte bleiben unberührt.`)) : null,
+        auto ? el('label', { class: 'check' }, c4, el('span', {}, `Ich stimme zu: Mein Zahlungsmittel wird bei Stripe gespeichert. Melde ich nach der Fertigmeldung ${op.auto_days} Tage lang kein Problem, wird der Rest von ${A.eur(dep.rest_cents)} automatisch abgebucht. Danach wird es wieder gelöscht.`)) : null,
         dep && !dep.ready ? A.alert('warn', 'Dieser Betrieb kann gerade keine Zahlungen annehmen. Bitte versuch es später noch einmal.') : null,
         dep && A.meta.onlinePay && A.meta.onlinePay.test ? A.testHint() : null,
         msg,
         el('div', { class: 'row' },
           el('button', { class: 'btn primary', onclick: send }, dep ? `Zahlungspflichtig beauftragen · ${A.eur(dep.cents)}` : 'Zahlungspflichtig beauftragen'),
           el('button', { class: 'btn ghost', onclick: () => d.close() }, 'Abbrechen'))]);
-      A.guide(d, [[r.address_private ? null : addr.closest('label'), 'Anschrift eintragen', () => !!addr.value.trim()], [c1.closest('label'), 'Lesen und bestätigen', () => c1.checked], [c2.closest('label'), 'Lesen und bestätigen', () => c2.checked], [dep ? c3.closest('label') : null, 'Lesen und bestätigen', () => c3.checked], [d.querySelector('button.btn.primary'), dep ? 'Weiter zur sicheren Zahlung' : 'Jetzt beauftragen']]);
+      A.guide(d, [[r.address_private ? null : addr.closest('label'), 'Anschrift eintragen', () => !!addr.value.trim()], [c1.closest('label'), 'Lesen und bestätigen', () => c1.checked], [c2.closest('label'), 'Lesen und bestätigen', () => c2.checked], [dep ? c3.closest('label') : null, 'Lesen und bestätigen', () => c3.checked], [auto ? c4.closest('label') : null, 'Lesen und bestätigen', () => c4.checked], [d.querySelector('button.btn.primary'), dep ? 'Weiter zur sicheren Zahlung' : 'Jetzt beauftragen']]);
     };
 
     return A.page(el('div', { class: 'stack' }, back,

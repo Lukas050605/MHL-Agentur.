@@ -141,7 +141,7 @@
           doneBox(true));
       } else if (sec) {
         card = el('section', { class: 'card ns ns-wait' }, el('div', { class: 'ns-head' }, el('span', { class: 'ns-step' }, 'Fast fertig'), el('h2', {}, d.online_pay.rest_cents ? '⏳ Kunde bezahlt den Rest' : '⏳ Kunde bestätigt'),
-          el('p', { class: 'muted' }, d.online_pay.rest_cents ? `Offen sind noch ${A.eur(d.online_pay.rest_cents)}. Du bekommst eine Meldung, sobald das Geld da ist. Nimm kein Bargeld an.` : 'Es ist schon alles bezahlt. Du musst nichts mehr tun.')));
+          el('p', { class: 'muted' }, d.online_pay.rest_cents ? `Offen sind noch ${A.eur(d.online_pay.rest_cents)}. ${d.online_pay.auto_due ? `Zahlt der Kunde nicht selbst, wird der Rest am ${A.date(d.online_pay.auto_due)} automatisch abgebucht. ` : d.online_pay.auto_state === 'fehlgeschlagen' ? 'Die automatische Abbuchung hat nicht geklappt, der Kunde wurde gebeten, selbst zu bezahlen. ' : ''}Du bekommst eine Meldung, sobald das Geld da ist. Nimm kein Bargeld an.` : 'Es ist schon alles bezahlt. Du musst nichts mehr tun.')));
       } else {
         const a2 = amountInput(); const m2 = el('div');
         card = el('section', { class: 'card ns ns-pay' },
@@ -156,7 +156,7 @@
     }
     const payBox = A.payBox(d);
     if (payBox) actions.push(payBox);
-    if (role === 'kunde' && sec && o.status === 'fertig_gemeldet' && !payBox) actions.push(A.alert('info', 'Die Restzahlung ist gerade nicht möglich. Bitte versuch es später noch einmal. Zahl nichts bar.'));
+    if (role === 'kunde' && sec && o.status === 'fertig_gemeldet' && !payBox) actions.push(A.alert('info', (d.online_pay.auto_state === 'bank' || d.online_pay.auto_state === 'laeuft' ? 'Der Rest wird gerade automatisch abgebucht. Du musst nichts tun.' : 'Die Restzahlung ist gerade nicht möglich. Bitte versuch es später noch einmal. Zahl nichts bar.')));
     if (role === 'kunde' && !sec && o.status === 'fertig_gemeldet' && o.customer_paid_cents == null) {
       const amt = amountInput(); const done = el('input', { type: 'checkbox' });
       const box = (...kids) => (payBox ? el('details', { class: 'card ns-later' }, el('summary', {}, 'Schon bar oder per Überweisung bezahlt?'), el('div', { class: 'stack' }, ...kids)) : el('div', { class: 'card stack' }, ...kids));

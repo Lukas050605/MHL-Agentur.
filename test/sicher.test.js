@@ -9,13 +9,16 @@ const { hashPassword } = require('../src/auth');
 const { findContact } = require('../src/kontakt');
 
 const SECRET = 'whsec_sicher', real = new Stripe('sk_test_x');
-const accounts = {}, sessions = {}, refunds = [];
+const accounts = {}, sessions = {}, refunds = [], charges = [], deleted = [], canceled = [];
+let chargeErr = null, chargeState = 'succeeded';
 let nr = 0, refundFail = null, refundState = 'succeeded';
 const fake = {
   webhooks: real.webhooks,
   accounts: { retrieve: async (id) => accounts[id] },
   v2: { core: { accounts: { create: async () => { const a = { id: 'acct_' + ++nr, charges_enabled: false }; accounts[a.id] = a; return a; } }, accountLinks: { create: async () => ({ url: 'https://connect.stripe.com/x' }) } } },
-  paymentIntents: { retrieve: async (id) => ({ latest_charge: { balance_transaction: { currency: 'eur', net: id.startsWith('pi_dep') ? 700 : 9100, available_on: 1798761600 } } }) },
+  customers: { del: async (id) => { deleted.push(id); return {}; } },
+  paymentIntents: { cancel: async (id) => { canceled.push(id); return {}; }, create: async (p, o) => { charges.push({ ...p, key: o.idempotencyKey }); if (chargeErr) throw chargeErr; return { id: 'pi_auto' + ++nr, status: chargeState, amount: p.amount, currency: p.currency, metadata: p.metadata }; },
+    retrieve: async (id) => ({ customer: 'cus_' + id, payment_method: 'pm_1', latest_charge: { balance_transaction: { currency: 'eur', net: id.startsWith('pi_dep') ? 700 : 9100, available_on: 1798761600 } } }) },
   refunds: { create: async (p, o) => { if (refundFail) throw Object.assign(new Error(refundFail), { type: 'StripeInvalidRequestError' }); refunds.push({ ...p, account: o.stripeAccount, key: o.idempotencyKey }); return { id: 're_' + ++nr, status: refundState }; }, retrieve: async () => ({ status: refundState }) },
   checkout: { sessions: {
     create: async (p, o) => { const s = { id: 'cs_' + ++nr, status: 'open', payment_status: 'unpaid', currency: 'eur', url: 'https://checkout.stripe.com/c/' + nr, metadata: p.metadata, amount_total: p.line_items[0].price_data.unit_amount, fee: p.payment_intent_data.application_fee_amount, account: o.stripeAccount }; sessions[s.id] = s; return s; },
@@ -51,7 +54,7 @@ const hook = async (type, object, account) => {
 const profil = { name: 'Glanz GmbH', contact_person: 'Max', street: 'Weg 1', plz: '61130', city: 'Nidderau', email: 'info@glanz.test', phone: '06187 1111', services: ['innen_intensiv'], mobile: true, mobile_radius_km: 30, workshop: true, vat_mode: 'klein' };
 const anfrage = { area: 'mobil', service: 'innen_intensiv', location_pref: 'mobil', customer_type: 'privat', vehicle_make: 'VW', vehicle_model: 'Touran', vehicle_type: 'van', plz: '61130', city: 'Nidderau', timeframe: 'zwei_wochen', recurrence: 'einmalig', description: 'Hundehaare im Kofferraum und Flecken.', budget_none: true, mobile_parking: 'ja', mobile_power: 'nein', mobile_water: 'unsicher' };
 const angebot = { location: 'mobil', scope: 'Innenraum komplett saugen und Sitze shampoonieren.', appointment: 'Dienstag', duration: '4 Stunden', price: '100,00', travel_included: true };
-const JA = { accept_terms: true, acknowledge_intermediary: true, accept_cancel_rule: true, address_private: 'Geheimstraße 7' };
+const JA = { accept_terms: true, acknowledge_intermediary: true, accept_cancel_rule: true, accept_auto_charge: true, address_private: 'Geheimstraße 7' };
 async function betrieb({ approve = true, connect = true } = {}) {
   const b = await reg('betrieb'); await ok(b('PUT', '/api/my/company', profil));
   const c = db.prepare('SELECT * FROM companies ORDER BY id DESC').get();
@@ -243,4 +246,53 @@ test('Verwaltung erstattet aus Kulanz: Vermittlung geht mit zurück', async () =
   const a = await auftrag(); refunds.length = 0;
   await ok(admin('POST', `/api/admin/orders/${a.id}/resolve`, { action: 'erstatten', note: 'Kulanz für Kunden' })); await wait();
   assert.equal(refunds[0].refund_application_fee, true); assert.equal(a.kom().status, 'storniert');
+});
+
+const fertig = async (a) => { await ok(a.b('POST', `/api/orders/${a.id}/photos`, foto('nachher'))); await ok(a.b('POST', `/api/orders/${a.id}/report-done`)); };
+const faellig = (a) => db.prepare('UPDATE orders SET auto_due_at = ? WHERE id = ?').run(new Date(Date.now() - 1000).toISOString(), a.id);
+
+test('Rest wird nach 3 Tagen automatisch abgebucht, genau einmal', async () => {
+  charges.length = 0; const a = await auftrag(); assert.equal(a.o().auto_ok, 1); await fertig(a);
+  const d = (new Date(a.o().auto_due_at) - Date.now()) / 864e5; assert.ok(d > 2.9 && d <= 3);
+  await app.locals.tick(); assert.equal(charges.length, 0);
+  await ok(a.k('POST', `/api/orders/${a.id}/pay`, { work_done: true })); const offen = last(); // Kunde lässt Bezahlseite offen
+  faellig(a); await app.locals.tick();
+  assert.equal(offen.status, 'expired'); assert.equal(charges.length, 1); assert.equal(charges[0].amount, 9280); assert.equal(charges[0].application_fee_amount, undefined); assert.equal(charges[0].off_session, true);
+  assert.equal(a.o().status, 'abgeschlossen'); assert.ok(deleted.includes('cus_' + a.s.payment_intent)); assert.equal(a.o().auto_ok, 0);
+  await hook('payment_intent.succeeded', { id: a.o().stripe_payment_intent, amount: 9280, currency: 'eur', metadata: { mhl_auto: String(a.id) } }, a.s.account);
+  await app.locals.tick(); assert.equal(charges.length, 1); assert.equal(a.o().status, 'abgeschlossen');
+});
+
+test('Ohne Zustimmung keine Anzahlung, bei gemeldetem Problem keine Abbuchung, nach Klärung neue Frist', async () => {
+  charges.length = 0; const co = await betrieb(), k = await reg('kunde'), oid = await mkOffer(co.b, await mkRequest(k));
+  await no(k('POST', `/api/offers/${oid}/anzahlung`, { ...JA, accept_auto_charge: false }), 400, /Abbuchung/);
+  const a = await auftrag(co); await fertig(a); faellig(a);
+  await ok(a.k('POST', `/api/orders/${a.id}/dispute`, { reason: 'Flecken sind noch da' })); await app.locals.tick(); assert.equal(charges.length, 0);
+  await ok(admin('POST', `/api/admin/orders/${a.id}/resolve`, { action: 'fortsetzen', note: 'Nachgebessert' })); await app.locals.tick();
+  assert.equal(charges.length, 0); assert.ok(new Date(a.o().auto_due_at) > new Date(Date.now() + 2 * 864e5));
+});
+
+test('Bank lehnt ab: kein zweiter Versuch, Kunde zahlt selbst. Netzfehler: gleicher Schlüssel', async () => {
+  charges.length = 0; const a = await auftrag(); await fertig(a); faellig(a);
+  chargeErr = Object.assign(new Error('declined'), { type: 'StripeCardError', code: 'authentication_required', payment_intent: { id: 'pi_x', status: 'requires_payment_method' } });
+  await app.locals.tick(); await app.locals.tick(); chargeErr = null;
+  assert.equal(charges.length, 1); assert.ok(canceled.includes('pi_x')); assert.equal(a.o().auto_state, 'fehlgeschlagen'); assert.equal(a.o().status, 'fertig_gemeldet');
+  await ok(a.k('POST', `/api/orders/${a.id}/pay`, { work_done: true })); const s = settle(last(), 'pi_selbst'); await hook('checkout.session.completed', s, s.account); assert.equal(a.o().status, 'abgeschlossen');
+  charges.length = 0; const b = await auftrag(); await fertig(b); faellig(b);
+  chargeErr = Object.assign(new Error('timeout'), { type: 'StripeConnectionError' }); await app.locals.tick(); chargeErr = null;
+  await no(b.k('POST', `/api/orders/${b.id}/pay`, { work_done: true }), 409, /abgebucht/);
+  await app.locals.tick(); assert.equal(charges.length, 2); assert.equal(charges[0].key, charges[1].key); assert.equal(b.o().status, 'abgeschlossen');
+});
+
+test('Abbuchung per Lastschrift läuft noch: warten auf die Bank', async () => {
+  charges.length = 0; chargeState = 'processing'; const a = await auftrag(); await fertig(a); faellig(a); await app.locals.tick(); await app.locals.tick(); chargeState = 'succeeded';
+  assert.equal(charges.length, 1); assert.equal(a.o().auto_state, 'bank');
+  await hook('payment_intent.succeeded', { id: 'pi_sepa', amount: 9280, currency: 'eur', metadata: { mhl_auto: String(a.id) } }, a.s.account); assert.equal(a.o().status, 'abgeschlossen');
+});
+
+test('Gemerkt: verschwindet nach dem Angebot, kommt nach dem Zurückziehen wieder', async () => {
+  const { b } = await betrieb(), k = await reg('kunde'), rid = await mkRequest(k), n = async () => (await ok(b('GET', '/api/my/bookmarks'))).jobs.length;
+  await ok(b('POST', `/api/jobs/${rid}/bookmark`)); assert.equal(await n(), 1);
+  const oid = await mkOffer(b, rid); assert.equal(await n(), 0);
+  await ok(b('POST', `/api/offers/${oid}/withdraw`)); assert.equal(await n(), 1);
 });

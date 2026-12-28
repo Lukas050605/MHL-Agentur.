@@ -885,7 +885,8 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
   }));
   app.get('/api/my/bookmarks', need('betrieb'), h((req) => {
     const c = requireCompany(req);
-    const rows = db.prepare('SELECT r.* FROM bookmarks b JOIN requests r ON r.id = b.request_id WHERE b.company_id = ? AND r.hidden = 0 ORDER BY r.id DESC').all(c.id);
+    const rows = db.prepare(`SELECT r.* FROM bookmarks b JOIN requests r ON r.id = b.request_id WHERE b.company_id = ? AND r.hidden = 0 AND r.status = 'offen'
+      AND NOT EXISTS (SELECT 1 FROM offers o WHERE o.request_id = r.id AND o.company_id = b.company_id AND o.status IN ('offen','angenommen')) ORDER BY r.id DESC`).all(c.id); // nur, was noch ein Angebot braucht
     const origin = c.lat != null ? { lat: c.lat, lng: c.lng } : null;
     return { jobs: rows.map((r) => ({ ...publicRequest(r, origin), direct: r.target_company_id === c.id, bookmarked: true,
       can_offer: r.status === 'offen' && !db.prepare("SELECT 1 FROM offers WHERE request_id = ? AND company_id = ? AND status IN ('offen','angenommen')").get(r.id, c.id) })) };
@@ -1440,7 +1441,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     }
   }
 
-  pay = mountPayments(app, payments, { safe, hasAbo, checkAccept, acceptOffer, reqTitle, db, need, HttpError, loadOrder, companyById, requireCompany, commissionOf, setOrderStatus, setCommission, markCleaned, notify, audit, sysMsg: (...a) => sysMsg(...a), orderLabel, companyUserId, formatCents, truthy });
+  pay = mountPayments(app, payments, { canMail: !!mailer, safe, hasAbo, checkAccept, acceptOffer, reqTitle, db, need, HttpError, loadOrder, companyById, requireCompany, commissionOf, setOrderStatus, setCommission, markCleaned, notify, audit, sysMsg: (...a) => sysMsg(...a), orderLabel, companyUserId, formatCents, truthy });
 
   app.get('/api/orders/:id', need(), h((req) => {
     const { o, role } = loadOrder(req);
@@ -1549,8 +1550,9 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
       }
       evaluateConfirmations(o.id);
     });
+    const due = o.deposit_paid_at ? pay.scheduleAuto(o) : null;
     audit(req.user.id, 'report_done', 'order', o.id);
-    notify(o.customer_id, 'fertig_gemeldet', 'Auftrag fertig gemeldet', `${companyName(o.company_id)} hat „${orderLabel(o)}“ als erledigt gemeldet. ${o.deposit_paid_at ? 'Schau dir die Fotos an und bezahl den Rest. Passt etwas nicht, melde ein Problem.' : 'Bitte Durchführung und Zahlung bestätigen.'}`, '#/auftrag/' + o.id);
+    notify(o.customer_id, 'fertig_gemeldet', 'Auftrag fertig gemeldet', `${companyName(o.company_id)} hat „${orderLabel(o)}“ als erledigt gemeldet. ${o.deposit_paid_at ? 'Schau dir die Fotos an und bezahl den Rest. Passt etwas nicht, melde ein Problem.' + (due ? ` Sonst wird der Rest von ${formatCents(o.gross_cents - o.deposit_cents)} am ${pay.dayOf(due)} automatisch abgebucht.` : '') : 'Bitte Durchführung und Zahlung bestätigen.'}`, '#/auftrag/' + o.id);
     return { ok: true };
   }));
 
@@ -2220,6 +2222,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
       db.tx(() => {
         const to = o.paid_online_at ? 'abgeschlossen' : o.done_reported_at ? 'fertig_gemeldet' : o.started_at ? 'in_bearbeitung' : 'vergeben';
         setOrderStatus(o, to, { dispute_reason: `${o.dispute_reason || ''} | Geklärt: ${note}`, noshow: 0 });
+        if (to === 'fertig_gemeldet') pay.scheduleAuto(o); // neue Frist, damit nicht sofort abgebucht wird
         sysMsg(o.id, 'MHL hat den Vorgang geprüft. Der Auftrag läuft weiter.');
       });
       both('Klärung abgeschlossen', `„${orderLabel(o)}“ läuft weiter.`);

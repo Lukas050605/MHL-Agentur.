@@ -1,7 +1,7 @@
 'use strict';
 // Verbindung zu Stripe. Aktiv nur, wenn STRIPE_SECRET_KEY gesetzt ist. Schlüssel nie ins Repository schreiben.
 // Den Webhook legt der Server beim Start selbst an und merkt sich das Prüfgeheimnis in der Datenbank.
-const EVENTS = ['checkout.session.completed', 'checkout.session.async_payment_succeeded', 'checkout.session.async_payment_failed', 'charge.refunded', 'refund.failed', 'charge.dispute.created', 'account.updated'];
+const EVENTS = ['checkout.session.completed', 'checkout.session.async_payment_succeeded', 'checkout.session.async_payment_failed', 'payment_intent.succeeded', 'payment_intent.payment_failed', 'charge.refunded', 'refund.failed', 'charge.dispute.created', 'account.updated'];
 
 function paymentsFromEnv(env = process.env, makeClient) {
   const key = (env.STRIPE_SECRET_KEY || '').trim();

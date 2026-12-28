@@ -137,7 +137,7 @@ Wichtig:
 ### Sicherer Ablauf (immer aktiv, wenn der Server normal startet)
 
 1. **Beauftragen = Anzahlung.** Ohne bestätigte Stripe-Zahlung gibt es keinen Auftrag und keine Kontaktdaten. Anzahlung: 20 % vom Gesamtpreis, mindestens Vermittlung + 0,50 €. Die Vermittlung geht als `application_fee_amount` sofort an MHL.
-2. **Rest nach der Arbeit.** Der Betrieb lädt ein Nachher-Foto hoch und meldet fertig, der Kunde zahlt den Rest online. Bar ist gesperrt.
+2. **Rest nach der Arbeit.** Der Betrieb lädt ein Nachher-Foto hoch und meldet fertig, der Kunde zahlt den Rest online. Macht er 3 Tage nichts, wird automatisch abgebucht (Zustimmung bei der Anzahlung). Bei echtem Geld nur mit eingerichtetem E-Mail-Versand. Bar ist gesperrt.
 3. **Absagen:** Betrieb sagt ab, erscheint nicht oder reagiert 48 h nicht → Kunde bekommt alles zurück, der Betrieb trägt die Vermittlung. Ab 2 Absagen in 90 Tagen automatische Pause. Kunde sagt ab → MHL behält die Vermittlung. Betrieb reagiert 48 h nicht → Kunde kann kostenlos absagen.
 4. **Nicht erschienen / Problem:** Die Verwaltung entscheidet unter „Aufträge“. Rückzahlungen laufen automatisch über Stripe und werden bei Fehlern stündlich wiederholt.
 5. **Neue Betriebe** brauchen eine Freigabe unter „Betriebe“ und ein verbundenes Stripe-Konto.

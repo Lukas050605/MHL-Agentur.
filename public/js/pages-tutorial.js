@@ -23,7 +23,7 @@
     ] },
     auftrag: { rolle: 'kunde', icon: '🚗', titel: 'Auftrag & Bewertung', kurz: 'Vom Termin bis zu den Sternen', steps: [
       ['Termin und Nachrichten', 'Im Auftrag siehst du den Termin und schreibst direkt mit dem Betrieb. Meldungen kommen über die Glocke.', '#/meine-anfragen', 'Meine Anfragen'],
-      ['Fotos ansehen und Rest bezahlen', 'Ist die Arbeit fertig, siehst du die Fotos und bezahlst den Rest online im Auftrag. Zahl nichts bar, sonst bist du nicht geschützt.'],
+      ['Fotos ansehen und Rest bezahlen', 'Ist die Arbeit fertig, siehst du die Fotos und bezahlst den Rest online im Auftrag. Machst du nichts, wird er nach 3 Tagen automatisch abgebucht. Stimmt etwas nicht, melde vorher ein Problem. Zahl nichts bar, sonst bist du nicht geschützt.'],
       ['Absagen', 'Sagst du selbst ab, behält MHL die Vermittlung und du bekommst den Rest der Anzahlung zurück. Sagt der Betrieb ab, bekommst du alles zurück.'],
       ['Etwas stimmt nicht?', 'Nutze „Problem melden“ oder „Betrieb ist nicht erschienen“ im Auftrag. MHL prüft das und die Restzahlung ist so lange angehalten.'],
       ['Sterne vergeben', 'Nach der Bestätigung bewertest du den Betrieb. Dein Name steht nicht dabei.'],

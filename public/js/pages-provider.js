@@ -217,7 +217,7 @@
     const todo = jobs.findIndex((j) => j.can_offer && j.id === A.lastSaved), nr = todo >= 0 ? todo : jobs.findIndex((j) => j.can_offer);
     if (nr >= 0) A.markNext(cards[nr].querySelector('a.btn.primary'), 'Nächster Schritt: ansehen und Angebot abgeben');
     return A.page(el('div', { class: 'stack' }, el('h1', {}, 'Gemerkte Anfragen'),
-      jobs.length ? cards : el('div', { class: 'card empty' }, el('p', { class: 'muted' }, 'Du hast noch keine Anfragen gemerkt.'), el('a', { class: 'btn primary', href: '#/auftraege' }, 'Aufträge finden'))));
+      jobs.length ? cards : el('div', { class: 'card empty' }, el('p', { class: 'muted' }, 'Hier ist nichts offen. Anfragen, für die du schon ein Angebot abgegeben hast, stehen unter „Meine Angebote“.'), el('div', { class: 'row' }, el('a', { class: 'btn primary', href: '#/auftraege' }, 'Aufträge finden'), el('a', { class: 'btn ghost', href: '#/meine-angebote' }, 'Meine Angebote')))));
   });
 
   // ---------- Termin-Kalender fürs Angebot: Tag antippen oder den Auftrag auf einen Tag ziehen ----------
