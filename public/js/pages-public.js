@@ -297,7 +297,7 @@
     ['Kostenlos anfragen', 'Anfragen und vergleichen kostet nichts. Du zahlst erst, wenn du jemanden beauftragst.'],
     ['Preis vorher klar', 'Im Angebot stehen Gesamtpreis, Termin und was genau gemacht wird. Unsere Vermittlung ist schon drin.'],
     ['Deine Daten bleiben bei dir', 'Name, Nummer und Adresse bekommt nur der Betrieb, den du beauftragst.'],
-    ['Echte Bewertungen', 'Sterne gibt es erst, wenn beide Seiten den Auftrag bestätigt haben.']]);
+    ['Echte Bewertungen', 'Sterne gibt es erst, wenn der Auftrag abgeschlossen ist.']]);
   A.route('/so-funktionierts', () => {
     if (A.me && A.me.role === 'betrieb') return providerHome();
     const area = (key, icon, eyebrow, title, text, cta) => el('a', { class: 'card pad-lg', href: '#/anfrage/neu?bereich=' + key },

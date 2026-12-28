@@ -412,7 +412,7 @@
           // Budget des Kunden zum Vergleich
           const bud = r.budget_cents;
           const diff = bud != null ? k.grossCents - bud : null;
-          preview.replaceChildren(
+          preview.replaceChildren(...[
             el('div', { class: 'calc-budget' }, el('span', {}, 'Budget des Kunden'), el('b', {}, bud != null ? A.eur(bud) : 'keins angegeben')),
             el('div', {}, el('span', {}, 'Dein Festpreis'), el('b', {}, A.eur(k.fixedCents))),
             ...(k.commissionTotalCents ? [el('div', {}, el('span', {}, `Vermittlung MHL (${A.pct(k.commissionBp)}${k.agencyVatBp ? ' zzgl. USt.' : ''})`), el('b', {}, '+ ' + A.eur(k.commissionTotalCents)))] : []),
@@ -420,7 +420,7 @@
             diff != null ? el('div', { class: 'calc-diff ' + (diff > 0 ? 'over' : 'ok') }, el('span', {}, diff > 0 ? 'Über dem Budget' : diff < 0 ? 'Unter dem Budget' : 'Genau im Budget'),
               el('b', {}, (diff > 0 ? '+' : diff < 0 ? '−' : '') + A.eur(Math.abs(diff)) + (bud ? ` (${diff > 0 ? '+' : diff < 0 ? '−' : ''}${Math.round(Math.abs(diff) / bud * 100)} %)` : ''))) : null,
             el('div', { class: 'sum' }, el('span', {}, 'Dir bleiben'), el('span', {}, A.eur(k.fixedCents))),
-            el('p', { class: 'small muted' }, (vat_mode === 'klein' ? 'Kleinunternehmer: ohne USt. ' : `Netto ${A.eur(k.netCents)}, dazu ${A.eur(k.providerVatCents)} USt. `) + (k.commissionTotalCents ? 'Der Kunde zahlt dir den Gesamtpreis. Die Vermittlung gibst du nach dem Auftrag an MHL weiter.' : '')));
+            el('p', { class: 'small muted' }, (vat_mode === 'klein' ? 'Kleinunternehmer: ohne USt. ' : `Netto ${A.eur(k.netCents)}, dazu ${A.eur(k.providerVatCents)} USt. `) + (!k.commissionTotalCents ? '' : A.meta.securePay ? 'Die Vermittlung geht automatisch von der Anzahlung ab, du musst nichts überweisen. Stripe zieht für die Online-Zahlung noch eine Gebühr ab.' + (k.commissionBp > 1500 ? ` Als Ausgleich überlässt dir MHL ${A.eur(Math.round(k.fixedCents * Math.min(100, k.commissionBp - 1500) / 10000))}.` : '') : 'Der Kunde zahlt dir den Gesamtpreis. Die Vermittlung gibst du nach dem Auftrag an MHL weiter.'))].filter(Boolean));
         } catch (e) { preview.replaceChildren(A.alert('err', e.message)); }
       }, 300);
     });
