@@ -160,4 +160,4 @@ Ohne `STRIPE_SECRET_KEY` sind Beauftragungen gesperrt. Kontaktdaten in Texten er
 
 ## Rechtliches
 
-Die Seiten Impressum, Datenschutz, Vermittlungsbedingungen und Verbraucherinformationen sind als **Entwurf** angelegt. Fehlende Angaben sind gelb mit `[FEHLT: …]` markiert. Die Texte sind keine Rechtsberatung und müssen vor dem Livegang anwaltlich geprüft werden. Eine vollständige Rechtskonformität wird nicht behauptet.
+Datenschutz, Vermittlungsbedingungen und Verbraucherinformationen sind noch nicht anwaltlich geprüft. Offene Prüfpunkte sind auf den Seiten markiert, aber nur für die Verwaltung sichtbar.
