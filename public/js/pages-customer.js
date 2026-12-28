@@ -278,13 +278,15 @@
   A.route('/meine-anfragen', async () => {
     if (!A.me) { const e = new Error('Bitte anmelden'); e.status = 401; throw e; }
     const { requests } = await A.get('/api/my/requests');
+    const nextId = (requests.find((r) => r.offers && !r.order_id && ['offen', 'angebote'].includes(r.status)) || {}).id;
+    const look = (r) => { const a = el('a', { class: 'btn primary sm', href: '#/anfrage/' + r.id }, r.offers ? 'Angebote vergleichen' : 'Anfrage ansehen'); return r.id === nextId ? A.markNext(a, 'Nächster Schritt: Angebot ansehen') : a; };
     return A.page(el('div', { class: 'stack' },
       el('div', { class: 'row between' }, el('h1', {}, 'Meine Anfragen'), el('a', { class: 'btn primary', href: '#/anfrage/neu' }, 'Neue Anfrage')),
       requests.length ? requests.map((r) => el('article', { class: 'card stack' },
         el('div', { class: 'chips' }, A.statusChip(r.status), A.locChip(r.location_pref), r.offers ? el('span', { class: 'chip blue' }, `${r.offers} Angebot${r.offers === 1 ? '' : 'e'}`) : null),
         el('h3', {}, A.serviceText(r), ' · ', r.vehicle),
         el('p', { class: 'muted small' }, `Erstellt am ${A.date(r.created_at)} · ${r.city}`),
-        el('div', { class: 'row' }, el('a', { class: 'btn primary sm', href: '#/anfrage/' + r.id }, r.offers ? 'Angebote vergleichen' : 'Anfrage ansehen'),
+        el('div', { class: 'row' }, look(r),
           r.order_id ? el('a', { class: 'btn ghost sm', href: '#/auftrag/' + r.order_id }, 'Zum Auftrag') : null)))
         : el('div', { class: 'card empty' }, el('h3', {}, 'Noch keine Anfragen'), el('p', { class: 'muted' }, 'Stelle jetzt kostenlos deine erste Anfrage ein.'), el('a', { class: 'btn primary', href: '#/anfrage/neu' }, 'Anfrage einstellen'))));
   });
@@ -334,7 +336,7 @@
         o.fee_cents ? el('span', {}, el('b', {}, `Vermittlung MHL (${A.pct(o.commission_bp)}): `), A.eur(o.fee_cents)) : null),
       el('div', {}, el('b', {}, 'Leistungsumfang'), el('p', {}, o.scope)),
       o.extras ? el('div', {}, el('b', {}, 'Mögliche Zusatzleistungen (nur nach ausdrücklicher Vereinbarung)'), el('p', {}, o.extras)) : null,
-      o.status === 'offen' && data.editable ? el('div', { class: 'row' }, el('button', { class: 'btn primary', onclick: () => acceptDialog(o) }, 'Dieses Angebot verbindlich beauftragen'), el('button', { class: 'link small', onclick: () => A.reportDialog('offer', o.id) }, 'Angebot melden')) : null);
+      o.status === 'offen' && data.editable ? el('div', { class: 'row' }, (open.length === 1 ? (b) => A.markNext(b, 'Nächster Schritt: prüfen und beauftragen') : (b) => b)(el('button', { class: 'btn primary', onclick: () => acceptDialog(o) }, 'Dieses Angebot verbindlich beauftragen')), el('button', { class: 'link small', onclick: () => A.reportDialog('offer', o.id) }, 'Angebot melden')) : null);
 
     const acceptDialog = (o) => {
       const msg = el('div');
@@ -362,6 +364,7 @@
         el('div', { class: 'row' },
           el('button', { class: 'btn primary', onclick: async () => { try { const res = await A.post(`/api/offers/${o.id}/accept`, { acknowledge_intermediary: c1.checked, accept_terms: c2.checked, address_private: addr.value || undefined, wish_employee_id: (d.querySelector('input[name=wish]:checked') || {}).value || undefined }); d.close(); A.go('#/auftrag/' + res.order_id); } catch (e) { msg.replaceChildren(A.alert('err', e.message)); } } }, 'Zahlungspflichtig beauftragen'),
           el('button', { class: 'btn ghost', onclick: () => d.close() }, 'Abbrechen'))]);
+      A.guide(d, [[r.address_private ? null : addr.closest('label'), 'Anschrift eintragen', () => !!addr.value.trim()], [c1.closest('label'), 'Lesen und bestätigen', () => c1.checked], [c2.closest('label'), 'Lesen und bestätigen', () => c2.checked], [d.querySelector('button.btn.primary'), 'Jetzt beauftragen']]);
     };
 
     return A.page(el('div', { class: 'stack' },

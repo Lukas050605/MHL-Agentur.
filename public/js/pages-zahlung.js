@@ -19,11 +19,13 @@
     } }, `${A.eur(o.gross_cents)} online bezahlen`);
     // Zurück von der Bezahlseite: automatisch wieder freigeben
     window.addEventListener('pageshow', () => { btn.disabled = false; msg.replaceChildren(); }, { once: true });
-    return el('section', { class: 'card ns ns-pay' },
+    const box = el('section', { class: 'card ns ns-pay' },
       el('div', { class: 'ns-head' }, el('span', { class: 'ns-step' }, 'Letzter Schritt'), el('h2', {}, '💳 Online bezahlen'),
         el('p', { class: 'muted' }, 'Du bezahlst sicher über Stripe. Danach ist der Auftrag fertig, du musst nichts weiter bestätigen.')),
       p.test ? testHint() : null,
       el('label', { class: 'check' }, done, el('span', {}, 'Die Arbeit wurde durchgeführt.')), msg, btn);
+    A.guide(box, [[done.closest('label'), 'Zuerst bestätigen', () => done.checked], [btn, 'Jetzt bezahlen']]);
+    return box;
   };
 
   // Rückkehr von Stripe

@@ -63,8 +63,9 @@
         paidState.v = val; pm.replaceChildren();
         e.currentTarget.parentElement.querySelectorAll('.ns-choice').forEach((b) => b.setAttribute('aria-pressed', b === e.currentTarget ? 'true' : 'false'));
         amtField.hidden = !val;
+        e.currentTarget.dispatchEvent(new Event('change', { bubbles: true }));
       } }, el('span', { class: 'ns-ico', 'aria-hidden': 'true' }, ico), el('span', {}, el('b', {}, title), el('span', { class: 'small' }, sub)));
-      const doneBox = () => el('div', { class: 'stack' },
+      const doneBox = (guided) => { const b = el('div', { class: 'stack' },
         el('p', { class: 'ns-q' }, 'Hat der Kunde schon bezahlt?'),
         el('div', { class: 'ns-choices' }, choice(true, '💶', 'Ja, Geld ist da', 'Bar, Karte oder Überweisung erhalten'), choice(false, '⏳', 'Noch nicht', 'Kunde zahlt später, du bestätigst dann')),
         amtField, pm,
@@ -73,13 +74,15 @@
           try { await A.post(`/api/orders/${o.id}/report-done`, { payment_received: paidState.v, amount: amt.value }); A.toast('✅ Fertigstellung gemeldet, der Kunde bestätigt jetzt'); A.render(); }
           catch (e) { pm.replaceChildren(A.alert('err', e.message)); }
         } }, '✅ Fertigstellung melden'));
+        if (guided) A.guide(b, [[b.querySelector('.ns-choices'), 'Zuerst auswählen', () => paidState.v !== null], [b.querySelector('.ns-big'), 'Jetzt fertig melden']]);
+        return b; };
       let card;
       if (o.status === 'vergeben') {
         const later = el('details', { class: 'ns-later' }, el('summary', {}, isMa ? 'Schon fertig? Direkt zur Abnahme melden' : 'Schon fertig? Direkt Fertigstellung melden'), isMa ? reviewBox() : doneBox());
         card = el('section', { class: 'card ns ns-start' },
           el('div', { class: 'ns-head' }, el('span', { class: 'ns-step' }, 'Nächster Schritt'), el('h2', {}, '🔧 Mit der Arbeit beginnen'),
             el('p', { class: 'muted' }, o.scheduled_start ? `Termin: ${A.date(o.scheduled_start)}, ${o.scheduled_start.slice(11, 16)} Uhr. Tipp auf „Arbeit beginnen“, sobald du am Auto bist. Der Kunde bekommt eine Meldung.` : 'Tipp auf „Arbeit beginnen“, sobald du am Auto bist. Der Kunde bekommt eine Meldung.')),
-          el('button', { class: 'btn primary ns-big', onclick: act(`/api/orders/${o.id}/start`, null, '🔧 Los geht’s! Status: in Bearbeitung') }, 'Arbeit beginnen'),
+          A.markNext(el('button', { class: 'btn primary ns-big', onclick: act(`/api/orders/${o.id}/start`, null, '🔧 Los geht’s! Status: in Bearbeitung') }, 'Arbeit beginnen')),
           later);
       } else if (o.status === 'in_bearbeitung' && isMa) {
         card = rv.requested_at
@@ -103,7 +106,7 @@
           el('div', { class: 'ns-head' }, el('span', { class: 'ns-step' }, 'Nächster Schritt'), el('h2', {}, '✅ Auftrag fertig melden'),
             el('p', { class: 'muted' }, 'Wenn alles erledigt ist, meldest du hier die Fertigstellung. Danach bestätigt der Kunde Durchführung und Zahlung.')),
           rv.rework_note ? A.alert('warn', el('b', {}, '🛠️ Zur Nacharbeit zurückgegeben: '), rv.rework_note) : null,
-          doneBox());
+          doneBox(true));
       } else {
         const a2 = amountInput(); const m2 = el('div');
         card = el('section', { class: 'card ns ns-pay' },
@@ -112,6 +115,7 @@
           d.online_pay && d.online_pay.company_ready ? A.alert('info', 'Der Kunde kann jetzt online bezahlen. Dann wird das hier von allein erledigt. Bestätige nur, wenn du das Geld bar oder per Überweisung bekommen hast.') : null,
           A.field('Tatsächlich erhaltener Betrag in €', a2), m2,
           el('button', { class: 'btn primary ns-big', onclick: async () => { try { await A.post(`/api/orders/${o.id}/provider-payment`, { amount: a2.value }); A.toast('Zahlungseingang bestätigt'); A.render(); } catch (e) { m2.replaceChildren(A.alert('err', e.message)); } } }, '💶 Zahlung erhalten'));
+        if (!(d.online_pay && d.online_pay.company_ready)) A.markNext(card.querySelector('.ns-big'), 'Wenn das Geld da ist');
       }
       actions.push(card);
     }

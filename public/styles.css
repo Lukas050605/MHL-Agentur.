@@ -1878,3 +1878,12 @@ html[data-theme=dark] .eyebrow-line, html[data-theme=dark] .au-eyebrow { color: 
 @keyframes merkRein { from { opacity: 0; transform: scale(.85) translateY(6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .merk-glow, .merk-bubble { animation: none; } }
 .nav-more.merk-durch .nav-more-menu { pointer-events: none; }
+
+/* Nächster Schritt: Schild sitzt auf dem Rand, damit beim Weiterspringen nichts verrutscht */
+.next-step { position: relative; border-radius: 12px; outline: 3px solid var(--acc); outline-offset: 5px; animation: merkPuls 1.6s ease-in-out infinite; }
+.next-step::before { content: attr(data-next); position: absolute; z-index: 2; right: 8px; top: -20px; padding: 3px 10px; border-radius: 999px; background: var(--acc); color: #16100A; font-size: 13px; font-weight: 800; line-height: 1.4; white-space: nowrap; pointer-events: none; }
+a.next-step, button.next-step { margin-top: 22px; }
+a.next-step::before, button.next-step::before { left: 0; right: auto; top: -30px; }
+.btn.ns-big.next-step::before { left: 50%; transform: translateX(-50%); }
+@media (prefers-reduced-motion: reduce) { .next-step { animation: none; } }
+.row:has(> .btn.next-step) { align-items: flex-end; row-gap: 28px; }

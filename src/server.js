@@ -876,7 +876,8 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     const c = requireCompany(req);
     const rows = db.prepare('SELECT r.* FROM bookmarks b JOIN requests r ON r.id = b.request_id WHERE b.company_id = ? AND r.hidden = 0 ORDER BY r.id DESC').all(c.id);
     const origin = c.lat != null ? { lat: c.lat, lng: c.lng } : null;
-    return { jobs: rows.map((r) => ({ ...publicRequest(r, origin), direct: r.target_company_id === c.id, bookmarked: true })) };
+    return { jobs: rows.map((r) => ({ ...publicRequest(r, origin), direct: r.target_company_id === c.id, bookmarked: true,
+      can_offer: r.status === 'offen' && !db.prepare("SELECT 1 FROM offers WHERE request_id = ? AND company_id = ? AND status IN ('offen','angenommen')").get(r.id, c.id) })) };
   }));
 
   // ================= Meine Leistungen (Dienstleister gestaltet seinen Bereich selbst) =================

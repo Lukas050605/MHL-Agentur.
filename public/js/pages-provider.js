@@ -12,7 +12,7 @@
       A.me && A.me.role === 'betrieb' ? el('button', { class: 'btn ghost sm', 'aria-pressed': j.bookmarked ? 'true' : 'false', onclick: () => onBookmark(j) }, j.bookmarked ? 'Gemerkt ✓' : 'Merken') : null));
 
   const toggleBookmark = async (j) => {
-    try { await A.api(j.bookmarked ? 'DELETE' : 'POST', `/api/jobs/${j.id}/bookmark`); j.bookmarked = !j.bookmarked; A.render(); if (j.bookmarked) A.showSaved(); else A.toast('Nicht mehr gemerkt'); }
+    try { await A.api(j.bookmarked ? 'DELETE' : 'POST', `/api/jobs/${j.id}/bookmark`); j.bookmarked = !j.bookmarked; A.render(); if (j.bookmarked) { A.lastSaved = j.id; A.showSaved(); } else A.toast('Nicht mehr gemerkt'); }
     catch (e) { A.toast(e.message); }
   };
 
@@ -76,7 +76,7 @@
       const done = () => { busy = false; idx++; render(); };
       history.push({ j, dir });
       A.api('POST', `/api/jobs/${j.id}/${dir === 'right' ? 'bookmark' : 'skip'}`)
-        .then(() => { if (dir === 'right') A.showSaved(); }, (e) => A.toast(e.message));
+        .then(() => { if (dir === 'right') { A.lastSaved = j.id; A.showSaved(); } }, (e) => A.toast(e.message));
       live.textContent = dir === 'right' ? 'Gemerkt' : 'Übersprungen';
       if (!top || reduceMotion()) { done(); return; }
       top.classList.add('fly', dir);
@@ -212,8 +212,12 @@
 
   A.route('/gemerkt', async () => {
     const { jobs } = await A.get('/api/my/bookmarks');
+    const cards = jobs.map((j) => jobCard(j, toggleBookmark));
+    // zuletzt gemerkte zuerst, sonst die oberste, für die noch ein Angebot fehlt
+    const todo = jobs.findIndex((j) => j.can_offer && j.id === A.lastSaved), nr = todo >= 0 ? todo : jobs.findIndex((j) => j.can_offer);
+    if (nr >= 0) A.markNext(cards[nr].querySelector('a.btn.primary'), 'Nächster Schritt: ansehen und Angebot abgeben');
     return A.page(el('div', { class: 'stack' }, el('h1', {}, 'Gemerkte Anfragen'),
-      jobs.length ? jobs.map((j) => jobCard(j, toggleBookmark)) : el('div', { class: 'card empty' }, el('p', { class: 'muted' }, 'Du hast noch keine Anfragen gemerkt.'), el('a', { class: 'btn primary', href: '#/auftraege' }, 'Aufträge finden'))));
+      jobs.length ? cards : el('div', { class: 'card empty' }, el('p', { class: 'muted' }, 'Du hast noch keine Anfragen gemerkt.'), el('a', { class: 'btn primary', href: '#/auftraege' }, 'Aufträge finden'))));
   });
 
   // ---------- Termin-Kalender fürs Angebot: Tag antippen oder den Auftrag auf einen Tag ziehen ----------
@@ -362,6 +366,7 @@
         apptInput.value = text; typing = false;
         const radio = form.querySelector(`input[name=location][value="${location}"]`); if (radio) { radio.checked = true; radio.dispatchEvent(new Event('change', { bubbles: true })); }
         if (minutes && !durInput.value.trim()) durInput.value = minutes % 60 ? `ca. ${Math.floor(minutes / 60)} Std. ${minutes % 60} Min.` : `ca. ${minutes / 60} Stunde${minutes === 60 ? '' : 'n'}`;
+        form.dispatchEvent(new Event('change'));
         A.toast('Termin übernommen');
       },
       onType: () => { typing = true; apptInput.placeholder = 'z. B. KW 49, Di–Do vormittags'; apptInput.focus(); },
@@ -386,6 +391,16 @@
       travel.hidden = f.location !== 'mobil';
     };
     form.addEventListener('change', sync);
+    const f$ = (n) => form.querySelector(`[name="${n}"]`), filled = (n) => () => !!f$(n).value.trim();
+    const startGuide = () => A.guide(form, [
+      [f$('location').closest('fieldset'), 'Ort wählen', () => !!form.querySelector('input[name=location]:checked')],
+      [feas, 'Machbarkeit bestätigen', () => f$('feasibility_confirmed').checked],
+      [f$('scope').closest('label'), 'Was ist enthalten?', filled('scope')],
+      [f$('appointment').closest('label'), 'Termin wählen', filled('appointment')],
+      [f$('duration').closest('label'), 'Dauer eintragen', filled('duration')],
+      [f$('price').closest('label'), 'Festpreis eintragen', filled('price')],
+      [form.querySelector('button[type=submit]'), 'Prüfen und absenden'],
+    ]);
     let t;
     priceInput.addEventListener('input', () => {
       clearTimeout(t);
@@ -413,7 +428,7 @@
       try { await A.post(`/api/requests/${r.id}/offers`, A.formData(form)); A.toast('Angebot gesendet'); A.render(); }
       catch (e) { msg.replaceChildren(A.alert('err', e.message)); }
     });
-    sync();
+    sync(); startGuide();
 
     const offerBox = data.order_id ? A.alert('ok', 'Du wurdest beauftragt. ', el('a', { href: '#/auftrag/' + data.order_id }, 'Zum Auftrag'))
       : openOffer ? el('div', { class: 'stack' }, A.alert('ok', `Dein Angebot liegt dem Kunden vor: Festpreis ${A.eur(openOffer.fixed_cents)}, Gesamtpreis ${A.eur(openOffer.gross_cents)}.`), openOffer.request_changed_after ? A.alert('warn', 'Der Kunde hat die Anfrage nach deinem Angebot geändert. Prüfe, ob dein Angebot noch passt.') : null,
