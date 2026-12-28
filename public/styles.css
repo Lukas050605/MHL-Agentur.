@@ -1866,3 +1866,15 @@ html[data-theme=dark] .eyebrow-line, html[data-theme=dark] .au-eyebrow { color: 
 @media (max-width: 760px) { .pv-card { grid-template-columns: 1fr; padding: 22px; } }
 .ab-next { margin: 28px 0 14px; } .ab-card.is-soon .ab-badge { background: #4A4238; color: #fff; } .ab-card.is-soon .ab-feats { opacity: .75; }
 .pw-mini.is-soon, .pw-card.is-soon { opacity: .7; }
+
+/* Hinweis nach dem Merken: zeigt, wo die Anfrage jetzt liegt */
+.merk-glow { position: relative; outline: 3px solid var(--acc); outline-offset: 2px; border-radius: 10px; animation: merkPuls 1s ease-in-out infinite; }
+.merk-bubble { position: fixed; z-index: 70; max-width: min(300px, calc(100vw - 20px)); padding: 10px 14px; border-radius: 12px; background: var(--acc); color: #16100A; font-weight: 700; font-size: 15px; line-height: 1.35; box-shadow: 0 10px 28px rgba(0,0,0,.35); pointer-events: none; animation: merkRein .35s cubic-bezier(.2,1.3,.4,1) both; }
+.merk-bubble::after { content: ''; position: absolute; width: 12px; height: 12px; background: inherit; transform: rotate(45deg); }
+.merk-bubble.unten::after { top: -6px; left: calc(var(--pfeil, 50%) - 6px); }
+.merk-bubble.oben::after { bottom: -6px; left: calc(var(--pfeil, 50%) - 6px); }
+.merk-bubble.links::after { right: -6px; top: calc(50% - 6px); }
+@keyframes merkPuls { 0%, 100% { box-shadow: 0 0 0 0 rgba(233,120,42,.6); } 50% { box-shadow: 0 0 0 9px rgba(233,120,42,0); } }
+@keyframes merkRein { from { opacity: 0; transform: scale(.85) translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .merk-glow, .merk-bubble { animation: none; } }
+.nav-more.merk-durch .nav-more-menu { pointer-events: none; }

@@ -129,7 +129,7 @@
             : el('div', { class: 'au-rv' }, el('b', {}, 'Deine erste Bewertung zählt.'), el('span', {}, 'Kunden bewerten dich nach abgeschlossenen Aufträgen.')),
           el('p', { class: 'au-rank' }, d.ranking.position ? `Platz ${d.ranking.position} von ${d.ranking.total} (${m.providerTypes[d.ranking.type]})` : 'Noch kein Rang vorhanden'),
           el('a', { class: 'btn au-ghost', href: '#/auftritt?seite=bewertungen' }, 'Bewertungen ansehen'))),
-      el('section', { class: 'more-list' }, el('h2', {}, 'Mehr'), A.moreLinks().map(([h, t]) => el('a', { href: h }, t, el('span', { 'aria-hidden': 'true' }, '→'))), el('button', { class: 'link', type: 'button', onclick: A.logout }, 'Abmelden')),
+      el('section', { class: 'more-list' }, el('h2', {}, 'Mehr'), A.moreLinks().map(([h, t]) => { const a = el('a', { href: h }, t, el('span', { 'aria-hidden': 'true' }, '→')); if (h === '#/gemerkt') A.markSaved(a); return a; }), el('button', { class: 'link', type: 'button', onclick: A.logout }, 'Abmelden')),
       el('details', { class: 'more-box' }, el('summary', {}, 'Kosten, Partnerprogramm und mehr'), el('div', { class: 'stack' },
       el('a', { class: 'au-strip', href: '#/auftritt?seite=abo' },
         el('span', { class: 'au-strip-icons' }, ic('web', 26)),

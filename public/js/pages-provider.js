@@ -12,7 +12,7 @@
       A.me && A.me.role === 'betrieb' ? el('button', { class: 'btn ghost sm', 'aria-pressed': j.bookmarked ? 'true' : 'false', onclick: () => onBookmark(j) }, j.bookmarked ? 'Gemerkt ✓' : 'Merken') : null));
 
   const toggleBookmark = async (j) => {
-    try { await A.api(j.bookmarked ? 'DELETE' : 'POST', `/api/jobs/${j.id}/bookmark`); j.bookmarked = !j.bookmarked; A.toast(j.bookmarked ? 'Gemerkt' : 'Nicht mehr gemerkt'); A.render(); }
+    try { await A.api(j.bookmarked ? 'DELETE' : 'POST', `/api/jobs/${j.id}/bookmark`); j.bookmarked = !j.bookmarked; A.render(); if (j.bookmarked) A.showSaved(); else A.toast('Nicht mehr gemerkt'); }
     catch (e) { A.toast(e.message); }
   };
 
@@ -76,9 +76,8 @@
       const done = () => { busy = false; idx++; render(); };
       history.push({ j, dir });
       A.api('POST', `/api/jobs/${j.id}/${dir === 'right' ? 'bookmark' : 'skip'}`)
-        .catch((e) => A.toast(e.message));
+        .then(() => { if (dir === 'right') A.showSaved(); }, (e) => A.toast(e.message));
       live.textContent = dir === 'right' ? 'Gemerkt' : 'Übersprungen';
-      if (dir === 'right') A.toast('Gemerkt. Unter „Gemerkt“ kannst du ein Angebot abgeben.');
       if (!top || reduceMotion()) { done(); return; }
       top.classList.add('fly', dir);
       top.style.transform = `translate(${dir === 'right' ? 140 : -140}vw, -40px) rotate(${dir === 'right' ? 30 : -30}deg)`;
