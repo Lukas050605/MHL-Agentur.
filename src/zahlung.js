@@ -20,7 +20,11 @@ function mountPayments(app, payments, ctx) {
   const on = () => !!(payments && payments.webhookSecret);
   const ha = (fn) => (req, res, next) => Promise.resolve().then(() => fn(req, res)).then((r) => res.json(r)).catch((e) => {
     if (e instanceof HttpError) return next(e);
-    if (e && e.type && /^Stripe/.test(e.type)) { console.error('Stripe:', e.type, e.code || '', e.message); return next(new HttpError(502, 'Stripe ist gerade nicht erreichbar oder hat die Anfrage abgelehnt. Bitte versuch es gleich noch einmal.')); }
+    if (e && e.type && /^Stripe/.test(e.type)) { console.error('Stripe:', e.type, e.code || '', e.message); 
+      // Im Testmodus den genauen Grund zeigen, damit die Einrichtung klappt. Bei echtem Geld bleibt er im Protokoll.
+      const why = payments.mode === 'test' && e.message ? ` Stripe meldet: ${String(e.message).replace(/\b(sk|rk)_\w+/g, '…').slice(0, 500)}` : ' Bitte versuch es gleich noch einmal.';
+      return next(new HttpError(502, 'Stripe ist gerade nicht erreichbar oder hat die Anfrage abgelehnt.' + why));
+    }
     return next(e);
   });
   const orderById = (id) => db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
@@ -180,16 +184,18 @@ function mountPayments(app, payments, ctx) {
     let account = accountOf(c);
     if (!account) {
       // Eigenes, vollwertiges Stripe-Konto: Der Betrieb ist Verkäufer, trägt die Stripe-Gebühr und haftet selbst für Rückbuchungen
-      const a = await payments.stripe.accounts.create({
-        country: 'DE', email: c.email, business_profile: { name: c.name }, metadata: { mhl_company: String(c.id) },
-        controller: { stripe_dashboard: { type: 'full' }, fees: { payer: 'account' }, losses: { payments: 'stripe' }, requirement_collection: 'stripe' },
+      // Accounts v2: Stripe lässt neue Plattformen Konten nur noch hierüber anlegen
+      const a = await payments.stripe.v2.core.accounts.create({
+        contact_email: c.email, display_name: c.name, dashboard: 'full', identity: { country: 'de' }, metadata: { mhl_company: String(c.id) },
+        configuration: { merchant: { capabilities: { card_payments: { requested: true } } } },
+        defaults: { responsibilities: { fees_collector: 'stripe', losses_collector: 'stripe' } },
       });
       account = a.id;
       db.prepare('UPDATE companies SET stripe_account_id = ?, stripe_mode = ?, stripe_ready = 0 WHERE id = ?').run(account, payments.mode, c.id);
       audit(req.user.id, 'stripe_konto', 'company', c.id, payments.mode);
     }
     const back = payments.baseUrl + '/#/zahlungen';
-    const l = await payments.stripe.accountLinks.create({ account, type: 'account_onboarding', refresh_url: back, return_url: back });
+    const l = await payments.stripe.v2.core.accountLinks.create({ account, use_case: { type: 'account_onboarding', account_onboarding: { refresh_url: back, return_url: back } } });
     return { url: l.url };
   })));
 

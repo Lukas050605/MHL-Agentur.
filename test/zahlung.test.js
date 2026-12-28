@@ -16,8 +16,11 @@ let hooks = [], nr = 0;
 const fake = {
   webhooks: real.webhooks,
   webhookEndpoints: { create: async (p) => { const w = { id: 'we_' + ++nr, secret: 'whsec_' + nr, status: 'enabled', ...p }; hooks.push(w); return w; }, retrieve: async (id) => { const w = hooks.find((x) => x.id === id); if (!w) throw Object.assign(new Error('weg'), { statusCode: 404 }); return w; }, del: async (id) => { hooks = hooks.filter((x) => x.id !== id); } },
-  accounts: { create: async (p) => { const a = { id: 'acct_' + ++nr, charges_enabled: false, details_submitted: false }; accounts[a.id] = a; calls.push(['account', p]); return a; }, retrieve: async (id) => accounts[id] },
-  accountLinks: { create: async (p) => { calls.push(['link', p]); return { url: 'https://connect.stripe.com/setup/x' }; } },
+  accounts: { retrieve: async (id) => accounts[id] },
+  v2: { core: {
+    accounts: { create: async (p) => { const a = { id: 'acct_' + ++nr, charges_enabled: false, details_submitted: false }; accounts[a.id] = a; calls.push(['account', p]); return a; } },
+    accountLinks: { create: async (p) => { calls.push(['link', p]); return { url: 'https://connect.stripe.com/setup/x' }; } },
+  } },
   checkout: { sessions: {
     create: async (p, o) => { const s = { id: 'cs_' + ++nr, status: 'open', payment_status: 'unpaid', currency: 'eur', url: 'https://checkout.stripe.com/c/' + nr, metadata: p.metadata, amount_total: p.line_items[0].price_data.unit_amount, payment_intent: null }; sessions[s.id] = s; calls.push(['session', p, o]); return s; },
     retrieve: async (id, p, o) => { assert.ok(o.stripeAccount); return sessions[id]; }, expire: async (id) => { sessions[id].status = 'expired'; return sessions[id]; } } },
@@ -123,4 +126,13 @@ test('Webhook wird einmal angelegt und bei neuer Adresse ersetzt', async () => {
   const a = p(); await ensureWebhook(a, db); const b = p(); await ensureWebhook(b, db);
   assert.equal(hooks.length, 1); assert.equal(a.webhookSecret, b.webhookSecret); assert.equal(hooks[0].connect, true);
   await ensureWebhook({ ...p(), baseUrl: 'https://b.de' }, db); assert.equal(hooks.length, 1); assert.match(hooks[0].url, /^https:\/\/b\.de/);
+});
+
+test('Lehnt Stripe ab, sieht man im Testmodus den Grund, aber nie den Schlüssel', async () => {
+  const s = await setup({ connect: false, done: false }), create = fake.v2.core.accounts.create;
+  fake.v2.core.accounts.create = async () => { throw new Stripe.errors.StripeInvalidRequestError({ message: 'Bitte Plattformprofil ausfüllen sk_test_geheim123' }); };
+  try {
+    const r = await s.b('POST', '/api/my/zahlungen/verbinden');
+    assert.equal(r.status, 502); assert.match(r.body.error, /Plattformprofil/); assert.doesNotMatch(r.body.error, /geheim123/);
+  } finally { fake.v2.core.accounts.create = create; }
 });

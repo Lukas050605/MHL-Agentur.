@@ -2340,7 +2340,7 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Daten zu groß' });
     const status = err.status || 500;
     if (status >= 500) console.error(err);
-    res.status(status).json({ error: status >= 500 ? 'Interner Fehler. Bitte später erneut versuchen.' : err.message });
+    res.status(status).json({ error: status >= 500 && !(err instanceof HttpError) ? 'Interner Fehler. Bitte später erneut versuchen.' : err.message });
   });
 
   app.locals.db = db;
