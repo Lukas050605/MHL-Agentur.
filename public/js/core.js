@@ -77,7 +77,7 @@ window.App = (() => {
   };
   A.alert = (kind, ...kids) => el('div', { class: 'alert ' + kind, role: kind === 'err' ? 'alert' : 'status' }, ...kids);
   A.loading = () => el('div', { class: 'loading' }, A.fuchsKopf(), 'Wird geladen …');
-  A.loadingSuche = () => el('div', { class: 'loading fx-suchlauf' }, A.fuchsBueste('sucht'), 'Der Fuchs sucht Profis in deiner Nähe …');
+  A.loadingSuche = () => el('div', { class: 'loading fx-suchlauf' }, A.fuchsBueste('sucht'), 'Der Fuchs vergleicht Preise in deiner Nähe …');
   A.errorBox = (e, retry) => el('div', { class: 'stack' }, A.alert('err', e.message || String(e)), retry ? el('div', {}, el('button', { class: 'btn ghost', onclick: retry }, 'Erneut versuchen')) : null);
 
   A.statusChip = (s) => {
@@ -206,7 +206,7 @@ window.App = (() => {
     const iconLink = (href, text, ic) => { const a = link(href, text); const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('width', '18'); s.setAttribute('height', '18'); s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', '2'); s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = NAV_ICONS[ic]; a.prepend(s); a.classList.add('has-icon'); return a; }; // eigene Konstanten
     const items = [];
     const role = A.me && A.me.role;
-    if (!role) items.push(link('#/start', 'Profi finden'), link('#/konto?tab=registrieren&rolle=betrieb', 'Für Aufbereiter'), link('#/b2b', 'Für Firmen'), link('#/tutorial', 'Tutorial'), link('#/konto?tab=anmelden', 'Anmelden'));
+    if (!role) items.push(link('#/start', 'Preisvergleich'), link('#/konto?tab=registrieren&rolle=betrieb', 'Für Aufbereiter'), link('#/b2b', 'Für Firmen'), link('#/tutorial', 'Tutorial'), link('#/konto?tab=anmelden', 'Anmelden'));
     if (A.me && !A.me.role_chosen) items.length = 0;
     // Wenige feste Punkte: am Computer oben, am Handy als Leiste unten
     let tabs = [];

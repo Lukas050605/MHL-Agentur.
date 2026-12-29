@@ -749,6 +749,18 @@ function createApp({ dataDir, secureCookies = false, authLimit = 10, mailer = nu
     };
   }));
 
+  // Ortsname → Postleitzahl für den Preisvergleich. Gleichnamige Orte kommen getrennt zurück, große Städte einmal.
+  app.get('/api/orte', h((req) => {
+    const name = str(String((req.query || {}).name || ''), 'Ort', { min: 2, max: 80 }).toLocaleLowerCase('de');
+    const seen = new Map();
+    for (const r of db.prepare('SELECT plz, city FROM postcodes ORDER BY plz').all()) {
+      const c = r.city.toLocaleLowerCase('de');
+      if (c !== name && !(c.startsWith(name) && /[^\p{L}]/u.test(c[name.length]))) continue;
+      const k = c + r.plz.slice(0, 2); if (!seen.has(k)) seen.set(k, { plz: r.plz, city: r.city });
+    }
+    return { orte: [...seen.values()].sort((a, b) => (b.city.toLocaleLowerCase('de') === name) - (a.city.toLocaleLowerCase('de') === name)).slice(0, 8) };
+  }));
+
   // Ort zur Postleitzahl, damit ihn niemand eintippen muss
   app.get('/api/plz/:plz', h((req) => ({ city: geo(plzOf(req.params.plz))?.city || null })));
 

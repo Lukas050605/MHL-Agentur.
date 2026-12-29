@@ -511,7 +511,7 @@
             el('button', { type: 'button', class: 'btn ghost sm', 'aria-label': 'Entfernen', title: 'Entfernen', onclick: () => remove(i) }, '✕'))),
         el('div', { class: 'form-grid svc-fields' },
           A.field('Kurzbeschreibung (optional)', desc, 'Max. 200 Zeichen. Erscheint auf deinem Profil.'),
-          A.field('„ab“-Preis in € (optional)', price, 'Dein Preis als Orientierung.' + (A.meta.commissionEnabled ? ' Kunden sehen ihn inklusive Vermittlung.' : ''))));
+          A.field('„ab“-Preis in € (optional)', price, 'Erscheint im Preisvergleich.' + (A.meta.commissionEnabled ? ' Kunden sehen ihn inklusive Vermittlung.' : ''))));
     };
 
     const countH = el('h2', {});
@@ -600,7 +600,8 @@
     return A.page(el('div', { class: 'stack narrow' },
       el('div', { class: 'row between' }, el('h1', {}, 'Meine Leistungen'), A.company ? el('a', { href: '#/firma/' + A.company.id }, 'So sehen Kunden das') : null),
       el('p', { class: 'muted' }, 'Gestalte deinen Bereich selbst: Wähle aus, was du anbietest, lege eigene Kategorien an, ergänze Beschreibung und „ab“-Preis und bestimme die Reihenfolge auf deinem Profil. Die Leistungen bestimmen auch, welche Anfragen zu dir passen.'),
-      el('div', { class: 'row between' }, countH, el('button', { type: 'button', class: 'btn primary', onclick: createDialog }, '+ Eigene Leistung erstellen')), listBox, sticky, addBox));
+      el('div', { class: 'row between' }, countH, el('button', { type: 'button', class: 'btn primary', onclick: createDialog }, '+ Eigene Leistung erstellen')),
+      items.some((x) => !x.price) ? A.alert('info', 'Kunden vergleichen Preise in ihrer Nähe. Leistungen ohne „ab“-Preis stehen dort hinten als „Preis auf Anfrage“.') : null, listBox, sticky, addBox));
   });
 
   // ---------- Unternehmensprofil ----------

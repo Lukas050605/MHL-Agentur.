@@ -1871,3 +1871,14 @@ html[data-theme=dark] .chip.green { background: rgba(233,120,42,.26); color: #FF
 .of-price { font-size: 26px; font-weight: 800; line-height: 1.15; color: var(--ink); text-align: right; }
 .of-price small { display: block; font-size: 13px; font-weight: 600; color: var(--ink-2); }
 .startphase { background: #E9782A; color: #1A120B; text-align: center; padding: 10px 16px; font-size: 15px; }
+
+/* ---------- Preisvergleich ---------- */
+.vg-filter { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; align-items: end; } .vg-filter select { width: 100%; min-width: 0; }
+.vg-row { flex-direction: row; gap: 24px; justify-content: space-between; } .vg-row .pc-pic { width: 64px; height: 64px; }
+.vg-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; } .vg-desc { margin: 0; }
+.vg-side { flex: 0 0 220px; display: flex; flex-direction: column; gap: 8px; justify-content: center; padding-left: 24px; border-left: 1px solid var(--line); text-align: right; }
+.vg-knopf { display: grid; gap: 8px; } .vg-info summary::after { content: ' ▾'; } .vg-info[open] summary::after { content: ' ▴'; }
+.vg-preis { display: flex; flex-direction: column; gap: 2px; margin-bottom: 4px; }
+.vg-preis b { font-size: 30px; line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; } .vg-preis b small { font-size: 16px; font-weight: 600; letter-spacing: 0; } .vg-preis b.ohne { font-size: 19px; }
+@media (max-width: 760px) { .vg-filter { grid-template-columns: 1fr 1fr; } .vg-filter > :first-child { grid-column: 1 / -1; } .vg-filter > :nth-child(4) { grid-column: 1 / -1; } }
+@media (max-width: 620px) { .vg-row { flex-direction: column; gap: 14px; } .vg-side { flex: none; padding: 14px 0 0; border-left: 0; border-top: 1px solid var(--line); text-align: left; } .vg-knopf { grid-template-columns: 1.5fr 1fr; } }

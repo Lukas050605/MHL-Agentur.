@@ -1099,3 +1099,17 @@ test('Anschrift: beim Anfragen freiwillig, spätestens bei der Beauftragung Pfli
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.ok(JSON.stringify((await b.get('/api/orders/' + r.body.order_id)).body).includes('Spätweg 4'));
 });
+
+test('Preisvergleich: Ortsname wird zur Postleitzahl, „ab“-Preise kommen in der Umkreissuche mit', async () => {
+  db.prepare("INSERT OR REPLACE INTO postcodes VALUES ('63694','Limeshain',50.2700,8.9800),('61130','Nidderau',50.2380,8.8667),('61169','Friedberg (Hessen)',50.33,8.75),('86316','Friedberg',48.35,10.98),('60311','Frankfurt am Main',50.1109,8.6821),('60313','Frankfurt am Main',50.115,8.683)").run();
+  const orte = async (n) => (await client().get('/api/orte?name=' + encodeURIComponent(n))).body.orte.map((o) => o.plz);
+  assert.deepEqual(await orte('limeshain'), ['63694']);
+  assert.deepEqual((await orte('Friedberg')).sort(), ['61169', '86316']); // gleichnamige Orte zur Auswahl
+  assert.deepEqual(await orte('Frankfurt'), ['60311']); // große Stadt nur einmal
+  assert.deepEqual(await orte('Gibtsnicht'), []);
+  assert.equal((await client().get('/api/orte?name=x')).status, 400);
+  const p = await provider('regel', { name: 'Preis Profi', plz: '61130', city: 'Nidderau', services: ['innen'], mobile: true, mobile_radius_km: 30, workshop: false });
+  assert.equal((await p.put('/api/my/services', { items: [{ key: 'innen', desc: '', price: '89,50' }] })).status, 200);
+  const c = (await client().get('/api/umkreis?plz=63694&bereich=mobil&radius=100')).body.companies.find((x) => x.name === 'Preis Profi');
+  assert.equal(c.service_details.innen.price_cents, 8950);
+});

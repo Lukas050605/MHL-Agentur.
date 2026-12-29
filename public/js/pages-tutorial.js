@@ -17,11 +17,11 @@
   // Schritte für die Mitmach-Tour, die Felder erklärt tour.js
   A.GUIDES = {
     // ---------- Kunden ----------
-    suchen: { rolle: 'kunde', icon: '🔍', titel: 'Profi finden', kurz: 'In drei Klicks zu Betrieben in deiner Nähe', steps: [
+    suchen: { rolle: 'kunde', icon: '🔍', titel: 'Preise vergleichen', kurz: 'In drei Klicks zu den Preisen in deiner Nähe', steps: [
       { t: 'Was braucht dein Auto?', x: 'Sauber machen, Politur oder ein Kratzer. Genauer wird’s erst später.', wo: '#/start', ziel: ['.needs'], tun: 'Tipp das passende Bild an.', klick: true },
-      { t: 'Deine Postleitzahl', x: 'Ich suche erst im Umkreis von 25 km. Ist da niemand, gehe ich von allein auf 50 und dann auf 100 km.', wo: '#/start', ziel: ['.find input[name=plz]'], tun: 'Gib deine 5 Ziffern ein.', feld: true, schon: () => val('plz') },
-      { t: 'Profis anzeigen', x: 'Jetzt suche ich für dich. Ein Konto brauchst du dafür nicht.', wo: '#/start', ziel: ['.find button::Profis zeigen'], tun: 'Tipp auf „Profis zeigen“.', klick: true },
-      { t: 'Betriebe vergleichen', x: 'Du siehst Entfernung, Sterne und Leistungen. „Ansehen“ zeigt Bilder und Bewertungen.', wo: '#/start', ziel: ['#treffer .pcard', '#treffer'], vorher: ['.find button::Profis zeigen'], vorherText: 'Gib deine Postleitzahl ein und tipp auf „Profis zeigen“.' },
+      { t: 'Deine Adresse', x: 'Die Postleitzahl reicht. Ich suche erst im Umkreis von 25 km. Ist da niemand, gehe ich von allein auf 50 und dann auf 100 km.', wo: '#/start', ziel: ['.find input[name=plz]'], tun: 'Gib deine Adresse oder Postleitzahl ein.', feld: true, schon: () => val('plz') },
+      { t: 'Preise anzeigen', x: 'Jetzt vergleiche ich für dich. Ein Konto brauchst du dafür nicht.', wo: '#/start', ziel: ['.find button::Preise vergleichen'], tun: 'Tipp auf „Preise vergleichen“.', klick: true },
+      { t: 'Betriebe vergleichen', x: 'Oben wählst du Leistung, Umkreis und Sortierung. Bei jedem Betrieb siehst du Preis, Entfernung und Sterne. „Ansehen“ zeigt Bilder und Bewertungen.', wo: '#/start', ziel: ['#treffer .pcard', '#treffer'], vorher: ['.find button::Preise vergleichen'], vorherText: 'Gib deine Adresse ein und tipp auf „Preise vergleichen“.' },
     ] },
     anfrage: { rolle: 'kunde', icon: '📝', titel: 'Anfrage stellen', kurz: 'Einmal ausfüllen, Angebote bekommen', steps: [
       { t: 'Was soll gemacht werden?', x: 'Du kannst mehrere Leistungen auswählen. Die Anfrage kostet nichts.', wo: '#/anfrage/neu', ziel: ['input[name=services]'], tun: 'Tipp alles an, was du brauchst.', feld: true },
@@ -63,7 +63,7 @@
       { t: 'Profilbild oder Logo', x: 'Mit Bild wirkst du gleich greifbarer. Kunden sehen es schon in der Suche.', wo: '#/auftritt', ziel: ['#profilbild'], tun: 'Tipp auf den Kreis und wähl ein Bild.', ok: /^POST \/api\/my\/company\/files$/, schon: () => !!document.querySelector('#app .pp-round img') },
       { t: 'Arbeitsbilder hochladen', x: 'Zwei, drei gute Bilder reichen für den Anfang. Bitte ohne Kennzeichen.', wo: '#/auftritt?seite=portfolio', ziel: ['#up_bild'], tun: 'Wähl ein Bild und tipp auf „Hochladen“.', ok: /^POST \/api\/my\/company\/files$/ },
       { t: 'Vorher und nachher', x: 'Das überzeugt am meisten: links das Auto vorher, rechts dein Ergebnis.', wo: '#/auftritt?seite=portfolio', ziel: ['#up_vorher'], tun: 'Wähl beide Bilder und tipp auf „Vergleich hochladen“.', ok: /^POST \/api\/my\/company\/files$/ },
-      { t: 'Leistungen und Preise', x: 'Ein „ab“-Preis und ein kurzer Satz helfen dem Kunden bei der Auswahl.', wo: '#/leistungen', ziel: ['input[name^=price_]', '.svc-item'], tun: 'Trag deinen ersten „ab“-Preis ein.', feld: true, schon: () => val('price_0') },
+      { t: 'Leistungen und Preise', x: 'Mit deinem „ab“-Preis tauchst du im Preisvergleich vorne auf. Ohne Preis stehst du hinten.', wo: '#/leistungen', ziel: ['input[name^=price_]', '.svc-item'], tun: 'Trag deinen ersten „ab“-Preis ein.', feld: true, schon: () => val('price_0') },
       { t: 'Leistungen speichern', x: 'Auch hier gilt: erst speichern, dann ist es online.', wo: '#/leistungen', ziel: ['button::Leistungen speichern'], tun: 'Tipp auf „Leistungen speichern“.', ok: /^PUT \/api\/my\/services$/ },
       { t: 'Stripe-Konto verbinden', x: 'Kunden zahlen online direkt an dich. Ohne Konto kannst du keine Angebote abgeben. Halte Ausweis, IBAN und Firmendaten bereit. Danach prüft MHL deinen Betrieb und schaltet dich frei.', wo: '#/zahlungen', ziel: ['button::Mit Stripe verbinden', 'button::Bei Stripe weitermachen', 'button::Angaben ergänzen', '.card'], tun: 'Tipp auf den Knopf. Du kommst zu Stripe und danach wieder hierher zurück, ich warte.', schon: () => !!(A.company && !A.company.pay_missing && A.meta.securePay) },
       { t: 'Was kostet dich MHL?', x: 'Nichts. Du nennst deinen Festpreis und behältst ihn ganz. Die Vermittlung kommt für den Kunden oben drauf.', wo: '#/abos', ziel: ['.pv-card'] },

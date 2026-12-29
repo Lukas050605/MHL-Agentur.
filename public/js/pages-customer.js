@@ -32,6 +32,9 @@
     const defaultLoc = (area) => { const w = { mobil: 'mobil', halle: 'betrieb', lack: 'beides' }[area]; return locations[w] ? w : Object.keys(locations)[0]; };
     const d = existing || loadDraft() || {};
     if (!existing && areaFromQ && (!d.area || (areaFromQ === 'lack') !== (d.area === 'lack'))) { d.area = areaFromQ; d.location_pref = ''; d.services = []; }
+    // Aus dem Preisvergleich: gewählte Leistung und Ort übernehmen
+    const wunsch = !existing && m.services[q.get('leistung')] ? q.get('leistung') : '';
+    if (wunsch) { d.services = [wunsch]; d.area = A.serviceArea(wunsch) === 'lack' ? 'lack' : 'mobil'; d.location_pref = m.locations[q.get('ort')] ? q.get('ort') : ''; }
     if (!existing && was === 'glanz' && !(d.services || []).length) d.services = ['politur'];
     if (!existing && /^\d{5}$/.test(q.get('plz') || '')) d.plz = q.get('plz');
     if (d.area && !areas[d.area]) d.area = '';
@@ -229,47 +232,27 @@
     };
     const was = NEEDS[q.get('was')] ? q.get('was') : 'pflege';
     const plz = /^\d{5}$/.test(q.get('plz') || '') ? q.get('plz') : '';
-    const msg = el('div');
+    const msg = el('div', { 'aria-live': 'polite' });
+    const go = (w, p) => A.go('#/start?' + new URLSearchParams({ was: w, plz: p }));
     const form = el('form', { class: 'find stack', novalidate: true },
       el('fieldset', { class: 'needs' }, el('legend', { class: 'sr' }, 'Was braucht dein Auto?'),
         Object.entries(NEEDS).map(([k, [t, img]]) => el('label', { class: 'need' }, el('input', { type: 'radio', name: 'was', value: k, checked: k === was }), el('span', {}, el('img', { src: img, alt: '', width: 684, height: 248 }), el('b', {}, t))))),
-      el('div', { class: 'find-row' }, A.field('Deine Postleitzahl', A.input('plz', plz, { inputmode: 'numeric', maxlength: 5, autocomplete: 'postal-code', placeholder: 'z. B. 61169' })),
-        el('button', { class: 'btn primary', type: 'submit' }, 'Profis zeigen')), msg);
-    form.addEventListener('submit', (ev) => {
+      el('div', { class: 'find-row' }, A.field('Deine Adresse oder Postleitzahl', A.input('plz', plz, { maxlength: 160, autocomplete: 'postal-code', placeholder: 'z. B. 63694 Limeshain' })),
+        el('button', { class: 'btn primary', type: 'submit' }, 'Preise vergleichen')), msg);
+    form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
       const f = A.formData(form);
-      if (!/^\d{5}$/.test(f.plz)) { msg.replaceChildren(A.alert('err', 'Bitte gib deine Postleitzahl mit 5 Ziffern ein.')); return; }
-      A.go('#/start?' + new URLSearchParams({ was: f.was, plz: f.plz }));
+      try {
+        const r = await A.adresseZuPlz(f.plz);
+        if (r.plz) go(f.was, r.plz);
+        else if (r.orte) msg.replaceChildren(el('div', { class: 'card stack' }, el('b', {}, 'Welchen Ort meinst du?'), el('div', { class: 'radius-quick' }, r.orte.map((o) => el('button', { type: 'button', class: 'rq', onclick: () => go(A.formData(form).was, o.plz) }, `${o.plz} ${o.city}`)))));
+        else msg.replaceChildren(A.alert('err', r.fehler));
+      } catch (e) { msg.replaceChildren(A.alert('err', e.message)); }
     });
 
-    let results = null;
-    if (plz) {
-      // Umkreis wächst von allein, bis jemand gefunden ist. Mobil und Halle kommen in eine Liste.
-      let companies = [], notices = [], city = null, km = 0;
-      for (km of [25, 50, 100]) {
-        const parts = await Promise.all((was === 'lack' ? ['lack'] : ['mobil', 'halle']).map((bereich) => A.get('/api/umkreis?' + new URLSearchParams({ plz, bereich, radius: km }))));
-        const seen = new Map();
-        for (const c of parts.flatMap((p) => p.companies)) if (was !== 'glanz' || c.services.some((s) => ['politur', 'versiegelung', 'komplett'].includes(s))) seen.set(c.id, c);
-        companies = [...seen.values()].sort((a, b) => (a.distance_km ?? 1e9) - (b.distance_km ?? 1e9));
-        notices = parts[0].notices; city = parts[0].origin.city;
-        if (companies.length || notices.length) break;
-      }
-      const newReq = '#/anfrage/neu?' + new URLSearchParams({ was, plz });
-      const n = companies.length;
-      results = el('section', { class: 'stack', id: 'treffer' },
-        n ? A.fuchsSagt('sucht', n === 1 ? 'Gefunden! Dieser Profi passt zu deiner Suche.' : `Gefunden! ${n} Profis passen zu deiner Suche.`) : null,
-        el('h2', {}, n ? `${n === 1 ? '1 Profi' : n + ' Profis'} in deiner Nähe` : 'Hier ist noch kein Profi dabei'),
-        el('p', { class: 'small muted' }, notices.length ? 'PLZ-Region ' + plz.slice(0, 2) : `Bis ${km} km um ${plz}${city ? ' ' + city : ''}`),
-        ...notices.map((x) => A.alert('info', x)),
-        n > 1 ? el('div', { class: 'card stack all-cta' }, el('b', {}, 'Am einfachsten: einmal anfragen, Angebote vergleichen.'), el('a', { class: 'btn primary', href: newReq }, 'Angebote von allen holen')) : null,
-        n ? companies.map((c, i) => A.profileCard(c, { distance_km: c.distance_km, best: i === 0 && n > 1 && c.distance_km != null ? 'Am nächsten dran' : false, actions: [
-          el('a', { class: 'btn primary sm', href: newReq + '&betrieb=' + c.id }, 'Anfragen'),
-          el('a', { class: 'btn ghost sm', href: '#/firma/' + c.id }, 'Ansehen')] }))
-          : el('div', { class: 'card stack' }, el('p', {}, 'Stell deine Anfrage trotzdem ein. Sobald ein passender Betrieb dazukommt, kann er dir ein Angebot machen.'), el('div', {}, el('a', { class: 'btn primary', href: newReq }, 'Anfrage einstellen'))),
-        el('p', { class: 'small muted' }, 'Anfragen kostet nichts. Deine Kontaktdaten bekommt nur der Betrieb, den du beauftragst.'));
-      if (!A.reduceScroll) setTimeout(() => document.getElementById('treffer')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 350);
-    }
-    return A.page(el('div', { class: 'narrow stack' }, el('p', { class: 'eyebrow-line' }, 'Profis in deiner Nähe'), el('h1', { class: 'h-center' }, 'Was braucht ', el('em', {}, 'dein Auto?')), form, results), results ? null : A.whyBlock());
+    const results = plz ? await A.vergleich({ was, plz, q }) : null;
+    if (results && !A.reduceScroll) setTimeout(() => document.getElementById('treffer')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 350);
+    return A.page(el('div', { class: 'narrow stack' }, el('p', { class: 'eyebrow-line' }, 'Preisvergleich in deiner Nähe'), el('h1', { class: 'h-center' }, 'Was braucht ', el('em', {}, 'dein Auto?')), form, results), results ? null : A.whyBlock());
   });
 
   A.route('/anfrage/neu', (_, q) => wizard(null, q));
