@@ -105,3 +105,13 @@ button.tut-tile { font: inherit; text-align: left; cursor: pointer; width: 100%;
 }
 @media (prefers-reduced-motion: no-preference) { .tour-ring { transition: left .25s ease, top .12s linear, width .25s ease, height .25s ease; animation: tourPuls 1.5s ease-in-out infinite; } .tour-blase { animation: fxBlase .3s cubic-bezier(.2,.9,.3,1.1) both; } }
 @keyframes tourPuls { 50% { box-shadow: 0 0 0 8px rgba(233,120,42,.12), 0 0 34px 10px rgba(233,120,42,.35); } }
+
+/* Kopfzeile: Zusatz neben dem breiteren Logo nur zeigen, wenn sicher Platz ist */
+@media (max-width: 1240px) { .brand .brand-tag { display: none; } }
+@media (min-width: 761px) and (max-width: 1180px) {
+  .brand-logo { width: 142px; }
+  .top .wrap { gap: 8px; } .top .nav { gap: 0; }
+  .top .nav a, .top .nav button.link, .top .nav-more summary { padding-left: 9px; padding-right: 9px; font-size: 15px; }
+  .top .nav a svg { display: none; }
+  .top .user-chip > :not(.uc-avatar) { display: none; } .top .user-chip { padding: 4px; }
+}

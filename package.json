@@ -21,8 +21,8 @@
     "build:demo": "node demo/build.mjs"
   },
   "dependencies": {
-    "express": "4.21.2",
-    "multer": "2.0.2",
+    "express": "^4.22.3",
+    "multer": "^2.5.0",
     "nodemailer": "^11.4.0",
     "stripe": "^23.4.0"
   },
