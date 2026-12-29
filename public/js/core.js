@@ -206,11 +206,13 @@ window.App = (() => {
     const iconLink = (href, text, ic) => { const a = link(href, text); const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('width', '18'); s.setAttribute('height', '18'); s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', '2'); s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = NAV_ICONS[ic]; a.prepend(s); a.classList.add('has-icon'); return a; }; // eigene Konstanten
     const items = [];
     const role = A.me && A.me.role;
-    if (!role) items.push(link('#/start', 'Preisvergleich'), link('#/konto?tab=registrieren&rolle=betrieb', 'Für Aufbereiter'), link('#/b2b', 'Für Firmen'), link('#/tutorial', 'Tutorial'), link('#/konto?tab=anmelden', 'Anmelden'));
+    // Der Preisvergleich ist für Kunden: Auf den Seiten für Dienstleister und Partner steht er nicht im Menü
+    const fuerProfis = /^\/(auftraege|job|abos|partner)(\/|$)/.test(path) || (path === '/konto' && /[?&]rolle=(betrieb|partner)/.test(location.hash));
+    if (!role) items.push(fuerProfis ? null : link('#/start', 'Preisvergleich'), link('#/konto?tab=registrieren&rolle=betrieb', 'Für Aufbereiter'), link('#/b2b', 'Für Firmen'), link('#/tutorial', 'Tutorial'), link('#/konto?tab=anmelden', 'Anmelden'));
     if (A.me && !A.me.role_chosen) items.length = 0;
     // Wenige feste Punkte: am Computer oben, am Handy als Leiste unten
     let tabs = [];
-    if (role === 'kunde' && A.me.role_chosen) tabs = [['#/start', 'Suchen', 'search'], ['#/meine-anfragen', 'Anfragen', 'doc'], ['#/tutorial', 'Tutorial', 'help'], ['#/mein-profil', 'Profil', 'user']];
+    if (role === 'kunde' && A.me.role_chosen) tabs = [['#/start', 'Vergleichen', 'search'], ['#/meine-anfragen', 'Anfragen', 'doc'], ['#/tutorial', 'Tutorial', 'help'], ['#/mein-profil', 'Profil', 'user']];
     const teamRole = (A.me && A.me.team_role) || 'inhaber';
     if (role === 'betrieb' && A.me.role_chosen && teamRole === 'mitarbeiter') {
       items.push(iconLink('#/meine-auftraege', 'Meine Autos', 'doc'), iconLink('#/kalender', 'Kalender', 'home'), link('#/tutorial', 'Tutorial'), link('#/konto-sicherheit', 'Passwort & Konto'),
@@ -227,7 +229,7 @@ window.App = (() => {
     if (role === 'partner') items.push(link('#/partnerbereich', 'Partnerbereich'), link('#/valu', 'Valu-Abo'), link('#/partner', 'So funktioniert’s'), link('#/tutorial', 'Tutorial'), link('#/konto-sicherheit', 'Passwort & Konto'));
     if (role === 'admin') items.push(link('#/verwaltung', 'Verwaltung'), link('#/auftraege', 'Auftragsübersicht'), link('#/tutorial', 'Tutorial'), link('#/konto-sicherheit', 'Passwort & Konto'));
     if (role && role !== 'betrieb') items.push(el('button', { class: 'link', onclick: async () => { await A.post('/api/auth/logout'); await A.loadMe(); A.go('#/'); } }, 'Abmelden'));
-    nav.replaceChildren(...items);
+    nav.replaceChildren(...items.filter(Boolean));
     document.body.classList.toggle('logged-in', !!role);
     // immer nur ein Aufklapp-Menü offen
     const drops = nav.querySelectorAll('details.nav-more');

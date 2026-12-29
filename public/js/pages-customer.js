@@ -7,8 +7,8 @@
   const clearDraft = () => { try { sessionStorage.removeItem(DRAFT_KEY); } catch { /* egal */ } };
 
   // ---------- Anfrage-Assistent (neu & bearbeiten) ----------
-  // Ablauf: 1 Was und wo → 2 Auto und Foto → 3 Kontakt (nur ohne Konto). Die Anschrift wird erst bei der Beauftragung gefragt.
-  // Ohne Anmeldung ausfüllbar: Das Konto entsteht erst im letzten Schritt beim Absenden.
+  // Ablauf: 1 Was und wo → 2 Auto und Foto. Die Anschrift wird erst bei der Beauftragung gefragt.
+  // Nur mit Konto: Gäste können Preise vergleichen und kommen beim Anfragen zuerst zur Anmeldung (Route /anfrage/neu).
   const loadTarget = async (existing, q) => {
     const id = existing ? existing.target && existing.target.id : /^\d+$/.test(q.get('betrieb') || '') && q.get('betrieb');
     if (!id) return null;
@@ -19,10 +19,9 @@
     const m = A.meta;
     const was = q.get('was');
     const areaFromQ = was === 'lack' ? 'lack' : was ? 'mobil' : { mobil: 'mobil', halle: 'halle', lack: 'lack' }[q.get('bereich')] || '';
-    const [{ profile, vehicles }, target] = await Promise.all([
-      A.me ? A.get('/api/my/profile') : { profile: { name: '', phone: '', email: '' }, vehicles: [] },
+    const [{ vehicles }, target] = await Promise.all([
+      A.get('/api/my/profile'),
       loadTarget(existing, q)]);
-    const guest = !A.me;
     // Gezielte Anfrage: nur Bereiche, Orte und Leistungen anbieten, die der Betrieb auch macht
     const only = target && !(existing && existing.target.open) ? target : null;
     const pick = (map, ok) => Object.fromEntries(Object.entries(map).filter(([k]) => ok(k)));
@@ -43,7 +42,7 @@
     if (!d.location_pref) d.location_pref = defaultLoc(d.area);
     const budgetEuro = d.budget_cents != null ? String(d.budget_cents / 100).replace('.', ',') : (d.budget || '');
     let step = 1;
-    const STEPS = ['Was und wo', 'Dein Auto', ...(guest ? ['Kontakt'] : [])], LAST = STEPS.length;
+    const STEPS = ['Was und wo', 'Dein Auto'], LAST = STEPS.length;
 
     const form = el('form', { class: 'stack', id: 'wizardForm', novalidate: true });
     const sec = (n, ...kids) => el('section', { class: 'card pad-lg stack', 'data-step': n }, ...kids);
@@ -97,20 +96,6 @@
         ...(existing ? [el('p', { class: 'small muted' }, 'Bereits hochgeladene Fotos verwaltest du in der Anfrage-Ansicht.')] : []));
     };
 
-    // Gast: Konto im letzten Schritt anlegen oder anmelden
-    const newBox = el('div', { class: 'stack' },
-      el('div', { class: 'form-grid' },
-        A.field('Name', A.input('acc_name', '', { autocomplete: 'name' })),
-        A.field('Telefon', A.input('acc_phone', '', { type: 'tel', autocomplete: 'tel' }), 'Bekommt nur der Betrieb, den du beauftragst.')),
-      el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'acc_terms' }), el('span', {}, 'Ich habe die ', el('a', { href: '#/rechtliches/vermittlungsbedingungen', target: '_blank' }, 'Vermittlungsbedingungen'), ' und die ', el('a', { href: '#/rechtliches/datenschutz', target: '_blank' }, 'Datenschutzinformationen'), ' gelesen.')));
-    const modes = A.radios('acc_mode', { neu: 'Neu hier', login: 'Ich hab schon ein Konto' }, 'neu', 'Bist du schon dabei?'); modes.classList.add('compact');
-    const accountBox = guest ? el('div', { class: 'stack' },
-      modes,
-      el('div', { class: 'form-grid' },
-        A.field('E-Mail', A.input('acc_email', '', { type: 'email', autocomplete: 'email' })),
-        A.field('Passwort', A.input('acc_password', '', { type: 'password', autocomplete: 'current-password' }), 'Neues Konto: mindestens 10 Zeichen')),
-      newBox) : null;
-
     const kinds = { ...(!only || care ? { pflege: 'Reinigung & Pflege' } : {}), ...(areas.lack ? { lack: 'Kratzer & Lackschaden' } : {}) };
     const kindBox = A.radios('kind', kinds, d.area === 'lack' ? 'lack' : 'pflege', 'Worum geht’s?'); kindBox.classList.add('compact'); kindBox.hidden = Object.keys(kinds).length < 2;
     const LOC = { mobil: 'Zu mir kommen', betrieb: 'Ich bringe es hin', beides: 'Beides okay' };
@@ -128,14 +113,13 @@
         el('div', { class: 'form-grid' }, A.field('Postleitzahl', plzIn), A.field('Ort', cityIn))),
       sec(2, vehChoice, newVeh, paintBox, photosBox,
         A.field('Noch was wichtig? (freiwillig)', el('textarea', { name: 'description', id: 'f_description', maxlength: 3000, placeholder: 'z. B. Hundehaare im Kofferraum' }, d.description || ''), 'Bitte keine Namen, Nummern oder Adressen.'),
-        A.field('Wann?', A.select('timeframe', m.timeframes, d.timeframe || 'flexibel')), more),
-      ...(guest ? [sec(3, el('h2', {}, 'Wohin mit den Angeboten?'), el('p', { class: 'small muted' }, 'Deine Kontaktdaten bekommt nur der Betrieb, den du beauftragst.'), accountBox)] : []));
+        A.field('Wann?', A.select('timeframe', m.timeframes, d.timeframe || 'flexibel')), more));
 
     const msg = el('div');
     const progress = el('div', { class: 'progress p' + LAST, role: 'progressbar', 'aria-valuemin': 1, 'aria-valuemax': LAST });
     const stepLabel = el('p', { class: 'small muted' });
     // Der Fuchs begleitet durch die Schritte
-    const FUCHS = { 1: ['zeigt', 'Tipp an, was dein Auto braucht, und sag mir, wo es steht.'], 2: ['prueft', 'Je genauer du dein Auto beschreibst, desto besser passt der Preis. Ein Foto hilft.'], 3: ['marke', 'Letzter Schritt. Wohin dürfen die Angebote kommen?'] };
+    const FUCHS = { 1: ['zeigt', 'Tipp an, was dein Auto braucht, und sag mir, wo es steht.'], 2: ['prueft', 'Je genauer du dein Auto beschreibst, desto besser passt der Preis. Ein Foto hilft.'] };
     const fuchs = el('div', { 'aria-live': 'polite' }); let fuchsStep = 0;
     const fuchsZeigen = () => { if (fuchsStep === step) return; fuchsStep = step; fuchs.replaceChildren(existing ? '' : A.fuchsSagt(...FUCHS[step])); };
     const back = el('button', { type: 'button', class: 'btn ghost' }, 'Zurück');
@@ -153,9 +137,8 @@
       progress.setAttribute('aria-valuenow', step);
       fuchsZeigen();
       stepLabel.textContent = `Schritt ${step} von ${LAST} · ${STEPS[step - 1]}`;
-      if (guest) newBox.hidden = f.acc_mode === 'login';
       back.hidden = step === 1; next.hidden = step === LAST; submit.hidden = step !== LAST;
-      if (!existing) { const x = { ...f, area: areaOf(f) }; delete x.kind; for (const k of Object.keys(x)) if (k.startsWith('acc_')) delete x[k]; saveDraft(x); }
+      if (!existing) { const x = { ...f, area: areaOf(f) }; delete x.kind; saveDraft(x); }
     };
     const checkStep = () => {
       const f = A.formData(form);
@@ -182,22 +165,8 @@
       const err = checkStep(); if (err) { msg.replaceChildren(A.alert('err', err)); return; }
       f.area = areaOf(f); delete f.kind; f.budget_none = !f.budget;
       f.address_private = existing ? existing.address_private : '';
-      if (guest && !A.me) {
-        const need = [['acc_email', 'Bitte deine E-Mail angeben'], ['acc_password', 'Bitte ein Passwort angeben'], ...(f.acc_mode === 'login' ? [] : [['acc_name', 'Bitte deinen Namen angeben'], ['acc_phone', 'Bitte deine Telefonnummer angeben'], ['acc_terms', 'Bitte bestätige die Vermittlungsbedingungen und die Datenschutzinformationen']])].find(([k]) => !f[k]);
-        if (need) { msg.replaceChildren(A.alert('err', need[1])); return; }
-      }
       submit.disabled = true; msg.replaceChildren(A.loading());
       try {
-        if (guest && !A.me) {
-          if (f.acc_mode === 'login') {
-            await A.post('/api/auth/login', { email: f.acc_email, password: f.acc_password });
-            const { user } = await A.get('/api/me');
-            if (user && !user.role_chosen) await A.post('/api/auth/choose-role', { role: 'kunde' });
-            else if (user && user.role !== 'kunde') { await A.post('/api/auth/logout'); throw new Error('Das ist kein Kundenkonto. Bitte nimm ein anderes Konto oder leg mit einer anderen E-Mail ein neues an.'); }
-          } else await A.post('/api/auth/register', { role: 'kunde', name: f.acc_name, phone: f.acc_phone, email: f.acc_email, password: f.acc_password, accept_terms: f.acc_terms, ref: A.refCode() });
-          await A.loadMe(); // ab hier angemeldet: Ein zweiter Versuch legt kein weiteres Konto an
-        }
-        for (const k of Object.keys(f)) if (k.startsWith('acc_')) delete f[k];
         let id;
         if (existing) { await A.api('PUT', '/api/requests/' + existing.id, f); id = existing.id; }
         else id = (await A.post('/api/requests', { ...f, target_company_id: target ? target.id : undefined })).id;
@@ -255,7 +224,12 @@
     return A.page(el('div', { class: 'narrow stack' }, el('p', { class: 'eyebrow-line' }, 'Preisvergleich in deiner Nähe'), el('h1', { class: 'h-center' }, 'Was braucht ', el('em', {}, 'dein Auto?')), form, results), results ? null : A.whyBlock());
   });
 
-  A.route('/anfrage/neu', (_, q) => wizard(null, q));
+  A.route('/anfrage/neu', (_, q) => {
+    if (A.me) return wizard(null, q);
+    // Ohne Anmeldung nur anschauen: erst Konto, danach geht es genau hier weiter
+    location.replace('#/konto?' + new URLSearchParams({ tab: 'registrieren', rolle: 'kunde', next: location.hash }));
+    return el('div');
+  });
   A.route('/anfrage/:id/bearbeiten', async ({ id }, q) => {
     const r = await A.get('/api/requests/' + encodeURIComponent(id));
     if (!r.editable) return A.page(A.alert('warn', 'Diese Anfrage kann nicht mehr bearbeitet werden, weil der Auftrag bereits vergeben oder die Anfrage geschlossen ist.'));
@@ -270,7 +244,7 @@
     const nextId = (requests.find((r) => r.offers && !r.order_id && ['offen', 'angebote'].includes(r.status)) || {}).id;
     const look = (r) => { const a = el('a', { class: 'btn primary sm', href: '#/anfrage/' + r.id }, r.offers ? 'Angebote vergleichen' : 'Anfrage ansehen'); return r.id === nextId ? A.markNext(a, 'Nächster Schritt: Angebot ansehen') : a; };
     return A.page(el('div', { class: 'stack' },
-      el('div', { class: 'row between' }, el('h1', {}, 'Meine Anfragen'), el('a', { class: 'btn primary', href: '#/anfrage/neu' }, 'Neue Anfrage')),
+      el('div', { class: 'row between' }, el('h1', {}, 'Meine Anfragen'), el('div', { class: 'row' }, el('a', { class: 'btn ghost', href: '#/start' }, 'Preise vergleichen'), el('a', { class: 'btn primary', href: '#/anfrage/neu' }, 'Neue Anfrage'))),
       requests.length ? requests.map((r) => el('article', { class: 'card stack' },
         el('div', { class: 'chips' }, A.statusChip(r.status), A.locChip(r.location_pref), r.offers ? el('span', { class: 'chip blue' }, `${r.offers} Angebot${r.offers === 1 ? '' : 'e'}`) : null),
         el('h3', {}, A.serviceText(r), ' · ', r.vehicle),

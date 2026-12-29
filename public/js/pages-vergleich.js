@@ -65,7 +65,7 @@
           el('div', { class: 'vg-preis' }, el('span', { class: 'small muted' }, A.label('services', st.leistung)),
             preis != null ? el('b', {}, el('small', {}, 'ab '), A.eur(preis)) : el('b', { class: 'ohne' }, 'Preis auf Anfrage'),
             preis != null && A.meta.commissionBp ? el('span', { class: 'small muted' }, 'inkl. Vermittlung') : null),
-          el('div', { class: 'vg-knopf' }, el('a', { class: 'btn primary sm', href: anfrage({ betrieb: c.id }) }, preis != null ? 'Festpreis anfragen' : 'Preis anfragen'),
+          el('div', { class: 'vg-knopf' }, el('a', { class: 'btn primary sm', href: anfrage({ betrieb: c.id }) }, !A.me ? 'Anmelden & anfragen' : preis != null ? 'Festpreis anfragen' : 'Preis anfragen'),
             el('a', { class: 'btn ghost sm', href: '#/firma/' + c.id }, 'Ansehen'))));
     };
 
@@ -109,7 +109,7 @@
             el('p', {}, '„ab“-Preise legen die Betriebe selbst fest. Sie sind der Einstieg für diese Leistung, Größe und Zustand deines Autos können den Preis ändern. Verbindlich ist der Festpreis im Angebot.'),
             el('p', {}, 'Die Reihenfolge richtet sich nur nach dem, was du oben auswählst. Bei gleichem Preis kommt der nähere Betrieb zuerst, Betriebe ohne Preis stehen hinten. Niemand kann sich einen besseren Platz kaufen.'),
             mitKm ? el('p', {}, 'Entfernungen sind Luftlinie zwischen den Postleitzahlen.') : null)) : '',
-        el('p', { class: 'small muted' }, 'Anfragen kostet nichts. Deine Kontaktdaten bekommt nur der Betrieb, den du beauftragst.'));
+        el('p', { class: 'small muted' }, (A.me ? '' : 'Anschauen kannst du alles ohne Konto, zum Anfragen meldest du dich an. ') + 'Anfragen kostet nichts. Deine Kontaktdaten bekommt nur der Betrieb, den du beauftragst.'));
     };
     // Filter in die Adresse schreiben: Zurück aus einem Profil landet wieder im selben Vergleich
     const merken = () => { const x = { was, plz, leistung: st.leistung, ort: st.ort, sort: st.sort, ...(st.km ? { km: st.km } : {}) }; history.replaceState(history.state, '', '#/start?' + new URLSearchParams(x)); };

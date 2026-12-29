@@ -58,7 +58,7 @@
         ['Vertrauen', 'Bewerten kann nur, wer wirklich einen Auftrag hatte. Deine Kontaktdaten bekommt nur der Betrieb, den du beauftragst.'],
         ['Klarheit', 'Gesamtpreis, Termin und Leistung stehen im Angebot, bevor jemand an dein Auto geht.'],
         ['Fairness', 'Anfragen kostet nichts. Unsere Vermittlung steht offen im Angebot. Und kein Betrieb kann sich Sterne kaufen.'],
-        ['Einfachheit', 'Adresse eingeben, Preise vergleichen, anfragen. Ein Konto brauchst du erst beim Absenden.']])),
+        ['Einfachheit', 'Adresse eingeben und Preise vergleichen, ganz ohne Konto. Anmelden musst du dich erst zum Anfragen.']])),
       el('nav', { class: 'st-foot', 'aria-label': 'Rechtliches' }, el('a', { href: '#/rechtliches/impressum', onclick: leave }, 'Impressum'), el('a', { href: '#/rechtliches/datenschutz', onclick: leave }, 'Datenschutz')));
   });
 
@@ -66,7 +66,7 @@
   A.route('/konto', (_, q) => {
     if (A.me) { A.go(homeFor()); return el('div'); }
     const tab = q.get('tab') === 'anmelden' ? 'anmelden' : 'registrieren';
-    const next = q.get('next');
+    const next = q.get('next'), zurAnfrage = !!next && next.startsWith('#/anfrage/neu');
     const rolle = { kunde: 'kunde', betrieb: 'betrieb', partner: 'partner' }[q.get('rolle')] || '';
     const ref = A.refCode();
     const refBox = el('div');
@@ -84,7 +84,7 @@
         el('p', { class: 'small' }, el('a', { href: '#/passwort-vergessen' }, 'Passwort vergessen?')));
       form.addEventListener('submit', async (ev) => {
         ev.preventDefault();
-        try { await A.post('/api/auth/login', A.formData(form)); await A.loadMe(); A.go(A.me.role_chosen && next ? next : homeFor()); }
+        try { await A.post('/api/auth/login', A.formData(form)); await A.loadMe(); A.go(!A.me.role_chosen && next ? '#/rolle?next=' + encodeURIComponent(next) : A.me.role_chosen && next && !(zurAnfrage && A.me.role !== 'kunde') ? next : homeFor()); }
         catch (e) { msg.replaceChildren(A.alert('err', e.message)); }
       });
     } else if (rolle === 'partner') {
@@ -169,7 +169,7 @@
     return A.page(el('div', { class: 'narrow stack' },
       el('h1', {}, tab === 'anmelden' ? 'Willkommen zurück' : rolle === 'betrieb' ? 'Aufträge aus deiner Region' : rolle === 'partner' ? 'Vertriebspartner werden' : 'Konto anlegen'),
       refBox,
-      el('p', { class: 'muted' }, 'Anmelden ist kostenlos, für Kunden und Betriebe.'),
+      zurAnfrage ? A.alert('info', 'Zum Anfragen brauchst du ein kostenloses Konto. Danach geht es direkt mit deiner Auswahl weiter. ', el('a', { href: '#/start' + (next.includes('plz=') ? '?' + next.split('?')[1] : '') }, 'Zurück zum Vergleich')) : el('p', { class: 'muted' }, 'Anmelden ist kostenlos, für Kunden und Betriebe.'),
       el('div', { class: 'card pad-lg stack' }, tabs, form)));
   });
   // ---------- Passwort vergessen: Link anfordern, dann neues Passwort setzen ----------
@@ -317,7 +317,7 @@
           area('halle', 'hall', 'B · Beim Betrieb', 'Aufbereitung in Halle / Werkstatt', 'Du bringst dein Fahrzeug zum Betrieb.', 'Anfrage starten'),
           area('lack', 'brush', 'C · Fachbetrieb', 'Lackschäden & Smart Repair', 'Beschreibe den Schaden und erhalte Angebote geeigneter Fachbetriebe. Ob mobil repariert werden kann, bestätigt der Betrieb.', 'Schaden beschreiben')))),
       el('section', { class: 'block' }, el('div', { class: 'wrap' },
-        numbered(el('h2', {}, 'In vier Schritten zum ', el('em', {}, 'fertigen Auto')), 'Ein Konto brauchst du erst, wenn du deine Anfrage absendest.', el('a', { class: 'btn primary', href: '#/start' }, 'Los geht’s'), [
+        numbered(el('h2', {}, 'In vier Schritten zum ', el('em', {}, 'fertigen Auto')), 'Preise vergleichen geht ohne Konto. Zum Anfragen meldest du dich an.', el('a', { class: 'btn primary', href: '#/start' }, 'Los geht’s'), [
           ['Anfragen', 'Leistung, Auto und Ort angeben. Ein Foto hilft beim Preis.'],
           ['Vergleichen', 'Du siehst Gesamtpreis, Leistung und Termin. Deine Kontaktdaten sehen sie nicht.'],
           ['Beauftragen', A.meta.securePay ? 'Du zahlst etwa 20 % online an. Erst dann werden Kontaktdaten ausgetauscht.' : 'Der Vertrag läuft zwischen dir und dem Betrieb. Erst dann werden Kontaktdaten ausgetauscht.'],

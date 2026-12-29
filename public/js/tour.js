@@ -115,7 +115,7 @@
   };
 
   // ---------- Ablauf ----------
-  const OFFEN = /^#\/(start|b2b|partner|abos|anfrage\/neu)$/;
+  const OFFEN = /^#\/(start|b2b|partner|abos)$/;
   const darf = (rolle, wo) => {
     const me = A.me && A.me.role_chosen ? A.me.role : '';
     if (!me) return typeof wo === 'string' && OFFEN.test(pfad(wo));
@@ -126,7 +126,7 @@
   };
   const sperrText = (rolle) => {
     if (A.me) return 'Diesen Bereich gibt es nur mit einem anderen Konto. Ich erklär ihn dir hier trotzdem.';
-    const reg = '#/konto?tab=registrieren' + (rolle === 'betrieb' || rolle === 'mitarbeiter' ? '&rolle=betrieb' : '');
+    const reg = '#/konto?tab=registrieren' + (rolle === 'betrieb' || rolle === 'mitarbeiter' ? '&rolle=betrieb' : rolle === 'kunde' ? '&rolle=kunde' : '');
     return ['Zum Mitmachen brauchst du ein Konto. ', el('a', { href: reg }, 'Kostenlos registrieren'), ' oder ', el('a', { href: '#/konto?tab=anmelden' }, 'anmelden'), '.'];
   };
 
