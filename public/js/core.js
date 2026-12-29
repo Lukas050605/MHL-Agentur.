@@ -76,7 +76,8 @@ window.App = (() => {
     document.body.append(t); setTimeout(() => t.remove(), 3500);
   };
   A.alert = (kind, ...kids) => el('div', { class: 'alert ' + kind, role: kind === 'err' ? 'alert' : 'status' }, ...kids);
-  A.loading = () => el('div', { class: 'loading' }, 'Wird geladen …');
+  A.loading = () => el('div', { class: 'loading' }, A.fuchsKopf(), 'Wird geladen …');
+  A.loadingSuche = () => el('div', { class: 'loading fx-suchlauf' }, A.fuchsBueste('sucht'), 'Der Fuchs sucht Profis in deiner Nähe …');
   A.errorBox = (e, retry) => el('div', { class: 'stack' }, A.alert('err', e.message || String(e)), retry ? el('div', {}, el('button', { class: 'btn ghost', onclick: retry }, 'Erneut versuchen')) : null);
 
   A.statusChip = (s) => {
@@ -151,7 +152,7 @@ window.App = (() => {
     for (const r of A.routes) {
       const m = r.re.exec(path);
       if (!m) continue;
-      root.replaceChildren(el('div', { class: 'wrap' }, A.loading()));
+      root.replaceChildren(el('div', { class: 'wrap' }, path === '/start' && params.get('plz') ? A.loadingSuche() : A.loading()));
       try {
         const node = await r.fn({ ...(m.groups || {}) }, params);
         root.replaceChildren(node);
@@ -166,7 +167,7 @@ window.App = (() => {
       root.focus({ preventScroll: true });
       return;
     }
-    root.replaceChildren(el('div', { class: 'wrap page' }, el('h1', {}, 'Seite nicht gefunden'), el('a', { href: '#/' }, 'Zur Startseite')));
+    root.replaceChildren(el('div', { class: 'wrap page' }, el('h1', {}, 'Seite nicht gefunden'), A.fuchsSagt('sucht', 'Hier habe ich nichts gefunden. ', el('a', { href: '#/' }, 'Zur Startseite'))));
   };
   A.refCode = () => { try { return sessionStorage.getItem('mhl_ref') || ''; } catch { return ''; } };
   A.page = (...kids) => el('div', { class: 'wrap page' }, ...kids);

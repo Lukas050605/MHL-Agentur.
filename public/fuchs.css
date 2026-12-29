@@ -1,0 +1,79 @@
+/* Der MHL-Fuchs: Größen, Sprechblase und Bewegung. Die Zeichnung selbst liegt in js/fuchs.js. */
+.fx { display: block; width: 100%; height: auto; overflow: visible; }
+.fx-lid { opacity: 0; } .fx-lid.zu { opacity: 1; }
+.fx-bueste { overflow: hidden; }
+.fx-bueste .fx-schatten { display: none; }
+
+/* Fuchs mit Sprechblase */
+.fx-sagt { display: flex; align-items: flex-end; gap: 14px; }
+.fx-sagt .fx { flex: none; width: 124px; margin-bottom: -1px; }
+.fx-sagt p { position: relative; margin: 0 0 22px; padding: 13px 17px; max-width: 46ch; background: var(--card); border: 1px solid var(--line-2); border-radius: 18px; color: var(--ink); line-height: 1.42; }
+.fx-sagt p::before { content: ''; position: absolute; left: -7px; bottom: 22px; width: 12px; height: 12px; background: inherit; border: solid var(--line-2); border-width: 0 0 1px 1px; transform: rotate(45deg); }
+.fx-mitte { width: 180px; margin: 0 auto 10px; }
+@media (max-width: 560px) { .fx-sagt { gap: 10px; } .fx-sagt .fx { width: 100px; } .fx-sagt p { padding: 11px 14px; font-size: 16px; margin-bottom: 14px; } }
+
+/* Laden */
+.loading .fx-nurkopf, .fx-lade { display: block; width: 54px; height: auto; margin: 0 auto 8px; }
+.fx-suchlauf .fx { width: 170px; margin: 0 auto 8px; }
+
+/* Startseite: Der Fuchs steht auf der Kante der ersten Karte */
+.st-buehne { position: relative; z-index: 2; width: 100%; max-width: 1246px; display: grid; justify-items: center; }
+.st-gruss { position: relative; pointer-events: none; }
+.st-gruss::before { content: ''; position: absolute; inset: -12% -45% 0; background: radial-gradient(closest-side, rgba(233,120,42,.42), transparent); }
+.st-gruss .fx { position: relative; }
+.st-blase { position: absolute; margin: 0; padding: 9px 15px; border-radius: 16px; background: #FFFEFB; color: #1A1815; font-weight: 700; font-size: 15px; line-height: 1.3; text-align: left; }
+.st-blase::after { content: ''; position: absolute; width: 12px; height: 12px; background: inherit; transform: rotate(45deg); }
+.st-buehne .st-head { margin-top: 0; }
+@media (min-width: 981px) {
+  .st-buehne { min-height: 318px; align-content: center; padding: 0 0 0 250px; margin-bottom: -24px; }
+  .st-gruss { position: absolute; left: 24px; bottom: -8px; width: 224px; }
+  .st-blase { left: 198px; top: 4px; width: 178px; } .st-blase::after { left: -5px; bottom: 14px; }
+  .st-buehne .st-head { padding-top: 46px; padding-bottom: 24px; }
+}
+@media (max-width: 980px) {
+  .st-gruss { width: 158px; height: 143px; margin: 6px 96px 0 0; }
+  .st-gruss .fx { -webkit-mask: linear-gradient(#000 52%, transparent 65%); mask: linear-gradient(#000 52%, transparent 65%); }
+  .st-blase { left: 134px; top: 26px; width: 132px; font-size: 14px; } .st-blase::after { left: -5px; bottom: 14px; }
+}
+
+/* ---------- Bewegung ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  .fx-atem { transform-origin: 212px 430px; animation: fxAtem 4.2s ease-in-out infinite; }
+  .fx-kopf { transform-origin: 208px 240px; animation: fxKopf 7s ease-in-out infinite; }
+  .fx-nurkopf .fx-kopf { transform-origin: 300px 480px; }
+  .fx-schwanz { transform-origin: 262px 440px; animation: fxSchwanz 5.2s ease-in-out infinite; }
+  .fx-lid:not(.zu) { animation: fxBlinzeln 5.4s linear infinite; }
+  .fx-blick { animation: fxBlick 9s ease-in-out infinite; }
+  .fx-wink { transform-origin: 140px 284px; animation: fxWink 5s ease-in-out .5s infinite; }
+  .fx-zeig { transform-origin: 282px 284px; animation: fxZeig 3.6s ease-in-out infinite; }
+  .fx-lupe { transform-origin: 300px 330px; animation: fxLupe 4.4s ease-in-out infinite; }
+  .fx-sucht .fx-blick { animation: fxSuchblick 4.4s ease-in-out infinite; }
+  .fx-lampe { transform-origin: 282px 290px; animation: fxLampe 4.8s ease-in-out infinite; }
+  .fx-haken { stroke-dasharray: 1; animation: fxHaken 6s ease-out infinite both; } .fx-haken.h1 { animation-delay: .7s; } .fx-haken.h2 { animation-delay: 1.4s; }
+  .fx-jubel { transform-origin: 140px 284px; animation: fxJubel 1.1s ease-in-out 3; }
+  .fx-daumen { transform-origin: 282px 284px; animation: fxDaumen .7s cubic-bezier(.3,1.5,.5,1) both; }
+  .fx-konfetti rect { animation: fxKonfetti 2.2s cubic-bezier(.2,.7,.4,1) both; } .fx-konfetti rect:nth-child(3n) { animation-delay: .15s; } .fx-konfetti rect:nth-child(3n+1) { animation-delay: .3s; }
+  .loading .fx-nurkopf .fx-kopf { animation: fxLade 1.5s ease-in-out infinite; }
+  .fx-lade { animation: fxLadeBild 1.5s ease-in-out infinite; }
+  .fx-sagt p { animation: fxBlase .35s cubic-bezier(.2,.9,.3,1.2) both; }
+  .st-gruss { animation: fxAuftritt .7s cubic-bezier(.2,.9,.3,1) .1s both; }
+  .st-blase { animation: fxBlase .35s cubic-bezier(.2,.9,.3,1.2) .8s both; }
+}
+@keyframes fxAtem { 50% { transform: scale(1.008, 1.014); } }
+@keyframes fxKopf { 0%, 100% { transform: rotate(0); } 30% { transform: rotate(-1.6deg); } 65% { transform: rotate(1.3deg); } }
+@keyframes fxSchwanz { 0%, 100% { transform: rotate(-2deg); } 50% { transform: rotate(5deg); } }
+@keyframes fxBlinzeln { 0%, 61% { opacity: 0; } 62%, 64% { opacity: 1; } 65%, 94% { opacity: 0; } 95%, 97% { opacity: 1; } 98%, 100% { opacity: 0; } }
+@keyframes fxBlick { 0%, 40%, 100% { transform: none; } 46%, 60% { transform: translate(4px, 1px); } 66%, 80% { transform: translate(-4px, 0); } 86% { transform: none; } }
+@keyframes fxSuchblick { 0%, 100% { transform: translate(-3px, 0); } 50% { transform: translate(6px, 4px); } }
+@keyframes fxWink { 0%, 44%, 100% { transform: rotate(0); } 8%, 24% { transform: rotate(-7deg); } 16%, 32% { transform: rotate(5deg); } }
+@keyframes fxZeig { 50% { transform: rotate(-4deg) translate(3px, 0); } }
+@keyframes fxLupe { 0%, 100% { transform: translate(0, 0); } 50% { transform: translate(-13px, -8px) rotate(-4deg); } }
+@keyframes fxLampe { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(5deg); } }
+@keyframes fxHaken { 0% { stroke-dashoffset: 1; opacity: 0; } 2% { opacity: 1; } 10%, 92% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes fxJubel { 50% { transform: rotate(9deg) translateY(-7px); } }
+@keyframes fxDaumen { from { transform: rotate(26deg); } }
+@keyframes fxKonfetti { from { opacity: 0; translate: 0 -46px; } 30% { opacity: 1; } }
+@keyframes fxLade { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg) translateY(-10px); } }
+@keyframes fxLadeBild { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg) translateY(-2px); } }
+@keyframes fxBlase { from { opacity: 0; transform: scale(.9) translateY(6px); } }
+@keyframes fxAuftritt { from { opacity: 0; transform: translateY(30px); } }

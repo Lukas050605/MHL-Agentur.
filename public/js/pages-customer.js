@@ -131,6 +131,10 @@
     const msg = el('div');
     const progress = el('div', { class: 'progress p' + LAST, role: 'progressbar', 'aria-valuemin': 1, 'aria-valuemax': LAST });
     const stepLabel = el('p', { class: 'small muted' });
+    // Der Fuchs begleitet durch die Schritte
+    const FUCHS = { 1: ['zeigt', 'Tipp an, was dein Auto braucht, und sag mir, wo es steht.'], 2: ['prueft', 'Je genauer du dein Auto beschreibst, desto besser passt der Preis. Ein Foto hilft.'], 3: ['marke', 'Letzter Schritt. Wohin dürfen die Angebote kommen?'] };
+    const fuchs = el('div', { 'aria-live': 'polite' }); let fuchsStep = 0;
+    const fuchsZeigen = () => { if (fuchsStep === step) return; fuchsStep = step; fuchs.replaceChildren(existing ? '' : A.fuchsSagt(...FUCHS[step])); };
     const back = el('button', { type: 'button', class: 'btn ghost' }, 'Zurück');
     const next = el('button', { type: 'button', class: 'btn primary' }, 'Weiter');
     const submit = el('button', { type: 'submit', form: 'wizardForm', class: 'btn primary' }, existing ? 'Änderungen speichern' : 'Kostenlos anfragen');
@@ -144,6 +148,7 @@
       for (const s of form.querySelectorAll('[data-step]')) s.hidden = Number(s.dataset.step) !== step;
       progress.replaceChildren(...STEPS.map((_, i) => el('span', { class: i < step ? 'on' : '' })));
       progress.setAttribute('aria-valuenow', step);
+      fuchsZeigen();
       stepLabel.textContent = `Schritt ${step} von ${LAST} · ${STEPS[step - 1]}`;
       if (guest) newBox.hidden = f.acc_mode === 'login';
       back.hidden = step === 1; next.hidden = step === LAST; submit.hidden = step !== LAST;
@@ -210,7 +215,7 @@
     renderServices(); renderPhotos(); sync();
     return A.page(el('div', { class: 'narrow stack' }, el('h1', {}, existing ? 'Anfrage bearbeiten' : target ? 'Anfrage an ' + target.name : 'Was soll gemacht werden?'),
       target && !existing ? A.alert('info', 'Deine Anfrage geht direkt an ', el('b', {}, target.name), '. ', el('a', { href: '#/anfrage/neu' }, 'Lieber an alle passenden Betriebe')) : null,
-      stepLabel, progress, form,
+      fuchs, stepLabel, progress, form,
       msg, el('div', { class: 'row between wiz-actions' }, back, next, submit)));
   }
 
@@ -252,6 +257,7 @@
       const newReq = '#/anfrage/neu?' + new URLSearchParams({ was, plz });
       const n = companies.length;
       results = el('section', { class: 'stack', id: 'treffer' },
+        n ? A.fuchsSagt('sucht', n === 1 ? 'Gefunden! Dieser Profi passt zu deiner Suche.' : `Gefunden! ${n} Profis passen zu deiner Suche.`) : null,
         el('h2', {}, n ? `${n === 1 ? '1 Profi' : n + ' Profis'} in deiner Nähe` : 'Hier ist noch kein Profi dabei'),
         el('p', { class: 'small muted' }, notices.length ? 'PLZ-Region ' + plz.slice(0, 2) : `Bis ${km} km um ${plz}${city ? ' ' + city : ''}`),
         ...notices.map((x) => A.alert('info', x)),
@@ -288,7 +294,7 @@
         el('p', { class: 'muted small' }, `Erstellt am ${A.date(r.created_at)} · ${r.city}`),
         el('div', { class: 'row' }, look(r),
           r.order_id ? el('a', { class: 'btn ghost sm', href: '#/auftrag/' + r.order_id }, 'Zum Auftrag') : null)))
-        : el('div', { class: 'card empty' }, el('h3', {}, 'Noch keine Anfragen'), el('p', { class: 'muted' }, 'Stelle jetzt kostenlos deine erste Anfrage ein.'), el('a', { class: 'btn primary', href: '#/anfrage/neu' }, 'Anfrage einstellen'))));
+        : el('div', { class: 'card empty' }, A.fuchsBueste('zeigt', { klasse: 'fx-mitte' }), el('h3', {}, 'Noch keine Anfragen'), el('p', { class: 'muted' }, 'Stelle jetzt kostenlos deine erste Anfrage ein.'), el('a', { class: 'btn primary', href: '#/anfrage/neu' }, 'Anfrage einstellen'))));
   });
 
   A.requestFacts = (r) => el('div', { class: 'facts' },
@@ -403,7 +409,7 @@
           data.order_id ? A.alert('ok', 'Du hast einen Betrieb beauftragt. ', el('a', { href: '#/auftrag/' + data.order_id }, 'Zum Auftrag')) : null,
           onlyOne ? el('div', { class: 'card stack' }, el('p', {}, 'Diese Anfrage sieht nur ', el('b', {}, r.target.name), '.'), el('div', {}, el('button', { class: 'btn ghost sm', onclick: openForAll }, 'Für alle passenden Betriebe öffnen'))) : null,
           open.length > 1 ? A.alert('info', 'Sortiert nach Gesamtpreis. Vergleiche auch Leistungsumfang, Termin und Betrieb – der günstigste Preis ist nicht immer das passende Angebot.') : null,
-          data.offers.length ? data.offers.map(offerCard) : el('div', { class: 'card empty' }, el('h3', {}, 'Noch keine Angebote'), el('p', { class: 'muted' }, (onlyOne ? `${r.target.name} hat deine Anfrage bekommen. Das Angebot erscheint hier.` : 'Passende Betriebe sehen deine Anfrage jetzt in der Auftragsübersicht. Neue Angebote erscheinen hier.')
+          data.offers.length ? data.offers.map(offerCard) : el('div', { class: 'card empty' }, data.editable ? A.fuchsBueste('sucht', { klasse: 'fx-mitte' }) : null, el('h3', {}, 'Noch keine Angebote'), el('p', { class: 'muted' }, (onlyOne ? `${r.target.name} hat deine Anfrage bekommen. Das Angebot erscheint hier.` : 'Passende Betriebe sehen deine Anfrage jetzt in der Auftragsübersicht. Neue Angebote erscheinen hier.')
             + (A.meta.mailEnabled ? ' Wir schicken dir eine E-Mail, sobald eins da ist.' : ' Bitte schau gelegentlich vorbei, E-Mails verschicken wir noch nicht.')))),
         el('aside', { class: 'card stack' },
           el('h3', {}, 'Deine Anfrage'), A.requestFacts(r), A.requestDetails(r),

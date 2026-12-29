@@ -114,7 +114,7 @@
             el('ul', { class: 'b2b-points' },
               ['Kostenlos anfragen, Gesamtpreis vor der Beauftragung', 'Bewertungen nur aus echten, bestätigten Aufträgen', 'Keine bezahlten Platzierungen'].map((t) => el('li', {}, ico(I.check, 18), t))),
             el('div', { class: 'row' }, el('a', { class: 'btn b2b-go', href: '#b2bText', onclick: (e) => { e.preventDefault(); ta.focus(); } }, 'Bedarf beschreiben »'),
-              el('img', { class: 'b2b-logo', src: '/img/logo.webp', alt: 'MHL Agentur', width: 1086, height: 362 }))),
+              el('img', { class: 'b2b-logo', src: '/img/logo-quer.webp', alt: 'MHL Agentur', width: 714, height: 210 }))),
           el('div', { class: 'b2b-engine-wrap' }, form))),
       results,
       el('section', { class: 'wrap b2b-how' },

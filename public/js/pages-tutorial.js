@@ -123,7 +123,7 @@
     const key = GUIDES[q.get('b')] && order().includes(GUIDES[q.get('b')].rolle) ? q.get('b') : '';
     if (!key) {
       const d = done();
-      return A.page(el('div', { class: 'narrow stack' }, el('h1', {}, 'Tutorial'), el('p', { class: 'muted' }, 'Such dir einen Bereich aus. Jede Anleitung dauert etwa eine Minute.'),
+      return A.page(el('div', { class: 'narrow stack' }, el('h1', {}, 'Tutorial'), A.fuchsSagt('hallo', 'Such dir einen Bereich aus, ich zeig dir, wie es geht. Jede Anleitung dauert etwa eine Minute.'),
         order().map((g) => el('section', { class: 'stack' }, order().length > 1 ? el('h2', {}, GROUPS[g]) : null,
           el('div', { class: 'tut-grid' }, Object.entries(GUIDES).filter(([, x]) => x.rolle === g).map(([k, x]) => el('a', { class: 'tut-tile', href: '#/tutorial?b=' + k },
             el('span', { class: 'tut-ico', 'aria-hidden': 'true' }, x.icon), el('span', {}, el('b', {}, x.titel), el('span', { class: 'small muted' }, x.kurz)),

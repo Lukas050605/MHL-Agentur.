@@ -20,12 +20,11 @@
     const timer = setTimeout(go, 3000);
     // Wer die Seite verlässt (z. B. über einen Link), soll nicht später umgeleitet werden
     window.addEventListener('hashchange', () => clearTimeout(timer), { once: true });
-    const layer = (k) => el('img', { class: 'wl wl-' + k, src: '/img/logo-' + k + '.webp', alt: '', width: 1086, height: 362, decoding: 'async' });
     return el('section', { class: 'welcome', 'aria-label': 'Begrüßung' },
       el('div', { class: 'welcome-glow', 'aria-hidden': 'true' }),
       el('h1', { class: 'welcome-title' }, line1,
         el('span', { class: 'w-logo', role: 'img', 'aria-label': 'MHL Agentur' },
-          layer('linie'), layer('mhl'), layer('agentur'), layer('stern'), el('span', { class: 'wl-shine', 'aria-hidden': 'true' }))),
+          el('img', { class: 'wl', src: '/img/logo.webp', alt: '', width: 900, height: 900, decoding: 'async' }), el('span', { class: 'wl-shine', 'aria-hidden': 'true' }))),
       el('p', { class: 'welcome-sub' }, 'Aufbereitung mobil, in der Halle & Lackschäden'),
       el('button', { class: 'btn primary welcome-btn', type: 'button', onclick: go }, 'Los geht’s'));
   };
@@ -42,12 +41,12 @@
         el('span', { class: 'st-go' }, ico('<path d="M7 17L17 7M9 7h8v8"/>'))));
     const area = (d, t) => el('li', {}, ico(d), t);
     return el('section', { class: 'st', 'aria-labelledby': 'wegeTitel' },
-      el('header', { class: 'st-top' }, el('img', { src: '/img/logo.webp', alt: 'MHL Agentur', width: 1086, height: 362 }),
+      el('header', { class: 'st-top' }, el('img', { src: '/img/logo-quer.webp', alt: 'MHL Agentur', width: 714, height: 210 }),
         el('nav', { 'aria-label': 'Weitere Bereiche' }, el('a', { class: 'st-link', href: '#/b2b', onclick: leave }, 'Für Firmen'), el('a', { class: 'st-link', href: '#/partner', onclick: leave }, 'Partner werden'),
           el('a', { class: 'st-login', href: '#/konto?tab=anmelden', onclick: leave }, ico('<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>'), 'Anmelden'))),
-      el('div', { class: 'st-mark', 'aria-hidden': 'true' }, el('img', { src: '/img/start-mhl.webp', alt: '', width: 1727, height: 365, decoding: 'async' }), el('i', { class: 'st-sweep' }), el('i', { class: 'st-star' })),
+      el('div', { class: 'st-buehne' }, el('div', { class: 'st-gruss' }, A.fuchs('hallo', { label: 'Der MHL-Fuchs winkt zur Begrüßung' }), el('p', { class: 'st-blase' }, 'Hallo! Schön, dass du da bist.')),
       el('div', { class: 'st-head' }, el('h1', { id: 'wegeTitel', 'aria-label': 'Wie können wir dir helfen?' }, 'Wie können wir dir helfen?'.split(' ').map((w, i) => [el(i === 4 ? 'em' : 'span', { class: 'sw' + i, 'aria-hidden': 'true' }, w), ' '])), el('p', {}, 'Du kennst den Preis, bevor jemand an dein Auto geht.'),
-        el('ul', { class: 'st-plus' }, ['Preis vorher klar', 'Kostenlos anfragen', 'Kontakt geschützt', 'Echte Bewertungen'].map((t) => el('li', {}, ico('<path d="M5 12.5l4.5 4.5L19 7.5"/>'), t)))),
+        el('ul', { class: 'st-plus' }, ['Preis vorher klar', 'Kostenlos anfragen', 'Kontakt geschützt', 'Echte Bewertungen'].map((t) => el('li', {}, ico('<path d="M5 12.5l4.5 4.5L19 7.5"/>'), t))))),
       el('div', { class: 'st-cards' },
         card(1, '#/konto?tab=registrieren&rolle=betrieb', '/img/start-profi.webp', 'Ich bin Dienstleister', 'Neue Aufträge in meiner Nähe finden.'),
         card(2, '#/start', '/img/start-kunde.webp', 'Ich suche einen Profi', 'Angebote für mein Auto erhalten.')),

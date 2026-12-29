@@ -197,6 +197,9 @@
       o.status === 'klaerung' ? A.alert('warn', el('b', {}, 'In Klärung: '), o.dispute_reason || '', ' Die Agentur meldet sich.') : null,
       o.status === 'storniert' ? A.alert('err', 'Storniert: ', o.cancel_reason || '') : null,
       back, msg,
+      role !== 'kunde' ? null : o.status === 'vergeben' ? A.fuchsSagt('jubelt', el('b', {}, 'Glückwunsch, dein Auftrag steht! '), `${o.company_name || d.company_contact.name} ist beauftragt.`)
+        : o.status === 'fertig_gemeldet' ? A.fuchsSagt('prueft', el('b', {}, 'Schau genau hin. '), 'Prüf dein Auto in Ruhe. Passt etwas nicht, tipp unten auf „Problem melden“.')
+          : ['bestaetigt', 'abgeschlossen'].includes(o.status) ? A.fuchsSagt('jubelt', el('b', {}, 'Glückwunsch, alles erledigt! '), 'Viel Freude mit deinem Auto.') : null,
       el('div', { class: 'layout' },
         el('div', { class: 'main stack' },
           actions.length ? el('div', { class: 'stack' }, ...actions) : null,
