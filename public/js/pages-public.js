@@ -41,7 +41,7 @@
         el('span', { class: 'st-go' }, ico('<path d="M7 17L17 7M9 7h8v8"/>'))));
     const area = (d, t) => el('li', {}, ico(d), t);
     return el('section', { class: 'st', 'aria-labelledby': 'wegeTitel' },
-      el('header', { class: 'st-top' }, el('img', { src: '/img/logo-quer.webp', alt: 'MHL Agentur', width: 714, height: 210 }),
+      el('header', { class: 'st-top' }, el('img', { src: '/img/logo-quer.webp', alt: 'MHL Agentur', width: 691, height: 210 }),
         el('nav', { 'aria-label': 'Weitere Bereiche' }, el('a', { class: 'st-link', href: '#/b2b', onclick: leave }, 'Für Firmen'), el('a', { class: 'st-link', href: '#/partner', onclick: leave }, 'Partner werden'),
           el('a', { class: 'st-login', href: '#/konto?tab=anmelden', onclick: leave }, ico('<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>'), 'Anmelden'))),
       el('div', { class: 'st-buehne' }, el('div', { class: 'st-gruss' }, A.fuchs('hallo', { label: 'Der MHL-Fuchs winkt zur Begrüßung' }), el('p', { class: 'st-blase' }, 'Hallo! Schön, dass du da bist.')),

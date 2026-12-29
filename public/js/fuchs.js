@@ -10,9 +10,6 @@
   // ---------- Bausteine (nur eigene Konstanten, keine Fremddaten) ----------
   const K = '#0B0A09'; // Aussenkante
   const line = (d, w, c, x = '') => `<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" ${x}/>`;
-  // Fläche mit schwarzer Kante und orangem Lichtrand wie im Logo
-  const teil = (d, fill, rand, u) => `<path d="${d}" fill="${K}" stroke="${K}" stroke-width="10" stroke-linejoin="round"/><path d="${d}" fill="${fill}" stroke="${rand || `url(#${u}r)`}" stroke-width="3.6" stroke-linejoin="round"/>`;
-
   // Hand: Handgelenk bei 0/0, Finger zeigen nach oben
   const hand = (art, x, y, rot, spiegel, u) => {
     const f = { // Finger als Striche
@@ -31,65 +28,38 @@
     </g>`;
   };
 
-  // Arm im Kapuzenpulli: Schulter, Ellbogen, Handgelenk
-  const arm = (s, e, h, u, klasse, innen) => {
-    const d = `M${s[0]} ${s[1]}L${e[0]} ${e[1]}L${h[0]} ${h[1]}`;
-    const len = Math.hypot(h[0] - e[0], h[1] - e[1]), ux = (h[0] - e[0]) / len, uy = (h[1] - e[1]) / len;
-    const p = (t, q) => `${(h[0] - ux * t - uy * q).toFixed(1)} ${(h[1] - uy * t + ux * q).toFixed(1)}`;
-    const len1 = Math.hypot(e[0] - s[0], e[1] - s[1]), vx = (e[0] - s[0]) / len1, vy = (e[1] - s[1]) / len1;
-    const o = (t, q) => `${(s[0] + vx * t - vy * q).toFixed(1)} ${(s[1] + vy * t + vx * q).toFixed(1)}`;
-    return `<g class="fx-arm ${klasse || ''}">${innen && innen.hinten ? innen.hinten : ''}
-      ${line(d, 53, K)}${line(d, 46, `url(#${u}r)`)}${line(d, 40, `url(#${u}h)`)}
-      <circle cx="${s[0] < 210 ? s[0] + 8 : s[0] - 8}" cy="${s[1] + 5}" r="20" fill="url(#${u}h)"/>
-      ${line(`M${o(len1 * .62, -19)}L${o(len1 * .62, 19)}`, 5, '#F5821F')}
-      ${innen && innen.schrift ? `<text transform="translate(${o(len1 * .3, 0)}) rotate(-14)" text-anchor="middle" dominant-baseline="middle" font-family="Manrope, Arial, sans-serif" font-weight="800" font-size="15" fill="#E6E8EC">MHL</text>` : ''}
-      ${line(`M${p(len * .82, 12)}L${p(len * .55, 9)}M${p(len * .72, -11)}L${p(len * .42, -8)}`, 3.4, '#5A5C62', 'opacity=".75"')}
-      ${line(`M${p(4, -17)}L${p(4, 17)}`, 13, K)}${line(`M${p(4, -17)}L${p(4, 17)}`, 7, '#F5821F')}
-      ${innen && innen.vorn ? innen.vorn : ''}</g>`;
+  // Arm in der Jacke: Schulter, Ellbogen, Handgelenk. Lichtkante immer aussen, Paspel wie auf der Vorlage
+  const arm = (s, e, h, u, klasse, innen = {}) => {
+    const links = s[0] < 210, d = `M${s[0]} ${s[1]}L${e[0]} ${e[1]}L${h[0]} ${h[1]}`;
+    const seg = (a, b) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]), x = (b[0] - a[0]) / l, y = (b[1] - a[1]) / l; return (t, q) => `${(a[0] + x * l * t - y * q).toFixed(1)} ${(a[1] + y * l * t + x * q).toFixed(1)}`; };
+    const o = seg(s, e), p = seg(e, h), z = links ? 1 : -1;
+    return `<g class="fx-arm ${klasse || ''}">
+      ${line(d, 55, K)}${line(d, 47, `url(#${u}r)`)}<g transform="translate(${2.6 * z} 1.4)">${line(d, 41.5, `url(#${u}h)`)}</g>
+      <circle cx="${s[0] + 6 * z}" cy="${s[1] + 3}" r="24" fill="#121214"/>
+      ${line(`M${o(.16, 3 * z)}L${o(.62, 12 * z)}L${o(.92, 4 * z)}`, 4.4, `url(#${u}p)`)}${line(`M${p(.12, 14 * z)}Q${p(.35, 6 * z)} ${p(.74, 13 * z)}`, 4.4, `url(#${u}p)`)}
+      ${line(`M${o(.3, -12 * z)}L${o(.55, -11 * z)}`, 8, '#2E3036', 'opacity=".8"')}
+      ${line(`M${o(.86, -13 * z)}Q${p(.02, -2 * z)} ${p(.16, 5 * z)}M${p(.3, -14 * z)}Q${p(.36, -6 * z)} ${p(.5, -1 * z)}`, 3.6, '#4A4D55', 'opacity=".85"')}${line(`M${p(.2, -13 * z)}Q${p(.26, -6 * z)} ${p(.36, -3 * z)}`, 2.4, '#C98A5A', 'opacity=".7"')}
+      ${line(`M${p(.95, -16)}L${p(.95, 16)}`, 19, K)}${line(`M${p(.95, -15)}L${p(.95, 15)}`, 12, '#1D1E22')}${line(`M${p(.91, -14)}L${p(.91, 14)}M${p(1, -14)}L${p(1, 14)}`, 2, '#565961')}
+      ${innen.vorn || ''}</g>`;
   };
 
   const DEFS = (u) => `<defs>
-    <linearGradient id="${u}r" gradientUnits="userSpaceOnUse" x1="90" y1="200" x2="330" y2="620"><stop offset="0" stop-color="#FFA23C"/><stop offset=".55" stop-color="#F5751A"/><stop offset="1" stop-color="#C24A08"/></linearGradient>
-    <linearGradient id="${u}h" gradientUnits="userSpaceOnUse" x1="110" y1="230" x2="300" y2="440"><stop offset="0" stop-color="#3A3C42"/><stop offset=".4" stop-color="#202226"/><stop offset="1" stop-color="#111214"/></linearGradient>
-    <linearGradient id="${u}t" gradientUnits="userSpaceOnUse" x1="140" y1="420" x2="290" y2="600"><stop offset="0" stop-color="#2B2D32"/><stop offset="1" stop-color="#15161A"/></linearGradient>
+    <linearGradient id="${u}r" gradientUnits="userSpaceOnUse" x1="0" y1="250" x2="0" y2="410"><stop offset="0" stop-color="#FFF1E2"/><stop offset=".45" stop-color="#FFB266"/><stop offset="1" stop-color="#F26C0C"/></linearGradient>
+    <linearGradient id="${u}h" gradientUnits="userSpaceOnUse" x1="100" y1="250" x2="320" y2="430"><stop offset="0" stop-color="#1D1E21"/><stop offset="1" stop-color="#0E0E10"/></linearGradient>
+    <linearGradient id="${u}p" gradientUnits="userSpaceOnUse" x1="0" y1="260" x2="0" y2="410"><stop offset="0" stop-color="#FF8F24"/><stop offset="1" stop-color="#E05F08"/></linearGradient>
     <linearGradient id="${u}f" gradientUnits="userSpaceOnUse" x1="-20" y1="-60" x2="20" y2="5"><stop offset="0" stop-color="#FF9A2E"/><stop offset="1" stop-color="#D9570B"/></linearGradient>
-    <linearGradient id="${u}s" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFA63F"/><stop offset=".5" stop-color="#EE6F12"/><stop offset="1" stop-color="#A83C05"/></linearGradient>
     <linearGradient id="${u}m" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset=".5" stop-color="#B9BDC4"/><stop offset=".52" stop-color="#7E838C"/><stop offset="1" stop-color="#D9DCE1"/></linearGradient>
-    <radialGradient id="${u}i" cx=".45" cy=".4" r=".7"><stop offset="0" stop-color="#FFE07A"/><stop offset=".45" stop-color="#FFB02A"/><stop offset="1" stop-color="#C95A06"/></radialGradient>
-    <linearGradient id="${u}l" gradientUnits="userSpaceOnUse" x1="325" y1="238" x2="430" y2="205"><stop offset="0" stop-color="#FFC766" stop-opacity=".85"/><stop offset="1" stop-color="#FFC766" stop-opacity="0"/></linearGradient>
-    <clipPath id="${u}a"><path d="M288 303C300 285 330 278 350 296C360 306 364 322 366 338C348 344 318 342 303 328C296 321 291 312 288 303Z"/></clipPath>
-    <clipPath id="${u}b"><path d="M431 362C431 345 440 333 456 333C464 334 467 340 468 347C464 359 448 368 431 362Z"/></clipPath></defs>`;
+    <linearGradient id="${u}l" gradientUnits="userSpaceOnUse" x1="325" y1="238" x2="430" y2="205"><stop offset="0" stop-color="#FFC766" stop-opacity=".85"/><stop offset="1" stop-color="#FFC766" stop-opacity="0"/></linearGradient></defs>`;
 
-  // Kopf aus dem Logo, dazu wache, freundliche Augen zum Blinzeln
-  const kopf = (u, froh) => `<image href="/img/fuchs-kopf.webp" width="572" height="553"/><path d="M163 32C169 21 175 14 180 10C188 15 195 23 202 33" fill="#E9741A" stroke="${K}" stroke-width="5" stroke-linejoin="round"/><path d="M168 34C174 27 178 24 181 23C186 25 191 30 196 36Z" fill="${K}"/><path d="M166 36C172 27 177 21 181 18" fill="none" stroke="#FFD9AE" stroke-width="2.4" stroke-linecap="round"/>
-    <g class="fx-augen"><g clip-path="url(#${u}a)"><rect x="280" y="270" width="95" height="80" fill="${K}"/><g class="fx-blick"><circle cx="329" cy="313" r="27" fill="url(#${u}i)"/><circle cx="332" cy="315" r="14" fill="${K}"/><circle cx="325" cy="307" r="6" fill="#fff"/><circle cx="337" cy="319" r="2.6" fill="#fff" opacity=".8"/></g>
-      <path d="M280 262H380V324C354 299 318 286 280 301Z" fill="#D9600C"/><path d="M284 299C318 286 352 298 374 324" fill="none" stroke="${K}" stroke-width="5"/><g class="fx-lid${froh ? ' zu' : ''}"><path d="M280 262H380V346C350 352 310 346 280 318Z" fill="#E56F12"/><path d="M284 300C310 330 344 342 372 340" fill="none" stroke="#FFA23C" stroke-width="4" opacity=".6"/></g></g>
-    <g clip-path="url(#${u}b)"><rect x="425" y="325" width="50" height="50" fill="${K}"/><g class="fx-blick"><circle cx="450" cy="350" r="16" fill="url(#${u}i)"/><circle cx="453" cy="352" r="8" fill="${K}"/><circle cx="449" cy="347" r="3.4" fill="#fff"/></g>
-      <path d="M425 322H475V342C462 338 446 341 425 352Z" fill="#D9600C"/><path d="M428 352C444 341 460 338 472 343" fill="none" stroke="${K}" stroke-width="3.6"/><g class="fx-lid${froh ? ' zu' : ''}"><path d="M425 322H475V356C462 366 445 370 425 366Z" fill="#E0660F"/></g></g>
-    ${line(froh ? 'M286 322C300 296 338 296 366 338' : 'M285 303C300 283 331 276 351 294C361 304 365 322 368 340', froh ? 9 : 7, K)}${line(froh ? 'M430 362C434 342 454 336 469 348' : 'M430 362C430 343 440 331 457 331C465 332 468 340 469 348', froh ? 7 : 5, K)}</g>`;
-
-  const SCHWANZ = (u) => `<g class="fx-schwanz">${teil('M262 420C300 452 352 440 366 398C378 360 352 336 372 292C386 322 420 344 424 396C428 462 372 506 312 498C276 492 252 466 246 440Z', `url(#${u}s)`, '#FFB45A', u)}
-    <path d="M372 292C386 322 420 344 424 392C414 376 408 384 398 370C392 380 384 366 374 374C378 350 360 330 372 292Z" fill="#F4F1EC"/><path d="M372 292C382 320 398 336 402 366C396 376 384 366 374 374C378 350 360 330 372 292Z" fill="#C9C7C6" opacity=".6"/>
-    ${line('M392 408C392 446 352 472 306 466M376 412C368 440 338 452 300 446', 5, '#FFC168', 'opacity=".55"')}${line('M410 420C404 462 356 486 312 482', 6, '#8C3305', 'opacity=".6"')}</g>`;
-
-  const BEINE = (u) => {
-    const schuh = (x) => `<g transform="translate(${x} 0)">${teil('M-22 588C-24 604 -26 618 -24 626H40C46 626 48 616 42 608C32 600 20 600 16 586Z', '#1A1B1E', '', u)}<path d="M-25 618H45C47 627 43 632 37 632H-19C-25 632 -27 626 -25 618Z" fill="#F4F1EC" stroke="${K}" stroke-width="3"/>${line('M-23 625H42', 2.6, '#F5821F')}${line('M4 594L18 600M-1 600L12 607', 3.4, '#E9E6E1')}<path d="M-18 604C-10 598 -6 610 -14 614Z" fill="#F5821F"/></g>`;
-    return `<g>${schuh(166)}${schuh(252)}
-      ${teil('M146 410H280C284 450 284 520 276 594H232C228 548 224 512 214 478C206 512 198 548 194 594H146C138 540 138 460 146 410Z', `url(#${u}t)`, '', u)}
-      ${line('M154 440C150 500 152 545 156 588', 5, '#F5821F')}${line('M270 440C273 500 270 545 266 588', 5, '#F5821F')}
-      ${line('M176 470C180 500 176 530 178 560M244 470C240 500 246 530 246 560M166 520L184 528M236 524L256 516', 3.4, '#565960', 'opacity=".7"')}
-      ${line('M145 591H195M231 591H277', 7, '#0F1012')}</g>`;
-  };
-
-  const RUMPF = (u) => `${teil('M150 236C126 244 114 266 114 296L126 410C126 428 136 435 158 435H262C284 435 294 428 294 410L306 296C306 266 294 244 270 236Z', `url(#${u}h)`, '', u)}
-    ${line('M127 419C152 427 268 427 293 419', 4, '#F5821F')}
-    <path d="M164 374H256L268 410C240 415 178 415 152 410Z" fill="#17181B" stroke="#F5821F" stroke-width="2.6" stroke-linejoin="round"/>
-    ${line('M134 312C140 330 138 350 134 372M286 312C280 330 282 350 288 372M168 330C180 338 196 340 206 338', 3.6, '#5A5C62', 'opacity=".7"')}`;
-  const BRUST = (u) => `<g transform="translate(212 360) skewX(-12)"><text x="0" y="0" text-anchor="middle" font-family="Manrope, Arial, sans-serif" font-weight="800" font-size="29" letter-spacing="2" fill="url(#${u}m)">MHL</text></g>`;
-  const KAPUZE_H = (u) => teil('M118 270C106 226 142 196 186 206L262 224C292 234 304 252 296 276L212 312Z', '#17181B', '', u);
-  const KAPUZE_V = (u) => `${teil('M122 228C152 226 192 248 208 284C220 262 244 246 272 238C290 244 298 258 292 272C258 274 230 292 212 322C190 288 154 272 116 272C108 252 110 236 122 228Z', `url(#${u}h)`, '', u)}
-    ${line('M132 240C160 242 190 262 206 296M280 250C254 254 230 270 216 296', 3.4, '#63656B', 'opacity=".75"')}
-    ${line('M199 302C196 310 197 316 196 322M223 304C226 311 225 317 227 323', 4.4, '#F5821F')}${line('M196 322V328M227 323V329', 6, '#D9DCE1')}`;
+  // Ebenen aus der freigegebenen Vorlage, damit Fell, Jacke und Schuhe überall gleich sind
+  const bild = (n, x, y, w, h) => `<image href="/img/fuchs-${n}.webp" x="${x}" y="${y}" width="${w}" height="${h}"/>`;
+  const auge = (form, zu, unten, w, froh) => `<g class="fx-lid${froh ? ' zu' : ''}"><path d="${form}" fill="#E8730F" stroke="#E8730F" stroke-width="2"/>${line(froh ? zu : unten, w, K)}</g>`;
+  const kopf = (froh) => bild('kopf', 15, 20, 410, 392)
+    + auge('M226 228C232 216 248 215 262 221C271 226 276 236 276 247C274 254 264 261 252 260C240 257 230 246 226 228Z', 'M228 247C235 229 260 229 274 251', 'M227 241C236 256 258 262 275 250', 5, froh)
+    + auge('M323 270C327 257 336 252 346 255C351 257 351 263 349 267C345 274 336 279 329 278C325 276 323 273 323 270Z', 'M324 273C329 261 343 259 350 267', 'M323 272C331 280 343 276 350 265', 4, froh);
+  const ARM_L = bild('arm-links', 23, 377, 154, 256), ARM_R = bild('arm-rechts', 339, 398, 84, 235);
+  // Gesten werden im kleineren Raster gezeichnet und an die Schultern gesetzt
+  const GL = (x) => `<g transform="translate(-92 7) scale(1.42)">${x}</g>`, GR = (x) => `<g transform="translate(-30 7) scale(1.42)">${x}</g>`;
 
   // ---------- Gegenstände ----------
   const LUPE = (u) => `<g transform="translate(330 268) rotate(-24)">${line('M0 36V84', 20, K)}${line('M0 40V84', 13, '#F5821F')}<circle r="37" fill="none" stroke="${K}" stroke-width="17"/><circle r="37" fill="#FFE9CF" fill-opacity=".22" stroke="url(#${u}m)" stroke-width="10"/><path class="fx-glanz" d="M-22 -10C-17 -22 -6 -26 4 -25" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/></g>`;
@@ -100,13 +70,12 @@
 
   const L = [140, 284], R = [282, 284]; // Schultern
   const POSEN = {
-    // Arme verschränkt wie im Logo
-    marke: (u) => ({ vorn: arm(R, [300, 384], [190, 350], u, '', {}) + arm(L, [122, 386], [250, 344], u, '', { schrift: true, vorn: hand('faust', 250, 344, 66, true, u) }) }),
-    hallo: (u) => ({ vorn: arm(R, [330, 352], [268, 398], u, '', { hinten: '', vorn: hand('faust', 268, 398, -118, true, u) }) + arm(L, [78, 342], [42, 268], u, 'fx-wink', { vorn: hand('offen', 42, 268, -8, true, u) }) }),
-    zeigt: (u) => ({ vorn: arm(L, [98, 360], [168, 394], u, '', { vorn: hand('faust', 168, 394, 112, false, u) }) + arm(R, [336, 356], [380, 296], u, 'fx-zeig', { vorn: hand('zeigt', 380, 296, 72, false, u) }) }),
-    sucht: (u) => ({ vorn: arm(L, [98, 360], [168, 394], u, '', { vorn: hand('faust', 168, 394, 112, false, u) }) + `<g class="fx-lupe">${LUPE(u)}${arm(R, [350, 402], [368, 352], u, '', { vorn: hand('faust', 368, 352, 0, true, u) })}</g>` }),
-    prueft: (u) => ({ vorn: arm(L, [90, 362], [98, 408], u, '', { schrift: true }) + BRETT(u) + hand('faust', 98, 402, 40, false, u) + `<g class="fx-lampe">${LAMPE(u)}${arm(R, [344, 344], [310, 284], u, '', { vorn: hand('faust', 310, 284, -30, true, u) })}</g>` }),
-    jubelt: (u) => ({ froh: true, hinten: KONFETTI(), vorn: arm(L, [80, 344], [48, 268], u, 'fx-jubel', { vorn: hand('faust', 48, 268, -6, true, u) }) + arm(R, [336, 362], [378, 312], u, 'fx-daumen', { vorn: hand('daumen', 378, 312, 84, false, u) }) }),
+    marke: () => ({ vorn: ARM_L + ARM_R }), // Hände in den Taschen, wie auf der Vorlage
+    hallo: (u) => ({ vorn: ARM_R + GL(arm(L, [84, 340], [46, 268], u, 'fx-wink', { vorn: hand('offen', 46, 268, -8, true, u) })) }),
+    zeigt: (u) => ({ vorn: ARM_L + GR(arm(R, [334, 352], [380, 296], u, 'fx-zeig', { vorn: hand('zeigt', 380, 296, 72, false, u) })) }),
+    sucht: (u) => ({ vorn: ARM_L + GR(`<g class="fx-lupe">${LUPE(u)}${arm(R, [342, 398], [368, 352], u, '', { vorn: hand('faust', 368, 352, 0, true, u) })}</g>`) }),
+    prueft: (u) => ({ vorn: GL(arm(L, [92, 356], [100, 408], u) + BRETT(u) + hand('faust', 98, 402, 40, false, u)) + GR(`<g class="fx-lampe">${LAMPE(u)}${arm(R, [344, 344], [312, 288], u, '', { vorn: hand('faust', 312, 288, -30, true, u) })}</g>`) }),
+    jubelt: (u) => ({ froh: true, hinten: `<g transform="translate(-60 0) scale(1.42)">${KONFETTI()}</g>`, vorn: GL(arm(L, [84, 342], [50, 268], u, 'fx-jubel', { vorn: hand('faust', 50, 268, -6, true, u) })) + GR(arm(R, [334, 360], [378, 312], u, 'fx-daumen', { vorn: hand('daumen', 378, 312, 84, false, u) })) }),
   };
 
   const svg = (box, inhalt, klasse, o) => {
@@ -120,13 +89,13 @@
 
   A.fuchs = (pose = 'marke', o = {}) => {
     const u = 'fx' + (++nr), p = (POSEN[pose] || POSEN.marke)(u);
-    return svg('-14 0 464 650', `${DEFS(u)}<ellipse class="fx-schatten" cx="222" cy="632" rx="132" ry="11" fill="#000" opacity=".28"/>${p.hinten || ''}${SCHWANZ(u)}${BEINE(u)}
-      <g class="fx-atem">${KAPUZE_H(u)}${RUMPF(u)}<g class="fx-kopf"><g transform="translate(43 4) scale(.47)">${kopf(u, p.froh)}</g></g>${KAPUZE_V(u)}${pose === 'marke' || pose === 'prueft' ? '' : BRUST(u)}${p.vorn}</g>`, 'fx-' + pose, o);
+    return svg('-95 0 700 1005', `${DEFS(u)}<ellipse class="fx-schatten" cx="280" cy="984" rx="190" ry="15" fill="#000" opacity=".28"/>${p.hinten || ''}<g class="fx-schwanz">${bild('schweif', 308, 496, 269, 365)}</g>
+      <g class="fx-atem">${bild('koerper', 91, 306, 350, 686)}<g class="fx-kopf">${kopf(p.froh)}</g>${bild('kragen', 91, 305, 265, 101)}${p.vorn}</g>`, 'fx-' + pose, o);
   };
   // Nur Oberkörper: für schmale Plätze
-  A.fuchsBueste = (pose, o = {}) => { const s = A.fuchs(pose, { ...o, klasse: 'fx-bueste ' + (o.klasse || '') }); s.setAttribute('viewBox', '-14 0 464 420'); return s; };
+  A.fuchsBueste = (pose, o = {}) => { const s = A.fuchs(pose, { ...o, klasse: 'fx-bueste ' + (o.klasse || '') }); s.setAttribute('viewBox', '-95 0 700 632'); return s; };
   // Fuchs mit Sprechblase: begleitet durch die Schritte
   A.fuchsSagt = (pose, ...text) => A.el('div', { class: 'fx-sagt' }, A.fuchsBueste(pose), A.el('p', {}, ...text));
   // Gesicht für den späteren KI-Assistenten und kleine Plätze
-  A.fuchsKopf = (o = {}) => { const u = 'fx' + (++nr); return svg('0 0 572 553', DEFS(u) + `<g class="fx-kopf">${kopf(u, o.froh)}</g>`, 'fx-nurkopf', o); };
+  A.fuchsKopf = (o = {}) => svg('10 15 420 400', `<g class="fx-kopf">${kopf(o.froh)}</g>`, 'fx-nurkopf', o);
 })();
