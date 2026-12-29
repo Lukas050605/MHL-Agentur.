@@ -24,8 +24,8 @@
       el('div', { class: 'welcome-glow', 'aria-hidden': 'true' }),
       el('h1', { class: 'welcome-title' }, line1,
         el('span', { class: 'w-logo', role: 'img', 'aria-label': 'MHL Agentur' },
-          el('img', { class: 'wl', src: '/img/logo.webp', alt: '', width: 900, height: 900, decoding: 'async' }), el('span', { class: 'wl-shine', 'aria-hidden': 'true' }))),
-      el('p', { class: 'welcome-sub' }, 'Aufbereitung mobil, in der Halle & Lackschäden'),
+          el('img', { class: 'wl', src: '/img/logo-schild.webp', alt: '', width: 720, height: 761, decoding: 'async' }), el('span', { class: 'wl-shine', 'aria-hidden': 'true' }))),
+      el('div', { class: 'welcome-sub' }, A.slogan()),
       el('button', { class: 'btn primary welcome-btn', type: 'button', onclick: go }, 'Los geht’s'));
   };
 
@@ -40,12 +40,18 @@
       el('span', { class: 'st-body' }, el('span', {}, el('b', {}, title), el('span', { class: 'st-text' }, text)),
         el('span', { class: 'st-go' }, ico('<path d="M7 17L17 7M9 7h8v8"/>'))));
     const area = (d, t) => el('li', {}, ico(d), t);
+    // Preisvergleich direkt auf der Startseite: Adresse eingeben und Preise ansehen, ohne Konto
+    const vMsg = el('div', { 'aria-live': 'polite' });
+    const vForm = el('form', { class: 'st-suche', novalidate: true },
+      el('label', { for: 'st_plz' }, 'Preisvergleich in deiner Nähe'),
+      el('div', {}, el('input', { type: 'text', name: 'plz', id: 'st_plz', maxlength: 160, autocomplete: 'postal-code', placeholder: 'Deine Adresse oder PLZ' }), el('button', { class: 'btn primary', type: 'submit' }, 'Preise vergleichen')), vMsg);
+    vForm.addEventListener('submit', (ev) => { ev.preventDefault(); A.adresseSuchen(vForm, vMsg, (p) => { leave(); A.go('#/start?' + new URLSearchParams({ was: 'pflege', plz: p })); }); });
     return el('section', { class: 'st', 'aria-labelledby': 'wegeTitel' },
       el('header', { class: 'st-top' }, el('img', { src: '/img/logo-quer.webp', alt: 'MHL Agentur', width: 691, height: 210 }),
-        el('nav', { 'aria-label': 'Weitere Bereiche' }, el('a', { class: 'st-link', href: '#/b2b', onclick: leave }, 'Für Firmen'), el('a', { class: 'st-link', href: '#/partner', onclick: leave }, 'Partner werden'),
+        el('nav', { 'aria-label': 'Weitere Bereiche' }, el('a', { class: 'st-link st-vgl', href: '#/start', onclick: leave }, 'Preisvergleich'), el('a', { class: 'st-link', href: '#/b2b', onclick: leave }, 'Für Firmen'), el('a', { class: 'st-link', href: '#/partner', onclick: leave }, 'Partner werden'),
           el('a', { class: 'st-login', href: '#/konto?tab=anmelden', onclick: leave }, ico('<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>'), 'Anmelden'))),
-      el('div', { class: 'st-buehne' }, el('div', { class: 'st-gruss' }, A.fuchs('hallo', { label: 'Der MHL-Fuchs winkt zur Begrüßung' }), el('p', { class: 'st-blase' }, 'Hallo! Schön, dass du da bist.')),
-      el('div', { class: 'st-head' }, el('h1', { id: 'wegeTitel', 'aria-label': 'Wie können wir dir helfen?' }, 'Wie können wir dir helfen?'.split(' ').map((w, i) => [el(i === 4 ? 'em' : 'span', { class: 'sw' + i, 'aria-hidden': 'true' }, w), ' '])), el('p', {}, 'Du kennst den Preis, bevor jemand an dein Auto geht.'),
+      el('div', { class: 'st-buehne' }, el('div', { class: 'st-gruss' }, A.fuchs('hallo', { label: 'Der MHL-Fuchs winkt zur Begrüßung' }), el('p', { class: 'st-blase' }, 'Hallo!')),
+      el('div', { class: 'st-head' }, el('h1', { id: 'wegeTitel', 'aria-label': 'Wie können wir dir helfen?' }, 'Wie können wir dir helfen?'.split(' ').map((w, i) => [el(i === 4 ? 'em' : 'span', { class: 'sw' + i, 'aria-hidden': 'true' }, w), ' '])), el('p', {}, 'Du kennst den Preis, bevor jemand an dein Auto geht.'), vForm,
         el('ul', { class: 'st-plus' }, ['Preis vorher klar', 'Kostenlos anfragen', 'Kontakt geschützt', 'Echte Bewertungen'].map((t) => el('li', {}, ico('<path d="M5 12.5l4.5 4.5L19 7.5"/>'), t))))),
       el('div', { class: 'st-cards' },
         card(1, '#/konto?tab=registrieren&rolle=betrieb', '/img/start-profi.webp', 'Ich bin Dienstleister', 'Neue Aufträge in meiner Nähe finden.'),
@@ -59,6 +65,7 @@
         ['Klarheit', 'Gesamtpreis, Termin und Leistung stehen im Angebot, bevor jemand an dein Auto geht.'],
         ['Fairness', 'Anfragen kostet nichts. Unsere Vermittlung steht offen im Angebot. Und kein Betrieb kann sich Sterne kaufen.'],
         ['Einfachheit', 'Adresse eingeben und Preise vergleichen, ganz ohne Konto. Anmelden musst du dich erst zum Anfragen.']])),
+      el('div', { class: 'st-marke' }, el('img', { src: '/img/logo-schild.webp', alt: 'MHL', width: 720, height: 761, loading: 'lazy' }), A.slogan()),
       el('nav', { class: 'st-foot', 'aria-label': 'Rechtliches' }, el('a', { href: '#/rechtliches/impressum', onclick: leave }, 'Impressum'), el('a', { href: '#/rechtliches/datenschutz', onclick: leave }, 'Datenschutz')));
   });
 

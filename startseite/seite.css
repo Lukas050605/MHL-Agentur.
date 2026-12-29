@@ -43,3 +43,4 @@ em{font-family:'Bodoni Moda',Georgia,serif;font-weight:400;font-size:1.1em;lette
 .lesen h1{font-size:clamp(34px,5vw,48px)}.lesen h2{font-size:22px;margin-top:34px}.lesen a{color:var(--dunkel)}.klein{font-size:15px;color:#6B6355}
 @media(max-width:900px){.warum ol{grid-template-columns:1fr 1fr}}
 @media(max-width:640px){.oben{padding:12px 14px 32px}.oben header img{width:150px}.bald{padding:6px 14px;font-size:14px}.plus{display:grid;grid-template-columns:auto auto;justify-items:start;gap:8px 16px;font-size:14px}.plus svg{width:20px;height:20px;padding:3px}.karten{grid-template-columns:1fr;gap:12px;margin-top:20px}.karte img{height:140px}.text{padding:0 18px 18px}.warum{padding:44px 18px}.warum ol{grid-template-columns:1fr;gap:26px;margin-top:26px}.num{font-size:38px;margin-bottom:8px}}
+.kopf h1 em{white-space:nowrap}

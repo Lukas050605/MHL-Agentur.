@@ -591,10 +591,10 @@ html[data-theme=dark] .user-chip { color: var(--ink); }
 .welcome { position: relative; }
 .welcome-glow { position: absolute; inset: 0; pointer-events: none; opacity: 0; animation: wGlowIn 1.8s ease .2s forwards; }
 .welcome-title { position: relative; gap: 14px; }
-.w-logo { position: relative; display: block; width: min(460px, 82vw, 56vh); aspect-ratio: 1; animation: wlIn .9s cubic-bezier(.2,.8,.2,1) .35s both; }
+.w-logo { position: relative; display: block; width: min(460px, 82vw, 52vh); aspect-ratio: 720 / 761; animation: wlIn .9s cubic-bezier(.2,.8,.2,1) .35s both; }
 .wl { position: absolute; inset: 0; width: 100%; height: 100%; }
 .wl-shine { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(105deg, transparent 38%, rgba(255,255,255,.42) 50%, transparent 62%); background-size: 250% 100%; background-position: 150% 0;
-  -webkit-mask: url(/img/logo.webp) center / 100% 100% no-repeat; mask: url(/img/logo.webp) center / 100% 100% no-repeat; animation: wlShine 1.2s ease-in-out 1.2s forwards; }
+  -webkit-mask: url(/img/logo-schild.webp) center / 100% 100% no-repeat; mask: url(/img/logo-schild.webp) center / 100% 100% no-repeat; animation: wlShine 1.2s ease-in-out 1.2s forwards; }
 .welcome .w-line { font-size: clamp(20px, 3.4vw, 34px); }
 @keyframes wlIn { from { opacity: 0; transform: translateY(26px) scale(.94); } }
 @keyframes wlShine { to { background-position: -50% 0; } }
@@ -1695,7 +1695,7 @@ input[type=file]::file-selector-button { font: inherit; font-weight: 700; min-he
   .st-body { padding: 0 18px 18px; } .st-go { width: 50px; height: 50px; }
   .st-areas { font-size: 13px; margin-top: 18px; flex-wrap: nowrap; } .st-areas li { flex: 1; flex-direction: column; gap: 4px; padding: 0 8px; } .st-areas svg { width: 30px; height: 30px; }
 }
-@media (max-width: 400px) { .st-link + .st-link { display: none; } }
+@media (max-width: 400px) { .st-link + .st-link:not(.st-vgl + .st-link) { display: none; } }
 /* Bewegung: Autohaelften fahren zusammen, Licht geht an, danach ruhiger Glanz */
 .st-lamp, .st-gloss { position: absolute; pointer-events: none; }
 .st-lamp { width: 46%; aspect-ratio: 1.9; top: 75%; transform: translate(-50%, -50%); background: radial-gradient(closest-side, rgba(237,237,239,.8), rgba(165,165,167,.3) 38%, transparent); mix-blend-mode: screen; opacity: .28; z-index: 1; }
@@ -1882,3 +1882,16 @@ html[data-theme=dark] .chip.green { background: rgba(233,120,42,.26); color: #FF
 .vg-preis b { font-size: 30px; line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; } .vg-preis b small { font-size: 16px; font-weight: 600; letter-spacing: 0; } .vg-preis b.ohne { font-size: 19px; }
 @media (max-width: 760px) { .vg-filter { grid-template-columns: 1fr 1fr; } .vg-filter > :first-child { grid-column: 1 / -1; } .vg-filter > :nth-child(4) { grid-column: 1 / -1; } }
 @media (max-width: 620px) { .vg-row { flex-direction: column; gap: 14px; } .vg-side { flex: none; padding: 14px 0 0; border-left: 0; border-top: 1px solid var(--line); text-align: left; } .vg-knopf { grid-template-columns: 1.5fr 1fr; } }
+
+/* ---------- Slogan und Schild-Logo ---------- */
+.slogan { margin: 0; color: #fff; font-weight: 800; font-size: clamp(20px, 5.4vw, 32px); line-height: 1.25; letter-spacing: -.01em; text-wrap: balance; } .slogan em { font-style: normal; color: #FF8A1F; white-space: nowrap; }
+.foot .slogan { font-size: 20px; margin-bottom: 6px; }
+.st-marke { display: flex; flex-direction: column; align-items: center; gap: 18px; margin-top: 64px; text-align: center; } .st-marke img { width: min(300px, 66vw); height: auto; }
+
+/* Preisvergleich auf der Startseite */
+.st-suche { width: 100%; max-width: 620px; margin: 18px auto 0; text-align: left; } .st-suche label { display: block; font-weight: 700; margin-bottom: 8px; }
+.st-suche > div:not(:last-child) { display: flex; gap: 8px; padding: 6px; border-radius: 18px; background: #fff; box-shadow: 0 0 34px rgba(233,120,42,.35); }
+.st-suche input { flex: 1; min-width: 0; min-height: 48px; padding: 0 14px; border: 0; border-radius: 12px; background: transparent; color: #1A1815; font: inherit; font-weight: 600; } .st-suche input:focus-visible { outline: 3px solid var(--acc); outline-offset: -1px; }
+.st-suche input::placeholder { color: #6B6459; } .st-suche .btn { flex: none; } .st-suche > div:last-child > * { margin-top: 10px; } .st-suche .card { background: #14110C; color: #fff; border-color: #5A4D3C; } .st-suche .rq { color: #fff; border-color: #5A4D3C; }
+@media (max-width: 480px) { .st-suche > div:not(:last-child) { flex-direction: column; } .st-suche input { flex: none; } }
+@media (max-width: 760px) { .st-vgl { display: none !important; } }

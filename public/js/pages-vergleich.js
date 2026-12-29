@@ -22,6 +22,16 @@
     return orte.length === 1 ? { plz: orte[0].plz } : { orte };
   };
 
+  // Formular mit Feld „plz“ auswerten: weiter mit der Postleitzahl, sonst Ortsauswahl oder Hinweis zeigen
+  A.adresseSuchen = async (form, msg, weiter) => {
+    try {
+      const r = await A.adresseZuPlz(A.formData(form).plz);
+      if (r.plz) weiter(r.plz);
+      else if (r.orte) msg.replaceChildren(el('div', { class: 'card stack' }, el('b', {}, 'Welchen Ort meinst du?'), el('div', { class: 'radius-quick' }, r.orte.map((o) => el('button', { type: 'button', class: 'rq', onclick: () => weiter(o.plz) }, `${o.plz} ${o.city}`)))));
+      else msg.replaceChildren(A.alert('err', r.fehler));
+    } catch (e) { msg.replaceChildren(A.alert('err', e.message)); }
+  };
+
   const preisVon = (c, s) => { const d = (c.service_details || {})[s]; return d && d.price_cents ? A.withFee(d.price_cents) : null; };
 
   A.vergleich = async ({ was, plz, q }) => {

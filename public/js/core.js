@@ -76,6 +76,7 @@ window.App = (() => {
     document.body.append(t); setTimeout(() => t.remove(), 3500);
   };
   A.alert = (kind, ...kids) => el('div', { class: 'alert ' + kind, role: kind === 'err' ? 'alert' : 'status' }, ...kids);
+  A.slogan = () => el('p', { class: 'slogan' }, 'Dein Auto. Dein Profi. ', el('em', {}, 'Deine Wahl.'));
   A.loading = () => el('div', { class: 'loading' }, A.fuchsKopf(), 'Wird geladen …');
   A.loadingSuche = () => el('div', { class: 'loading fx-suchlauf' }, A.fuchsBueste('sucht'), 'Der Fuchs vergleicht Preise in deiner Nähe …');
   A.errorBox = (e, retry) => el('div', { class: 'stack' }, A.alert('err', e.message || String(e)), retry ? el('div', {}, el('button', { class: 'btn ghost', onclick: retry }, 'Erneut versuchen')) : null);

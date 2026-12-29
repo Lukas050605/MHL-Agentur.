@@ -208,15 +208,9 @@
         Object.entries(NEEDS).map(([k, [t, img]]) => el('label', { class: 'need' }, el('input', { type: 'radio', name: 'was', value: k, checked: k === was }), el('span', {}, el('img', { src: img, alt: '', width: 684, height: 248 }), el('b', {}, t))))),
       el('div', { class: 'find-row' }, A.field('Deine Adresse oder Postleitzahl', A.input('plz', plz, { maxlength: 160, autocomplete: 'postal-code', placeholder: 'z. B. 63694 Limeshain' })),
         el('button', { class: 'btn primary', type: 'submit' }, 'Preise vergleichen')), msg);
-    form.addEventListener('submit', async (ev) => {
+    form.addEventListener('submit', (ev) => {
       ev.preventDefault();
-      const f = A.formData(form);
-      try {
-        const r = await A.adresseZuPlz(f.plz);
-        if (r.plz) go(f.was, r.plz);
-        else if (r.orte) msg.replaceChildren(el('div', { class: 'card stack' }, el('b', {}, 'Welchen Ort meinst du?'), el('div', { class: 'radius-quick' }, r.orte.map((o) => el('button', { type: 'button', class: 'rq', onclick: () => go(A.formData(form).was, o.plz) }, `${o.plz} ${o.city}`)))));
-        else msg.replaceChildren(A.alert('err', r.fehler));
-      } catch (e) { msg.replaceChildren(A.alert('err', e.message)); }
+      A.adresseSuchen(form, msg, (p) => go(A.formData(form).was, p));
     });
 
     const results = plz ? await A.vergleich({ was, plz, q }) : null;
