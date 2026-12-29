@@ -26,5 +26,6 @@
       A.el('b', {}, 'DEMO-Version zum Testen. '), 'Keine echten Aufträge. Daten werden bei jedem Neustart zurückgesetzt. Zugänge: kunde@demo.test / demo-kunde-1234 · betrieb@demo.test / demo-betrieb-1234 · admin@demo.test / demo-admin-1234'));
   }
   window.addEventListener('hashchange', () => A.render());
-  A.render();
+  await A.render();
+  A.tourLaden();
 })();

@@ -79,13 +79,19 @@ const errors = [];
   await p.click('#tabbar a:has-text("Profil")'); await p.waitForSelector('h1:has-text("Dein Profil")');
   const bild = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64');
   await p.setInputFiles('#profilbild', { name: 'logo.png', mimeType: 'image/png', buffer: bild }); await p.waitForSelector('.pp-round img'); await p.waitForTimeout(900); await shot('5b-profil');
-  // Tutorial: Übersicht, jede Anleitung bis „Fertig“, alle Links führen auf echte Seiten
+  // Tutorial: Der Fuchs führt je Bereich über die echten Seiten bis „Geschafft“
   await p.click('#tabbar a:has-text("Tutorial")'); await p.waitForSelector('h1:has-text("Tutorial")'); await p.waitForTimeout(700); await shot('5c-tutorial');
-  for (const key of await p.$$eval('.tut-tile', (x) => x.map((a) => a.getAttribute('href')))) {
-    await p.goto(BASE + '/' + key); await p.waitForSelector('.tut-step h2'); const links = [];
-    for (;;) { links.push(...await p.$$eval('.tut-step a', (x) => x.map((a) => a.getAttribute('href')))); const t = await p.textContent('.wiz-actions .primary'); if (key.endsWith('=anfragen') && t === 'Weiter') { await p.waitForTimeout(400); await shot('5d-tutorial-schritt'); } await p.click('.wiz-actions .primary'); if (t === 'Fertig') break; }
-    await p.waitForSelector('h1:has-text("Tutorial")');
-    for (const l of links) { await p.goto(BASE + '/' + l); await p.waitForSelector('main h1'); const tx = await p.textContent('main'); if (/Seite nicht gefunden|Keine Berechtigung/.test(tx)) errors.push('Tutorial-Link kaputt: ' + l); }
+  for (const key of await p.$$eval('.tut-tile', (x) => x.map((a) => a.dataset.b))) {
+    await p.goto(BASE + '/#/tutorial'); await p.click(`.tut-tile[data-b=${key}]`);
+    for (let i = 0; i < 20; i++) {
+      await p.waitForTimeout(700);
+      if (await p.locator('.tour[data-pose=ende]').count()) break;
+      if (/Seite nicht gefunden|Keine Berechtigung/.test(await p.textContent('main'))) errors.push('Tour führt auf eine falsche Seite: ' + key);
+      if (key === 'anfragen' && i === 0) await shot('5d-tutorial-tour');
+      await p.click('.tour-weiter');
+    }
+    if (!(await p.locator('.tour[data-pose=ende]').count())) errors.push('Tour kommt nicht zum Ende: ' + key);
+    await p.click('.tour-knoepfe .ghost');
   }
   await p.goto(BASE + '/#/heute');
 
